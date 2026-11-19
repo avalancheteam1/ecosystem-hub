@@ -94,6 +94,7 @@ Read the area's `AGENTS.md` first, also when you touch the area from elsewhere (
 - **Events + hackathons** (`/manage`, `/judge`, `/admin/events`): `src/app/(site)/events/AGENTS.md`
 - **Projects** (roles, draft and sealed versions, hackathon teams, project activity): `src/app/(app)/projects/AGENTS.md`
 - **Referrals + groups** (`/groups/[slug]`, `/admin/groups`): `src/app/(app)/referrals/AGENTS.md`
+- **Earn** (public bounties, central publishing at `/admin/earn`): `src/app/(site)/earn/AGENTS.md`
 - **Education**: `src/app/(site)/education/AGENTS.md`
 - **Campus** (universities, clubs, student data, `/admin/campus`): `src/app/(app)/campus/AGENTS.md`
 - **Tooling** (`/admin/tooling`): `src/app/(site)/tooling/AGENTS.md`

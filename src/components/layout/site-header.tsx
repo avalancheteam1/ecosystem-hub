@@ -72,6 +72,7 @@ export function SiteHeader() {
           <Link href="/start" className="text-fg-muted transition-colors hover:text-fg-heading">Start building</Link>
           <Link href="/events" className="text-fg-muted transition-colors hover:text-fg-heading">Events</Link>
           <Link href="/education" className="text-fg-muted transition-colors hover:text-fg-heading">Education</Link>
+          <Link href="/earn" className="text-fg-muted transition-colors hover:text-fg-heading">Earn</Link>
           <Link href="/ecosystem" className="text-fg-muted transition-colors hover:text-fg-heading">Ecosystem</Link>
           <Suspense fallback={<ExternalGrantsLink />}><GrantsLink /></Suspense>
           <Suspense fallback={null}><SignedInLinks /></Suspense>
