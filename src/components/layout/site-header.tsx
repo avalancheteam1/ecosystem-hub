@@ -1,6 +1,7 @@
 import { Suspense } from 'react'
 import Link from 'next/link'
 import { getCurrentUser, type CurrentUser } from '@/lib/session'
+import { isFlagOn } from '@/lib/flag-store'
 import { getHackathonRoles } from '@/app/(site)/events/_lib/hackathons/queries'
 import { can, holdsAny } from '@/lib/permissions'
 import { Button } from '@/components/ui/button'
@@ -29,7 +30,13 @@ async function SignedInLinks() {
 }
 
 async function AccountMobileNav() {
-  return <MobileNav signedIn={!!(await getCurrentUser())} />
+  const [user, earnOn] = await Promise.all([getCurrentUser(), isFlagOn('earn')])
+  return <MobileNav signedIn={!!user} earnOn={earnOn} />
+}
+
+async function EarnLink() {
+  if (!(await isFlagOn('earn'))) return null
+  return <Link href="/earn" className="text-fg-muted transition-colors hover:text-fg-heading">Earn</Link>
 }
 
 /** Account menu, or sign-in links for guests. */
@@ -59,14 +66,14 @@ export function SiteHeader() {
         <nav aria-label="Main" className="hidden items-center gap-6 text-sm md:flex">
           <Link href="/events" className="text-fg-muted transition-colors hover:text-fg-heading">Events</Link>
           <Link href="/education" className="text-fg-muted transition-colors hover:text-fg-heading">Education</Link>
-          <Link href="/earn" className="text-fg-muted transition-colors hover:text-fg-heading">Earn</Link>
+          <Suspense fallback={null}><EarnLink /></Suspense>
           <Link href="/ecosystem" className="text-fg-muted transition-colors hover:text-fg-heading">Ecosystem</Link>
           {/* ponytail: external until grants live in the hub */}
           <a href="https://build.avax.network/grants" target="_blank" rel="noopener noreferrer" className="text-fg-muted transition-colors hover:text-fg-heading">Grants</a>
           <Suspense fallback={null}><SignedInLinks /></Suspense>
         </nav>
         <div className="flex items-center gap-1 justify-self-end sm:gap-2">
-          <Suspense fallback={<MobileNav signedIn={false} />}><AccountMobileNav /></Suspense>
+          <Suspense fallback={<MobileNav signedIn={false} earnOn={false} />}><AccountMobileNav /></Suspense>
           <ThemeToggle />
           {/* Placeholder = the guest links, invisible (not focusable): guests (most public visitors) get no layout shift. */}
           <Suspense fallback={<div aria-hidden className="invisible flex items-center gap-1 sm:gap-2"><GuestLinks /></div>}><Account /></Suspense>
