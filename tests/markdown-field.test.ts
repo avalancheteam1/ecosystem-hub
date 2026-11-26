@@ -22,7 +22,7 @@ test('a failed preview load stays in the field and can be retried', async () => 
   try {
     await act(() => root.render(createElement(MarkdownField, { id: 'full', label: 'Description', value: '**hi**', onChange: () => {} })))
     const previewTab = host.querySelectorAll<HTMLElement>('[role="tab"]')[1]!
-    await act(async () => { previewTab.click() })
+    await act(async () => { previewTab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
     const alert = host.querySelector('[role="alert"]')
     assert.match(alert?.textContent ?? '', /didn't load/)
     assert.equal(host.querySelector('.markdown'), null)
@@ -52,20 +52,23 @@ test('works like a textarea in a form, also while Preview is open', async () => 
     await act(() => root.render(field('Builders **love** it')))
     const form = host.querySelector('form')!
     assert.equal(new FormData(form).get('fit'), 'Builders **love** it')
-    await act(async () => { host.querySelectorAll<HTMLElement>('[role="tab"]')[1]!.click() })
+    const showPreview = () => host.querySelectorAll<HTMLElement>('[role="tab"]')[1]!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await act(async () => { showPreview() })
     assert.equal(host.querySelector('.markdown')?.textContent, 'Builders **love** it')
     assert.equal(new FormData(form).get('fit'), 'Builders **love** it')
 
     await act(() => root.unmount())
     const again = createRoot(host)
     await act(() => again.render(field('')))
-    await act(async () => { host.querySelectorAll<HTMLElement>('[role="tab"]')[1]!.click() })
+    await act(async () => { showPreview() })
     const form2 = host.querySelector('form')!
+    const writePanel = host.querySelector('textarea')!.closest<HTMLElement>('[role="tabpanel"]')!
+    assert.equal(writePanel.hidden, true)
     let valid = true
     await act(async () => { valid = form2.checkValidity() })
     assert.equal(valid, false)
     // The invalid field brings Write back so the browser can point at it.
-    assert.equal(host.querySelector('textarea')!.hidden, false)
+    assert.equal(writePanel.hidden, false)
     await act(() => again.unmount())
   } finally {
     host.remove()
