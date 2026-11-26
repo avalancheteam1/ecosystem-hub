@@ -5,6 +5,7 @@ import { isFlagOn } from '@/lib/flag-store'
 import { getHackathonRoles } from '@/app/(site)/events/_lib/hackathons/queries'
 import { can, holdsAny } from '@/lib/permissions'
 import { Button } from '@/components/ui/button'
+import { NavLink } from './nav-link'
 import { Logo } from './logo'
 import { ThemeToggle } from './theme-toggle'
 import { MobileNav } from './mobile-nav'
@@ -36,7 +37,7 @@ async function AccountMobileNav() {
 
 async function EarnLink() {
   if (!(await isFlagOn('earn'))) return null
-  return <Link href="/earn" className="text-fg-muted transition-colors hover:text-fg-heading">Earn</Link>
+  return <NavLink href="/earn" className="text-fg-muted transition-colors hover:text-fg-heading">Earn</NavLink>
 }
 
 /** Account menu, or sign-in links for guests. */
