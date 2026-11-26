@@ -30,8 +30,8 @@ async function SignedInLinks() {
 }
 
 async function AccountMobileNav() {
-  const [user, grantsOn] = await Promise.all([getCurrentUser(), isFlagOn('grants')])
-  return <MobileNav signedIn={!!user} grantsOn={grantsOn} />
+  const [user, earnOn, grantsOn] = await Promise.all([getCurrentUser(), isFlagOn('earn'), isFlagOn('grants')])
+  return <MobileNav signedIn={!!user} earnOn={earnOn} grantsOn={grantsOn} />
 }
 
 const grantsLinkClass = 'text-fg-muted transition-colors hover:text-fg-heading'
@@ -42,6 +42,11 @@ function ExternalGrantsLink() {
 
 async function GrantsLink() {
   return await isFlagOn('grants') ? <Link href="/grants" className={grantsLinkClass}>Grants</Link> : <ExternalGrantsLink />
+}
+
+async function EarnLink() {
+  if (!(await isFlagOn('earn'))) return null
+  return <Link href="/earn" className="text-fg-muted transition-colors hover:text-fg-heading">Earn</Link>
 }
 
 /** Account menu, or sign-in links for guests. */
@@ -71,13 +76,13 @@ export function SiteHeader() {
         <nav aria-label="Main" className="hidden items-center gap-6 text-sm md:flex">
           <Link href="/events" className="text-fg-muted transition-colors hover:text-fg-heading">Events</Link>
           <Link href="/education" className="text-fg-muted transition-colors hover:text-fg-heading">Education</Link>
-          <Link href="/earn" className="text-fg-muted transition-colors hover:text-fg-heading">Earn</Link>
+          <Suspense fallback={null}><EarnLink /></Suspense>
           <Link href="/ecosystem" className="text-fg-muted transition-colors hover:text-fg-heading">Ecosystem</Link>
           <Suspense fallback={<ExternalGrantsLink />}><GrantsLink /></Suspense>
           <Suspense fallback={null}><SignedInLinks /></Suspense>
         </nav>
         <div className="flex items-center gap-1 justify-self-end sm:gap-2">
-          <Suspense fallback={<MobileNav signedIn={false} />}><AccountMobileNav /></Suspense>
+          <Suspense fallback={<MobileNav signedIn={false} earnOn={false} />}><AccountMobileNav /></Suspense>
           <ThemeToggle />
           {/* Placeholder = the guest links, invisible (not focusable): guests (most public visitors) get no layout shift. */}
           <Suspense fallback={<div aria-hidden className="invisible flex items-center gap-1 sm:gap-2"><GuestLinks /></div>}><Account /></Suspense>
