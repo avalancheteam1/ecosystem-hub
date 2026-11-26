@@ -5,7 +5,7 @@ import { Menu } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 
 /** Main nav below `md` - the inline links don't fit next to the logo on phones. */
-export function MobileNav({ signedIn, grantsOn = false }: { signedIn: boolean; grantsOn?: boolean }) {
+export function MobileNav({ signedIn, earnOn, grantsOn = false }: { signedIn: boolean; earnOn: boolean; grantsOn?: boolean }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="flex size-11 items-center justify-center rounded-lg text-fg-muted hover:text-fg-heading md:hidden" aria-label="Open menu">
@@ -14,7 +14,7 @@ export function MobileNav({ signedIn, grantsOn = false }: { signedIn: boolean; g
       <DropdownMenuContent align="end" className="w-48">
         <DropdownMenuItem asChild><Link href="/events">Events</Link></DropdownMenuItem>
         <DropdownMenuItem asChild><Link href="/education">Education</Link></DropdownMenuItem>
-        <DropdownMenuItem asChild><Link href="/earn">Earn</Link></DropdownMenuItem>
+        {earnOn && <DropdownMenuItem asChild><Link href="/earn">Earn</Link></DropdownMenuItem>}
         <DropdownMenuItem asChild><Link href="/ecosystem">Ecosystem</Link></DropdownMenuItem>
         <DropdownMenuItem asChild>
           {grantsOn ? <Link href="/grants">Grants</Link> : <a href="https://build.avax.network/grants" target="_blank" rel="noopener noreferrer">Grants</a>}
