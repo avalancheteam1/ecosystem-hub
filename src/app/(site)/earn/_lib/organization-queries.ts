@@ -9,6 +9,6 @@ export async function listEarnOrganizations() {
   return prisma.organization.findMany({
     where: { type: { in: [...EARN_ORG_TYPES] } },
     orderBy: [{ hidden: 'asc' }, { name: 'asc' }, { id: 'asc' }],
-    select: { id: true, name: true, type: true, hidden: true },
+    select: { id: true, name: true, type: true, hidden: true, logoUrl: true },
   })
 }
