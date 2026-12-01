@@ -127,7 +127,7 @@ function historyFixture(history: History, state: State, selection: Selection = '
   db.entry.mockImplementation(async ({ where, select }) =>
     where.id === id && (where.contributorId === undefined || where.contributorId === ownerId) &&
       (where.stage?.bountyId === undefined || where.stage.bountyId === bountyId)
-      ? selectedFields(row, select) : null,
+      ? selectedFields({ ...row, _count: { revisions: revisions.length } }, select) : null,
   )
   db.reviews.mockImplementation(async ({ where, select }: { where: ReviewWhere; select: Record<string, unknown> }) =>
     reviewRows.filter((review) => matchesReview(review, where)).map((review) => selectedFields(review, select)),
@@ -164,7 +164,7 @@ function historyFixture(history: History, state: State, selection: Selection = '
     { id: '13c9d7eb-fe8f-4df2-b3aa-351c42404fd1', revision: 2, version: 6, contributorId: reviewerId, contributor: { name: 'Synthetic Reviewer' } },
     { id, revision, version: row.version, contributorId: row.contributorId, contributor: row.contributor },
   ]
-  db.finalStage.mockResolvedValue({ submissions: shortlist })
+  db.finalStage.mockResolvedValue({ submissions: shortlist, _count: { submissions: shortlist.length } })
   return { ordinary, cleared, winning, unrelated, decisions, revisions, shortlist }
 }
 
@@ -249,11 +249,12 @@ describe('Earn final-stage owner history', () => {
   })
 
   it.each([false, true])('retains all review decisions for staff with finalize grant %s', async (finalize) => {
-    const { decisions, shortlist } = historyFixture('winning revision', 'unannounced')
+    const { decisions, shortlist, revisions } = historyFixture('winning revision', 'unannounced')
     signedIn(reviewerId, 'earn.review', ...(finalize ? ['earn.finalize'] : []))
     const staff = await getSubmissionForReview(id, 1)
 
     expect(staff?.row).toMatchObject({ status: 'approved', version: 5 })
+    expect(staff?.total).toBe(revisions.length)
     expect(staff?.reviews).toEqual(decisions.map(({ id, decision, feedback, revision, internalNote }) => ({
       id, decision, feedback, revision, internalNote,
     })))
@@ -266,14 +267,15 @@ describe('Earn final-stage owner history', () => {
           { id: own.id, revision: own.revision, version: own.version, contributor: own.contributor, canRemove: false },
           { id: other.id, revision: other.revision, version: other.version, contributor: other.contributor, canRemove: true },
         ],
+        total: shortlist.length,
         hasMore: false,
       })
       expect(db.finalStage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
         orderBy: { position: 'desc' },
-        select: { submissions: {
+        select: { _count: { select: { submissions: { where: { status: 'approved' } } } }, submissions: {
           where: { status: 'approved' },
           select: { id: true, revision: true, version: true, contributorId: true, contributor: { select: { name: true } } },
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], skip: 0, take: EARN_PAGE_SIZE + 1,
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], skip: 0, take: EARN_PAGE_SIZE,
         } },
       }))
     } else {
