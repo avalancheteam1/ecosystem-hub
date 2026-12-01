@@ -19,9 +19,9 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
   const selectedProject = projects.find(({ id }) => id === textParam(query.project))?.id
 
   return (
-    <div className="container-page py-10 sm:py-16">
-      <BackLink href="/grants/applications">My applications</BackLink>
-      <PageHeader title="Apply for a Mini Grant" description="Choose a Hub project, explain what you want to fund, and tell us what you will deliver. You can save a draft and finish later." />
+    <div>
+      <BackLink href="/grants/applications">Back to applications</BackLink>
+      <PageHeader as="h2" title="Apply for a Mini Grant" description="Choose a Hub project, explain what you want to fund, and tell us what you will deliver. You can save a draft and finish later." />
       <div className="max-w-3xl">
         {projects.length ? <GrantApplicationForm projects={projects} selectedProject={selectedProject} createProjectHref={createProjectHref} /> : (
           <EmptyState title="No projects to choose from" action={<Button asChild><Link href={createProjectHref}>Create a project</Link></Button>}>
