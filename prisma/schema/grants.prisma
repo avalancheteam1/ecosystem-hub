@@ -1,0 +1,91 @@
+enum GrantStatus {
+  DRAFT
+  SUBMITTED
+  CHANGES_REQUESTED
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum GrantOutcome {
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+}
+
+enum GrantMilestoneStatus {
+  PENDING
+  SUBMITTED
+  VERIFIED
+  RETURNED
+}
+
+enum GrantDeliveryStatus {
+  SUBMITTED
+  VERIFIED
+  RETURNED
+}
+
+model GrantApplication {
+  id               String          @id @default(cuid())
+  applicantId      String
+  applicant        User            @relation(fields: [applicantId], references: [id], onDelete: Restrict)
+  projectId        String
+  project          Project         @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  projectVersionId String?
+  projectVersion   ProjectVersion? @relation(fields: [projectVersionId], references: [id], onDelete: Restrict)
+  status           GrantStatus     @default(DRAFT)
+  answers          Json
+  submittedAt      DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  milestones       GrantMilestone[]
+  decisions        GrantDecision[]
+
+  @@index([applicantId, updatedAt])
+  @@index([status, submittedAt])
+  @@index([submittedAt])
+  @@index([projectId])
+  @@index([projectVersionId])
+  @@map("grant_applications")
+}
+
+model GrantMilestone {
+  id            String               @id @default(cuid())
+  applicationId String
+  application   GrantApplication     @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  position      Int
+  title         String
+  description   String
+  status        GrantMilestoneStatus @default(PENDING)
+  deliveries    GrantDelivery[]
+
+  @@unique([applicationId, position])
+  @@map("grant_milestones")
+}
+
+model GrantDelivery {
+  id          String              @id @default(cuid())
+  milestoneId String
+  milestone   GrantMilestone      @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+  evidence    String
+  status      GrantDeliveryStatus @default(SUBMITTED)
+  note        String?
+  createdAt   DateTime            @default(now())
+  reviewedAt  DateTime?
+
+  @@index([milestoneId, createdAt])
+  @@map("grant_deliveries")
+}
+
+model GrantDecision {
+  id            String           @id @default(cuid())
+  applicationId String
+  application   GrantApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  outcome       GrantOutcome
+  note          String
+  createdAt     DateTime         @default(now())
+
+  @@index([applicationId, createdAt])
+  @@map("grant_decisions")
+}

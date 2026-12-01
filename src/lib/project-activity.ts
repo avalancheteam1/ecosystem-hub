@@ -9,6 +9,7 @@ import type { Prisma } from '@prisma/client'
 export const PROJECT_PROGRAMS = {
   hackathon: { label: 'Hackathon', staff: 'the organisers' },
   tooling: { label: 'Developer Tooling', staff: 'team1' },
+  grants: { label: 'Mini Grants', staff: 'team1' },
 } as const
 export type ProjectProgram = keyof typeof PROJECT_PROGRAMS
 
@@ -16,6 +17,11 @@ export type ProjectProgram = keyof typeof PROJECT_PROGRAMS
 export const PROJECT_ACTIVITY_EVENTS = {
   submitted: 'Submitted',
   approved: 'Approved and live',
+  grant_approved: 'Grant approved',
+  changes_requested: 'Changes requested',
+  milestone_submitted: 'Milestone evidence submitted',
+  milestone_verified: 'Milestone verified',
+  milestone_returned: 'Milestone returned',
   replaced: 'Replaced by a newer version',
   rejected: 'Not approved',
   removed: 'Taken off the list',
@@ -29,7 +35,7 @@ export const PROJECT_ACTIVITY_EVENTS = {
 export type ProjectActivityEvent = keyof typeof PROJECT_ACTIVITY_EVENTS
 
 /** Done by the team itself (their name is shown); `replaced` follows from another event (no one shown); the rest is the program's staff. */
-const TEAM_EVENTS: ReadonlySet<string> = new Set<ProjectActivityEvent>(['submitted', 'withdrawn', 'unlisted'])
+const TEAM_EVENTS: ReadonlySet<string> = new Set<ProjectActivityEvent>(['submitted', 'withdrawn', 'unlisted', 'milestone_submitted'])
 const NO_ACTOR: ReadonlySet<string> = new Set<ProjectActivityEvent>(['replaced'])
 
 export type ProjectActivityInput = {

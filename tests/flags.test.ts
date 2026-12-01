@@ -13,6 +13,13 @@ test('flagForPath: the prefix and everything below it, case-insensitive; nothing
   for (const p of ['/', '/toolingx', '/admin/tooling', '/admin/tooling/abc', '/events']) assert.equal(flagForPath(p), null, p)
 })
 
+test('Grants gates the native public routes without gating admin review', () => {
+  assert.equal(flagOn(new Map(), 'grants'), false)
+  assert.equal(flagForPath('/grants'), 'grants')
+  assert.equal(flagForPath('/grants/applications/example'), 'grants')
+  assert.equal(flagForPath('/admin/grants/example'), null)
+})
+
 test('isFlag: only registry keys, not prototype names', () => {
   assert.equal(isFlag('tooling'), true)
   assert.equal(isFlag('nope'), false)
