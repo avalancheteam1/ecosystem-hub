@@ -3,7 +3,6 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { Code2 } from 'lucide-react'
 import { EmptyState } from '@/components/empty-state'
-import { FilterChip } from '@/components/filter-chip'
 import { Deadline } from '@/components/deadline'
 import { Pager } from '@/components/layout/pager'
 import { SearchForm } from '@/components/layout/search-form'
@@ -12,8 +11,9 @@ import { getCurrentUser } from '@/lib/session'
 import { canonical } from '@/lib/metadata'
 import { withFrom } from '@/lib/params'
 import { listPublicBounties } from './_lib/queries'
-import { earnCatalogFilters } from './_lib/rules'
+import { earnCatalogFilters, earnStatusLabels as statusLabels } from './_lib/rules'
 import { EarnDirectory } from './_components/earn-directory'
+import { EarnFilterMenu } from './_components/earn-filter-menu'
 
 export const metadata: Metadata = {
   title: 'Earn',
@@ -21,35 +21,17 @@ export const metadata: Metadata = {
   ...canonical('/earn', { title: 'Earn · team1 Ecosystem Hub', description: 'Find public team1 bounties to contribute to the Avalanche ecosystem.' }),
 }
 
-const typeLabels = { all: 'All types', standard: 'Standard', feature: 'Hub feature' } as const
-const statusLabels = { open: 'Accepting submissions', closed: 'Submissions closed', announced: 'Results announced', all: 'All statuses' } as const
-
 export default async function EarnPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { page, ...filters } = earnCatalogFilters(await searchParams)
   const { q, type, status } = filters
-  const filterHref = (next: Partial<typeof filters>) => {
-    const params = new URLSearchParams({ ...filters, ...next })
-    if (!params.get('q')) params.delete('q')
-    return `/earn?${params}`
-  }
   const now = new Date()
   const [{ rows, hasMore }, user] = await Promise.all([listPublicBounties({ ...filters, page }, now), getCurrentUser()])
 
   return (
     <EarnDirectory signedIn={!!user}>
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <SearchForm q={q} placeholder="Search bounty titles or Hub modules" keep={{ type, status }} className="mb-0 flex-1 basis-56" />
-        <div role="group" aria-label="Bounty type" className="flex flex-wrap gap-2">
-          {(Object.keys(typeLabels) as (keyof typeof typeLabels)[]).map((value) => (
-            <FilterChip key={value} href={filterHref({ type: value })} active={type === value}>{typeLabels[value]}</FilterChip>
-          ))}
-        </div>
-        <div role="group" aria-label="Bounty status" className="flex flex-wrap gap-2">
-          {(Object.keys(statusLabels) as (keyof typeof statusLabels)[]).map((value) => (
-            <FilterChip key={value} href={filterHref({ status: value })} active={status === value}>{statusLabels[value]}</FilterChip>
-          ))}
-        </div>
-        {(q || type !== 'all' || status !== 'open') && <Link href="/earn" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">Reset filters</Link>}
+        <SearchForm q={q} placeholder="Search bounties" keep={{ type, status }} className="mb-0 min-w-0 flex-1 basis-36" />
+        <EarnFilterMenu filters={filters} />
       </div>
       {rows.length ? (
         <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
