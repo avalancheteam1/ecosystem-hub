@@ -9,6 +9,7 @@ model Organization {
   /// university | blockchain_club | team1 | chapter | partner (ORG_TYPES - persisted, only add)
   type              String
   name              String
+  logoUrl           String?
   /// normalizeOrgName(name) - finds duplicates
   normalizedName    String
   /// other names it goes by ("Universität Wien" for "University of Vienna"); admin-maintained,
