@@ -7,11 +7,12 @@ import { Markdown } from '@/components/markdown'
 import { SectionCard } from '@/components/section-card'
 import { Button } from '@/components/ui/button'
 import { Pager } from '@/components/layout/pager'
-import { pageParam } from '@/lib/params'
+import { fromParam, pageParam, withFrom } from '@/lib/params'
 import { can } from '@/lib/permissions'
 import { requirePermission } from '@/lib/guards'
 import { isFlagOn } from '@/lib/flag-store'
 import { approvedNoticeCopy } from '@/app/(site)/earn/_lib/result-notices'
+import { EARN_PAGE_SIZE } from '@/app/(site)/earn/_lib/rules'
 import { getResultsForPublishing, listPrivateSelections } from '@/app/(site)/earn/_lib/workflow-queries'
 import { ResultsAction } from '../_components/results-action'
 import { RemoveSelection } from '../_components/review-form'
@@ -22,13 +23,15 @@ import { PublicationButton } from '../_components/publication-button'
 
 export const metadata: Metadata = { title: 'Manage bounty' }
 
-export default async function ManageBountyPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ page?: string | string[] }> }) {
+export default async function ManageBountyPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ page?: string | string[]; from?: string | string[] }> }) {
   const user = await requirePermission('earn.publish')
   const bounty = await getBountyForPublishing((await params).id)
   if (!bounty) notFound()
   const published = Boolean(bounty.publishedAt)
   const earnOn = await isFlagOn('earn')
-  const page = pageParam((await searchParams).page)
+  const search = await searchParams
+  const page = pageParam(search.page)
+  const from = fromParam(search.from)
   const { publishedAt, id, resultsAnnouncedAt, cancelledAt, cancellationReason, ...draft } = bounty
   const editable = !cancelledAt && !resultsAnnouncedAt
   const result = (published || editable) && bounty.stages.length ? await getResultsForPublishing(id, page) : null
@@ -41,7 +44,7 @@ export default async function ManageBountyPage({ params, searchParams }: { param
   const noticeCopyAvailable = published && editable && final ? approvedNoticeCopy() !== null : false
   return (
     <>
-      <BackLink href="/admin/earn">Earn publishing</BackLink>
+      <BackLink href={`/admin/earn${from}`}>Earn publishing</BackLink>
       <PageHeader title={bounty.title} description={cancelledAt ? `Cancelled ${formatUtc(cancelledAt)}` : publishedAt ? `Published ${formatUtc(publishedAt)}${earnOn ? '' : ' · Earn is turned off'}` : 'Private draft'}>
         {earnOn && published && !cancelledAt && <Button asChild variant="outline"><Link href={`/earn/${bounty.id}`}>View public brief</Link></Button>}
       </PageHeader>
@@ -63,14 +66,14 @@ export default async function ManageBountyPage({ params, searchParams }: { param
         {published && result && !cancelledAt && <SectionCard title={resultsAnnouncedAt ? 'Announced awards' : 'Results'}>
           {resultsAnnouncedAt ? <p className="mb-4 text-sm text-fg-body">Announced {formatUtc(resultsAnnouncedAt)}</p> : (
             <div className="mb-4 space-y-1 text-sm text-fg-body">
-              <p>{result.selected} privately selected · {result.submitted} total entries</p>
+              <p>{selections && `${selections.total} privately selected · `}{result.submitted} total entries</p>
               <p>{final?.approvalLimit == null ? 'Final-stage approval limit is unset.' : `Final-stage approval limit: ${final.approvalLimit}`}</p>
               <p>{noticeCopyAvailable ? 'Approved result notices are configured.' : 'Result notices are unavailable until approved copy is available.'}</p>
             </div>
           )}
           <div className="flex flex-wrap gap-2">
             {canReview && <Button asChild variant="outline"><Link href={`/admin/earn/review?bounty=${id}`}>Review submissions</Link></Button>}
-            {user.isSuperAdmin && !resultsAnnouncedAt && <ResultsAction action="announce" id={id} revision={bounty.revision} selected={result.selected} deadline={formatUtc(bounty.deadline)} early={early} />}
+            {user.isSuperAdmin && !resultsAnnouncedAt && selections && <ResultsAction action="announce" id={id} revision={bounty.revision} selected={selections.total} deadline={formatUtc(bounty.deadline)} early={early} />}
           </div>
           {selections && <div className="mt-4">
             <h3 className="text-lg">Private selections</h3>
@@ -82,20 +85,20 @@ export default async function ManageBountyPage({ params, searchParams }: { param
                   <p className="wrap-anywhere">{entry.contributor.name} · revision {entry.revision}</p>
                   <div className="flex flex-wrap gap-2">
                     <Button asChild variant="outline" className="min-h-11">
-                      <Link href={`/admin/earn/review/${entry.id}#remove-selection`} aria-label={`Review selection for ${entryLabel}`}>Review selection</Link>
+                      <Link href={`${withFrom(`/admin/earn/review/${entry.id}`, { bounty: id, status: 'approved' })}#remove-selection`} aria-label={`Review selection for ${entryLabel}`}>Review selection</Link>
                     </Button>
                     {entry.canRemove && <RemoveSelection key={entry.version} bountyId={id} id={entry.id} version={entry.version} entryLabel={entryLabel} />}
                   </div>
                 </li>
               )
             })}</ul>
-            <Pager page={page} hasMore={selections.hasMore} params={{}} />
+            <div className="[&_a]:min-h-11"><Pager page={page} hasMore={selections.hasMore} params={{ from }} total={selections.total} pageSize={EARN_PAGE_SIZE} empty={!selections.rows.length} /></div>
           </div>}
           {resultsAnnouncedAt && <ul className="mt-4 divide-y divide-line">{result.rows.map((award) => <li key={award.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
             <div className="min-w-0"><p className="break-words">{award.submission?.contributor.name ?? 'Former contributor'} · {award.reward}</p><p className="text-sm text-fg-muted">{award.rewardedAt ? `Recorded ${formatUtc(award.rewardedAt)}` : 'Awaiting external reward'}</p>{award.rewardNote && <p className="mt-2 whitespace-pre-wrap break-words text-sm">Staff note · {award.rewardNote}</p>}</div>
             {!award.rewardedAt && <ResultsAction action="reward" id={award.id} bountyId={id} />}
           </li>)}</ul>}
-          {resultsAnnouncedAt && <Pager page={page} hasMore={result.hasMore} params={{}} />}
+          {resultsAnnouncedAt && <div className="[&_a]:min-h-11"><Pager page={page} hasMore={result.hasMore} params={{ from }} total={result.total} pageSize={EARN_PAGE_SIZE} empty={!result.rows.length} /></div>}
         </SectionCard>}
         {editable && <BountyForm key={bounty.revision} id={id} initial={draft} organizations={organizations} published={published} stagesLocked={activity} />}
       </div>
