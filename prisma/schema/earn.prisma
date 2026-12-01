@@ -10,6 +10,7 @@ model EarnBounty {
   reward            String
   organizationId    String    @default("team1-central")
   logoUrl           String?
+  coverUrl          String?
   deadline          DateTime
   hubModule         String?
   githubIssueUrl    String?

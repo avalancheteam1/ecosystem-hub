@@ -49,6 +49,7 @@ const bountyFields = z.strictObject({
   terms: z.string().trim().max(6000).transform((value) => value || null).nullable().optional(),
   organizationId: z.string().trim().min(1).max(100).optional(),
   logoUrl: z.string().trim().min(1).max(2000).nullable().optional(),
+  coverUrl: z.string().trim().min(1).max(2000).nullable().optional(),
 })
 
 function validateBounty(value: z.output<typeof bountyFields> & { stages?: EarnStageInput[] }, ctx: z.RefinementCtx) {
