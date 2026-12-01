@@ -57,15 +57,36 @@ export async function listEarnSitemapEntries() {
   })
 }
 
-export async function listBountiesForPublishing(page: number) {
+export const EARN_PUBLISH_SORTS = ['title', 'deadline', 'updated'] as const
+export const EARN_PUBLISH_FILTERS = ['draft', 'public', 'cancelled'] as const
+const drafts = { publishedAt: null, cancelledAt: null } satisfies Prisma.EarnBountyWhereInput
+
+export async function listBountiesForPublishing({ page, q, status, sort }: {
+  page: number
+  q?: string
+  status?: (typeof EARN_PUBLISH_FILTERS)[number]
+  sort: { key: (typeof EARN_PUBLISH_SORTS)[number]; dir: 'asc' | 'desc' }
+}) {
   await requirePermission('earn.publish')
-  const rows = await prisma.earnBounty.findMany({
-    select: { id: true, title: true, publishedAt: true, deadline: true, cancelledAt: true },
-    orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
-    skip: (page - 1) * EARN_PAGE_SIZE,
-    take: EARN_PAGE_SIZE + 1,
-  })
-  return { rows: rows.slice(0, EARN_PAGE_SIZE), hasMore: rows.length > EARN_PAGE_SIZE }
+  const where: Prisma.EarnBountyWhereInput = {
+    ...(q ? { title: { contains: escapeSearchTerm(q), mode: 'insensitive' } } : {}),
+    ...(status === 'public' ? published : status === 'draft' ? drafts : status === 'cancelled' ? { cancelledAt: { not: null } } : {}),
+  }
+  const [rows, total] = await Promise.all([
+    prisma.earnBounty.findMany({
+      where,
+      select: { id: true, title: true, publishedAt: true, deadline: true, cancelledAt: true, updatedAt: true },
+      orderBy: [{ [sort.key === 'updated' ? 'updatedAt' : sort.key]: sort.dir }, { id: 'asc' }],
+      skip: (page - 1) * EARN_PAGE_SIZE,
+      take: EARN_PAGE_SIZE,
+    }),
+    prisma.earnBounty.count({ where }),
+  ])
+  return { rows, total, hasMore: page * EARN_PAGE_SIZE < total }
+}
+
+export async function countBountyDrafts() {
+  return prisma.earnBounty.count({ where: drafts })
 }
 
 export async function getBountyForPublishing(id: string) {
