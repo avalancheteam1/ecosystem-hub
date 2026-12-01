@@ -16,13 +16,17 @@ import { lockBounty } from './write-lock'
 
 const publisherAuditFields = {
   title: true, category: true, reward: true, deadline: true, hubModule: true,
-  organizationId: true, logoUrl: true, termsVersion: true,
+  organizationId: true, logoUrl: true, githubIssueUrl: true, publishedAt: true, termsVersion: true,
 } satisfies Prisma.EarnBountySelect
 
 type PublisherAuditFields = Prisma.EarnBountyGetPayload<{ select: typeof publisherAuditFields }>
 
-function publisherAuditSnapshot({ title, category, reward, deadline, hubModule, organizationId, logoUrl, termsVersion }: PublisherAuditFields, revision: number, stages: number) {
-  return { title, category, reward, deadline: deadline.toISOString(), hubModule, organizationId, logoUrl, termsVersion, revision, stages }
+function publisherAuditSnapshot({ title, category, reward, deadline, hubModule, organizationId, logoUrl, githubIssueUrl, publishedAt, termsVersion }: PublisherAuditFields, revision: number, stages: Array<{ title: string; approvalLimit: number | null }>) {
+  return {
+    title, category, reward, deadline: deadline.toISOString(), hubModule, organizationId, logoUrl, githubIssueUrl,
+    publishedAt: publishedAt?.toISOString() ?? null, termsVersion, revision,
+    stages: stages.map(({ title, approvalLimit }) => ({ title, approvalLimit })),
+  }
 }
 
 function requireNativeTerms(stageCount: number, terms: string | null | undefined) {
@@ -54,7 +58,7 @@ export const createBountyDraft = action(
       if (stages.length) await tx.earnStage.createMany({ data: stages.map((stage, index) => ({ ...stage, bountyId: id, position: index + 1 })) })
       await recordAudit({
         actorId: user.id, action: 'earn.draft.create', entityType: 'EarnBounty', entityId: id,
-        after: publisherAuditSnapshot({ ...draft, organizationId, logoUrl: draft.logoUrl ?? null, termsVersion: 1 }, 1, stages.length),
+        after: publisherAuditSnapshot({ ...draft, organizationId, logoUrl: draft.logoUrl ?? null, publishedAt: null, termsVersion: 1 }, 1, stages),
       }, tx)
     })
     revalidatePath('/admin/earn')
@@ -85,8 +89,8 @@ export const saveBountyDraft = action(
         where,
         select: {
           ...publisherAuditFields,
-          terms: true, publishedAt: true, resultsAnnouncedAt: true, cancelledAt: true,
-          stages: { orderBy: { position: 'asc' }, select: { id: true, position: true, requiresPrevApproval: true, requiresPullRequest: true, approvalLimit: true } },
+          terms: true, resultsAnnouncedAt: true, cancelledAt: true,
+          stages: { orderBy: { position: 'asc' }, select: { id: true, position: true, title: true, requiresPrevApproval: true, requiresPullRequest: true, approvalLimit: true } },
         },
       })
       if (!before || before.cancelledAt || before.resultsAnnouncedAt) throw new ActionError('This bounty changed or is closed for editing. Reload it before continuing.')
@@ -162,13 +166,14 @@ export const saveBountyDraft = action(
       }
       await recordAudit({
         actorId: user.id, action: 'earn.draft.update', entityType: 'EarnBounty', entityId: id,
-        before: publisherAuditSnapshot(before, revision, before.stages.length),
+        before: publisherAuditSnapshot(before, revision, before.stages),
         after: publisherAuditSnapshot({
           ...draft,
           organizationId: draft.organizationId ?? before.organizationId,
           logoUrl: draft.logoUrl === undefined ? before.logoUrl : draft.logoUrl,
+          publishedAt: before.publishedAt,
           termsVersion: before.termsVersion + Number(termsChanged),
-        }, revision + 1, stages?.length ?? before.stages.length),
+        }, revision + 1, stages ?? before.stages),
       }, tx)
       return !!before.publishedAt
     })

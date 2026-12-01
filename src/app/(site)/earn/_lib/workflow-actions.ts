@@ -76,11 +76,13 @@ async function assertContinuation(tx: Prisma.TransactionClient, input: {
   const { bountyId, contributorId, stageId, previousStageId, previousSubmissionId, entryId } = input
   if (!previousSubmissionId) throw new ActionError('Choose an approved submission from the previous stage.')
   const parent = await tx.earnSubmission.findUnique({
-    where: { id: previousSubmissionId, contributorId, stageId: previousStageId, stage: { bountyId } },
-    select: { status: true },
+    where: { id: previousSubmissionId },
+    select: { contributorId: true, stageId: true, status: true, stage: { select: { bountyId: true } } },
   })
-  if (!parent) throw new ForbiddenError('Choose an approved submission from the previous stage.')
-  if (parent.status !== 'approved') throw new ActionError('Choose an approved submission from the previous stage.')
+  if (parent && parent.contributorId !== contributorId) throw new ForbiddenError('Choose an approved submission from the previous stage.')
+  if (!parent || parent.stageId !== previousStageId || parent.stage.bountyId !== bountyId || parent.status !== 'approved') {
+    throw new ActionError('Choose an approved submission from the previous stage.')
+  }
   const occupied = await tx.earnSubmission.count({
     where: { previousSubmissionId, stageId, contributorId, status: { in: [...activeContinuationStatuses] }, ...(entryId ? { id: { not: entryId } } : {}) },
   })
@@ -158,12 +160,11 @@ export const reviseStage = action({
     ) {
       throw new ActionError('This stage is already approved.')
     }
-    if (entry.previousSubmissionId && (entry.status === 'withdrawn' || entry.status === 'rejected')) {
-      const previous = bounty.stages[index - 1]
-      if (!previous) throw new ActionError('This submission has an invalid previous stage.')
+    const previous = bounty.stages[index - 1]
+    if (previous && (entry.status === 'withdrawn' || entry.status === 'rejected')) {
       await assertContinuation(tx, {
         bountyId, contributorId: user.id, stageId: stage.id, previousStageId: previous.id,
-        previousSubmissionId: entry.previousSubmissionId, entryId: id,
+        previousSubmissionId: entry.previousSubmissionId ?? undefined, entryId: id,
       })
     }
     const data = revisionData(evidence, stage, bounty)
