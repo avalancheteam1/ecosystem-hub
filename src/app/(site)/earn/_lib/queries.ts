@@ -13,7 +13,7 @@ const stageFields = {
 } satisfies Prisma.EarnStageSelect
 const cardFields = {
   id: true, title: true, category: true, deadline: true, reward: true, hubModule: true, resultsAnnouncedAt: true,
-  logoUrl: true, organization: { select: { name: true } },
+  coverUrl: true, logoUrl: true, organization: { select: { name: true, logoUrl: true } },
 } satisfies Prisma.EarnBountySelect
 
 export async function listPublicBounties(filters: ReturnType<typeof earnCatalogFilters>, now: Date) {

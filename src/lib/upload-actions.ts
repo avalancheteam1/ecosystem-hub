@@ -4,6 +4,7 @@ import { logger } from '@/lib/logger'
 import { z } from 'zod'
 import { action, ActionError, ForbiddenError } from '@/lib/action'
 import { recordAudit } from '@/lib/audit'
+import { EARN_ORG_TYPES } from '@/lib/campus'
 import { prisma } from '@/lib/db'
 import { IMAGE_KIND_KEYS, IMAGE_KINDS, type ImageKind } from '@/lib/image-kinds'
 import { validateImageBuffer } from '@/lib/image-upload'
@@ -23,9 +24,18 @@ async function authorizeOwner(kind: ImageKind, ownerId: string, user: CurrentUse
     case 'avatar':
       return user.id
     case 'earn-logo':
+    case 'earn-cover':
       if (!can(user, 'earn.publish')) throw new ForbiddenError('Forbidden')
-      if (!z.uuid().safeParse(ownerId).success) throw new ActionError('Invalid bounty for logo upload')
+      if (!z.uuid().safeParse(ownerId).success) throw new ActionError('Invalid bounty for image upload')
       return ownerId
+    case 'earn-organization-logo': {
+      if (!can(user, 'earn.publish')) throw new ForbiddenError('Forbidden')
+      const organization = await prisma.organization.findUnique({
+        where: { id: ownerId, type: { in: [...EARN_ORG_TYPES] } }, select: { id: true },
+      })
+      if (!organization) throw new ForbiddenError('Earn organization not found.')
+      return organization.id
+    }
     case 'project-logo':
     case 'project-cover':
     case 'project-screenshot': {
