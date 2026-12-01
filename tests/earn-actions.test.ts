@@ -13,6 +13,8 @@ const state = vi.hoisted(() => ({
   updateStage: vi.fn(),
   updateStages: vi.fn(),
   findOrganization: vi.fn(),
+  createOrganization: vi.fn(),
+  updateOrganization: vi.fn(),
   revalidatePath: vi.fn(),
 }))
 
@@ -25,6 +27,8 @@ vi.mock('next/cache', () => ({ revalidatePath: state.revalidatePath }))
 vi.mock('@/lib/db', () => ({ prisma: { $transaction: state.transaction } }))
 
 import { createBountyDraft, saveBountyDraft, setBountyPublication } from '@/app/(site)/earn/_lib/actions'
+import { createEarnOrganization, updateEarnOrganization } from '@/app/(site)/earn/_lib/organization-actions'
+import { DEFAULT_EARN_ORGANIZATION_ID } from '@/app/(site)/earn/_lib/organizations'
 import { IMAGE_KINDS } from '@/lib/image-kinds'
 
 const publisher = { id: 'test-user', isSuperAdmin: false, permissions: new Set(['earn.publish']) }
@@ -41,7 +45,7 @@ const tx = {
   earnBounty: { findUnique: state.findUnique, createMany: state.createBounty, updateMany: state.updateMany },
   earnStage: { createMany: state.createStages, deleteMany: state.deleteStages, update: state.updateStage, updateMany: state.updateStages },
   earnSubmission: { findFirst: state.findSubmission },
-  organization: { findUnique: state.findOrganization, findFirst: state.findOrganization },
+  organization: { findUnique: state.findOrganization, findFirst: state.findOrganization, create: state.createOrganization, update: state.updateOrganization },
   auditLog: { create: state.auditLogCreate },
 }
 
@@ -59,6 +63,47 @@ describe('native Earn publishing boundaries', () => {
     expect(await saveBountyDraft({ id, revision: 1, draft })).toEqual({ ok: false, error: 'Forbidden' })
     expect(await setBountyPublication(publish)).toEqual({ ok: false, error: 'Forbidden' })
     expect(state.transaction).not.toHaveBeenCalled()
+  })
+
+  it('creates and updates Earn organizations with normalized names and transactional audit diffs', async () => {
+    state.user = publisher
+    const id = 'test-organization'
+    state.createOrganization.mockResolvedValue({ id })
+    const org = { name: 'Synthetic Chapter', type: 'chapter' as const }
+    expect(await createEarnOrganization({ ...org, name: ` ${org.name} ` })).toEqual({ ok: true, data: { id } })
+    expect(state.createOrganization).toHaveBeenCalledExactlyOnceWith({
+      data: { ...org, normalizedName: 'synthetic chapter', createdById: publisher.id }, select: { id: true },
+    })
+    expect(state.auditLogCreate).toHaveBeenNthCalledWith(1, { data: expect.objectContaining({
+      entityId: id, action: 'earn.organization.create', after: { ...org, hidden: false },
+    }) })
+
+    state.findOrganization.mockResolvedValue({ ...org, hidden: false })
+    expect(await updateEarnOrganization({ ...org, id, hidden: true })).toEqual({ ok: true, data: { id } })
+    expect(state.updateOrganization).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id, type: { in: ['team1', 'chapter', 'partner'] } },
+      data: { ...org, hidden: true, normalizedName: 'synthetic chapter' },
+    }))
+    expect(state.auditLogCreate).toHaveBeenNthCalledWith(2, { data: expect.objectContaining({
+      actorId: publisher.id, entityId: id, action: 'earn.organization.update', before: { hidden: false }, after: { hidden: true },
+    }) })
+  })
+
+  it('blocks unprivileged organization management and protects Campus and default organization rows', async () => {
+    const org = { id: 'test-campus-organization', name: 'Synthetic Name', type: 'chapter' as const, hidden: false }
+    state.user = { ...publisher, permissions: new Set(['earn.review']) }
+    expect(await createEarnOrganization({ name: org.name, type: org.type })).toEqual({ ok: false, error: 'Forbidden' })
+    expect(await updateEarnOrganization(org)).toEqual({ ok: false, error: 'Forbidden' })
+    expect(state.transaction).not.toHaveBeenCalled()
+
+    state.user = publisher
+    expect(await updateEarnOrganization({ ...org, id: DEFAULT_EARN_ORGANIZATION_ID })).toMatchObject({ ok: false })
+    expect(state.transaction).not.toHaveBeenCalled()
+    state.findOrganization.mockResolvedValue(null)
+    expect(await updateEarnOrganization(org)).toEqual({ ok: false, error: 'Earn organization not found.' })
+    expect(state.findOrganization).toHaveBeenCalledWith(expect.objectContaining({ where: { id: org.id, type: { in: ['team1', 'chapter', 'partner'] } } }))
+    expect(state.updateOrganization).not.toHaveBeenCalled()
+    expect(state.auditLogCreate).not.toHaveBeenCalled()
   })
 
   it('requires the expected revision and audits a successful publication in the write transaction', async () => {
@@ -112,7 +157,7 @@ describe('native Earn publishing boundaries', () => {
       ...draft, id, stages: stages.map((stage, index) => ({ ...stage, bountyId: id, position: index + 1 })),
       _count: { stages: stages.length },
       publishedAt: new Date(0), deadline: new Date(Date.now() + 60_000),
-      revision: 1, cancelledAt: null, resultsAnnouncedAt: null, terms, termsVersion: 1,
+      revision: 1, cancelledAt: null, resultsAnnouncedAt: null, terms, termsVersion: 1, logoUrl: null, organizationId: DEFAULT_EARN_ORGANIZATION_ID,
     }
     const change = { ...draft, deadline: listing.deadline.toISOString(), description: 'Updated synthetic brief', terms: 'Synthetic terms' }
     const editedStages = stages.map((stage) => ({ ...stage, title: `Revised ${stage.title}` }))
@@ -148,6 +193,17 @@ describe('native Earn publishing boundaries', () => {
       expect(state.deleteStages).not.toHaveBeenCalled()
       expect(state.createStages).not.toHaveBeenCalled()
       expect(state.auditLogCreate).toHaveBeenCalledOnce()
+    })
+
+    it('audits issuer, title, UTC deadline and terms version without copying terms or brief text', async () => {
+      state.findUnique.mockResolvedValue(listing)
+      state.findOrganization.mockResolvedValue({ type: 'partner', hidden: false })
+      const changed = { ...change, title: 'Updated title', organizationId: 'test-partner', deadline: '2027-01-05T00:00:00.000Z' }
+      expect(await saveBountyDraft({ id, revision: 1, draft: changed })).toEqual({ ok: true, data: { id } })
+      expect(state.auditLogCreate).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
+        before: { title: listing.title, deadline: listing.deadline.toISOString(), organizationId: DEFAULT_EARN_ORGANIZATION_ID, termsVersion: 1, revision: 1 },
+        after: { title: changed.title, deadline: changed.deadline, organizationId: changed.organizationId, termsVersion: 2, revision: 2 },
+      }) })
     })
 
     it('US-08 accepts live in-place edits using saved stage IDs', async () => {
@@ -236,11 +292,14 @@ describe('native Earn publishing boundaries', () => {
       })
     })
 
-    it('US-08 keeps unpublished legacy positional edits on the same existing stage IDs', async () => {
+    it('updates stage IDs explicitly on drafts and rejects an implicit positional replacement', async () => {
       state.findUnique.mockResolvedValue({ ...listing, publishedAt: null })
       state.findSubmission.mockResolvedValue(null)
 
-      expect(await saveBountyDraft({ id, revision: 1, draft: { ...change, stages: positionalStages } })).toEqual({ ok: true, data: { id } })
+      expect(await saveBountyDraft({ id, revision: 1, draft: { ...change, stages: positionalStages } })).toMatchObject({ ok: false, error: expect.stringMatching(/stage removals/i) })
+      expectNoWrite()
+
+      expect(await saveBountyDraft({ id, revision: 1, draft: { ...change, stages: editedStages } })).toEqual({ ok: true, data: { id } })
       for (const [index, stage] of editedStages.entries()) {
         expect(state.updateStage).toHaveBeenCalledWith({
           where: { id: stage.id, bountyId: id },
