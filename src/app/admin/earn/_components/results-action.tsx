@@ -36,7 +36,7 @@ export function ResultsAction(props: Props) {
   const [note, setNote] = useState('')
   const [confirmation, setConfirmation] = useState<number | null>(null)
   const [closeNow, setCloseNow] = useState(false)
-  const [error, setError] = useState('')
+  const [validationError, setValidationError] = useState('')
   const { pending, run } = useActionToast()
   const { action, id } = props
   const label = labels[action]
@@ -59,26 +59,23 @@ export function ResultsAction(props: Props) {
         if (props.action !== 'announce') return
         setConfirmation(open ? props.revision : null)
         setCloseNow(false)
-        setError('')
+        setValidationError('')
       }}
       onSubmit={() => {
         if (props.action !== 'announce') return run(save, label.success)
         if (stale) return false
         if (early && !closeNow) {
-          setError('Confirm closing submissions now to announce early.')
+          setValidationError('Confirm closing submissions now to announce early.')
           return false
         }
         if (required && !note.trim()) {
-          setError('Explain why there are no award recipients.')
+          setValidationError('Explain why there are no award recipients.')
           return false
         }
-        setError('')
+        setValidationError('')
         return run(async () => {
           const result = await save()
-          if (!result.ok) {
-            setError(result.error)
-            router.refresh()
-          }
+          if (!result.ok) router.refresh()
           return result
         }, label.success)
       }}>
@@ -90,8 +87,8 @@ export function ResultsAction(props: Props) {
             Close submissions now, before the scheduled deadline.
           </label>}
           <MarkdownField id={`earn-${action}-${id}`} label={noteLabel} value={note} onChange={setNote} maxLength={6000} rows={4} required={required} />
-          {(stale || error) && <p role="alert" className="text-sm text-destructive">
-            {stale ? 'The bounty changed. Close and reopen this dialog to review the latest results before announcing.' : error}
+          {(stale || validationError) && <p role="alert" className="text-sm text-destructive">
+            {stale ? 'The bounty changed. Close and reopen this dialog to review the latest results before announcing.' : validationError}
           </p>}
         </>
       ) : <Field id={`earn-${action}-${id}`} label={noteLabel} required={required}>
