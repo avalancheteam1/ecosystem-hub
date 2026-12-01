@@ -41,6 +41,7 @@ model User {
   eventsCreated      Event[]
   projectsOwned      Project[]            @relation("ProjectsOwned")
   projectVersions    ProjectVersion[]
+  grantApplications  GrantApplication[]
   projectMembers     ProjectMember[]
   projectInvites     ProjectInvite[]      @relation("ProjectInvitesSent")
   organizerOf        HackathonOrganizer[] @relation("OrganizerOf")

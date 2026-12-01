@@ -1,0 +1,34 @@
+import type { Metadata } from 'next'
+import Link from 'next/link'
+import { BackLink } from '@/components/back-link'
+import { EmptyState } from '@/components/empty-state'
+import { PageHeader } from '@/components/layout/page-header'
+import { Button } from '@/components/ui/button'
+import { requireUser } from '@/lib/guards'
+import { textParam } from '@/lib/params'
+import { GrantApplicationForm } from '../../_components/application-form'
+import { getGrantProjects } from '../../_lib/queries'
+
+export const metadata: Metadata = { title: 'Apply for a Mini Grant', robots: { index: false } }
+
+const createProjectHref = '/projects/new?' + new URLSearchParams({ next: '/grants/mini-grants/apply' })
+
+export default async function ApplyPage({ searchParams }: { searchParams: Promise<{ project?: string | string[] }> }) {
+  const user = await requireUser()
+  const [projects, query] = await Promise.all([getGrantProjects(user.id), searchParams])
+  const selectedProject = projects.find(({ id }) => id === textParam(query.project))?.id
+
+  return (
+    <div className="container-page py-10 sm:py-16">
+      <BackLink href="/grants/applications">My applications</BackLink>
+      <PageHeader title="Apply for a Mini Grant" description="Choose a Hub project, explain what you want to fund, and tell us what you will deliver. You can save a draft and finish later." />
+      <div className="max-w-3xl">
+        {projects.length ? <GrantApplicationForm projects={projects} selectedProject={selectedProject} createProjectHref={createProjectHref} /> : (
+          <EmptyState title="No projects to choose from" action={<Button asChild><Link href={createProjectHref}>Create a project</Link></Button>}>
+            Choose a saved Hub project you own or can edit. Create a project to get started.
+          </EmptyState>
+        )}
+      </div>
+    </div>
+  )
+}

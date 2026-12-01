@@ -2,6 +2,7 @@ import { Suspense } from 'react'
 import Link from 'next/link'
 import { getCurrentUser, type CurrentUser } from '@/lib/session'
 import { getHackathonRoles } from '@/app/(site)/events/_lib/hackathons/queries'
+import { isFlagOn } from '@/lib/flag-store'
 import { can, holdsAny } from '@/lib/permissions'
 import { Button } from '@/components/ui/button'
 import { Logo } from './logo'
@@ -29,7 +30,18 @@ async function SignedInLinks() {
 }
 
 async function AccountMobileNav() {
-  return <MobileNav signedIn={!!(await getCurrentUser())} />
+  const [user, grantsOn] = await Promise.all([getCurrentUser(), isFlagOn('grants')])
+  return <MobileNav signedIn={!!user} grantsOn={grantsOn} />
+}
+
+const grantsLinkClass = 'text-fg-muted transition-colors hover:text-fg-heading'
+
+function ExternalGrantsLink() {
+  return <a href="https://build.avax.network/grants" target="_blank" rel="noopener noreferrer" className={grantsLinkClass}>Grants</a>
+}
+
+async function GrantsLink() {
+  return await isFlagOn('grants') ? <Link href="/grants" className={grantsLinkClass}>Grants</Link> : <ExternalGrantsLink />
 }
 
 /** Account menu, or sign-in links for guests. */
@@ -60,8 +72,7 @@ export function SiteHeader() {
           <Link href="/events" className="text-fg-muted transition-colors hover:text-fg-heading">Events</Link>
           <Link href="/education" className="text-fg-muted transition-colors hover:text-fg-heading">Education</Link>
           <Link href="/ecosystem" className="text-fg-muted transition-colors hover:text-fg-heading">Ecosystem</Link>
-          {/* ponytail: external until grants live in the hub */}
-          <a href="https://build.avax.network/grants" target="_blank" rel="noopener noreferrer" className="text-fg-muted transition-colors hover:text-fg-heading">Grants</a>
+          <Suspense fallback={<ExternalGrantsLink />}><GrantsLink /></Suspense>
           <Suspense fallback={null}><SignedInLinks /></Suspense>
         </nav>
         <div className="flex items-center gap-1 justify-self-end sm:gap-2">
