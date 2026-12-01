@@ -18,7 +18,7 @@ describe('native Earn stage rules', () => {
     const attempts = [{ stageId: first.id, status: 'approved' as const }]
     expect(newSubmissionError(first, false, attempts)).toMatch(/already approved/)
     expect(newSubmissionError({ ...first, submissionPolicy: 'multiple' }, true, attempts)).toBeNull()
-    expect(newSubmissionError(first, true, attempts)).toMatch(/existing receipt/)
+    expect(newSubmissionError(first, true, attempts)).toMatch(/existing submission/)
     expect(revisionAllowed('single', 'pending')).toBe(true)
     expect(revisionAllowed('single', 'rejected')).toBe(false)
     expect(revisionAllowed('resubmit', 'withdrawn')).toBe(true)
@@ -37,7 +37,7 @@ describe('native Earn stage rules', () => {
     expect(reviewError('needs_review', 'needs_review', false, cutoff, before)).toMatch(/already in review/)
   })
 
-  it('keeps private selections neutral and gives every receipt a terminal result', () => {
+  it('keeps private selections neutral and gives every submission a terminal result', () => {
     const final = { final: true, announced: false, awarded: false, cancelled: false }
     expect(contributorStatus('approved', final)).toBe('In review')
     expect(contributorStatus('needs_review', { ...final, announced: true })).toBe('Not selected')

@@ -19,7 +19,7 @@ async function workflow(tx: Prisma.TransactionClient, bountyId: string) {
   const bounty = await tx.earnBounty.findUnique({
     where: { id: bountyId, publishedAt: { not: null }, cancelledAt: null },
     select: {
-      deadline: true, resultsAnnouncedAt: true, terms: true, termsVersion: true, githubIssueUrl: true, reward: true, revision: true, updatedAt: true,
+      deadline: true, publishedAt: true, resultsAnnouncedAt: true, terms: true, termsVersion: true, githubIssueUrl: true, reward: true, revision: true, updatedAt: true,
       stages: {
         orderBy: { position: 'asc' },
         select: { id: true, position: true, title: true, requiresPrevApproval: true, requiresPullRequest: true, submissionPolicy: true, approvalLimit: true },
@@ -76,13 +76,11 @@ async function assertContinuation(tx: Prisma.TransactionClient, input: {
   const { bountyId, contributorId, stageId, previousStageId, previousSubmissionId, entryId } = input
   if (!previousSubmissionId) throw new ActionError('Choose an approved submission from the previous stage.')
   const parent = await tx.earnSubmission.findUnique({
-    where: { id: previousSubmissionId },
-    select: { contributorId: true, stageId: true, status: true, stage: { select: { bountyId: true } } },
+    where: { id: previousSubmissionId, contributorId, stageId: previousStageId, stage: { bountyId } },
+    select: { status: true },
   })
-  if (!parent || parent.contributorId !== contributorId || parent.stageId !== previousStageId ||
-      parent.stage.bountyId !== bountyId || parent.status !== 'approved') {
-    throw new ActionError('Choose an approved submission from the previous stage.')
-  }
+  if (!parent) throw new ForbiddenError('Choose an approved submission from the previous stage.')
+  if (parent.status !== 'approved') throw new ActionError('Choose an approved submission from the previous stage.')
   const occupied = await tx.earnSubmission.count({
     where: { previousSubmissionId, stageId, contributorId, status: { in: [...activeContinuationStatuses] }, ...(entryId ? { id: { not: entryId } } : {}) },
   })
@@ -129,7 +127,7 @@ export const submitStage = action({
       data: { id, stageId, contributorId: user.id, ...(previousSubmissionId ? { previousSubmissionId } : {}) },
       skipDuplicates: true,
     })
-    if (!created.count) throw new ActionError('This submission was already received. Reload your receipt.')
+    if (!created.count) throw new ActionError('This submission was already received. Reload to see your submission.')
     await tx.earnSubmissionRevision.create({ data: { ...data, submissionId: id, number: 1 } })
     await recordAudit({ actorId: user.id, action: 'earn.submission.create', entityType: 'EarnSubmission', entityId: id, after: { bountyId, stageId, revision: 1, termsVersion: data.termsVersion } }, tx)
   })
@@ -291,7 +289,11 @@ export const announceAwards = action({
       where: { id },
       data: { resultsAnnouncedAt: now, resultsNote: note || null, revision: { increment: 1 } },
     })
-    await recordAudit({ actorId: user.id, action: 'earn.results.announce', entityType: 'EarnBounty', entityId: id, after: { awards: winners.length } }, tx)
+    await recordAudit({
+      actorId: user.id, action: 'earn.results.announce', entityType: 'EarnBounty', entityId: id,
+      before: { resultsAnnouncedAt: null, revision: bounty.revision, awards: 0 },
+      after: { resultsAnnouncedAt: now.toISOString(), revision: bounty.revision + 1, awards: winners.length },
+    }, tx)
     return copy ? snapshotResultNotices(tx, final.id) : []
   })
   if (copy) await sendResultNotices(id, notices, copy)
@@ -324,8 +326,13 @@ export const cancelEarnBounty = action({
   await prisma.$transaction(async (tx) => {
     const bounty = await workflow(tx, id)
     if (bounty.resultsAnnouncedAt || bounty.revision !== revision) throw new ActionError('This bounty changed or has announced results.')
-    await tx.earnBounty.update({ where: { id }, data: { publishedAt: null, cancelledAt: new Date(), cancellationReason: reason, revision: { increment: 1 } } })
-    await recordAudit({ actorId: user.id, action: 'earn.listing.cancel', entityType: 'EarnBounty', entityId: id, after: { cancelled: true, revision: revision + 1 } }, tx)
+    const now = new Date()
+    await tx.earnBounty.update({ where: { id }, data: { publishedAt: null, cancelledAt: now, cancellationReason: reason, revision: { increment: 1 } } })
+    await recordAudit({
+      actorId: user.id, action: 'earn.listing.cancel', entityType: 'EarnBounty', entityId: id,
+      before: { publishedAt: bounty.publishedAt?.toISOString() ?? null, cancelledAt: null, revision: bounty.revision },
+      after: { publishedAt: null, cancelledAt: now.toISOString(), revision: bounty.revision + 1 },
+    }, tx)
   })
   refreshWorkflow(id)
   revalidatePath('/earn')

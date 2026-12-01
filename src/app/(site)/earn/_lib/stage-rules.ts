@@ -14,7 +14,7 @@ export function newSubmissionError(stage: StageGate, isFinal: boolean, entries: 
   if (stage.submissionPolicy === 'multiple') return null
   const attempts = entries.filter((entry) => entry.stageId === stage.id)
   if (!isFinal && attempts.some((entry) => entry.status === 'approved')) return 'This stage is already approved.'
-  if (attempts.length) return 'Continue from your existing receipt for this stage.'
+  if (attempts.length) return 'Continue from your existing submission for this stage.'
   return null
 }
 
