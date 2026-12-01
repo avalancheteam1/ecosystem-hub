@@ -21,7 +21,10 @@ const getBounty = cache(getPublicBounty)
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const bounty = await getBounty((await params).id)
   if (!bounty) return {}
-  const description = plainText(bounty.description) || 'Find out how to contribute to this public team1 bounty in the Avalanche ecosystem.'
+  const prose = plainText(bounty.description.replace(/!?\[[^\]]*\]\([^)]*\)|<https?:\/\/[^>]+>/g, ''))
+  const description = prose
+    ? plainText(bounty.description)
+    : `${bounty.organization.name} · ${bounty.category} · ${bounty.reward}`
   return { title: bounty.title, description, ...canonical(`/earn/${bounty.id}`, { title: bounty.title, description }) }
 }
 
