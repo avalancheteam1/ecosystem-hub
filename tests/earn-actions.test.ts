@@ -119,7 +119,8 @@ describe('native Earn publishing boundaries', () => {
       data: { publishedAt: expect.any(Date), revision: { increment: 1 } },
     })
     expect(state.auditLogCreate).toHaveBeenCalledWith({
-      data: expect.objectContaining({ actorId: publisher.id, action: 'earn.listing.publish', entityId: id }),
+      data: expect.objectContaining({ actorId: publisher.id, action: 'earn.listing.publish', entityId: id,
+        before: { publishedAt: null, revision: 1 }, after: { publishedAt: expect.any(String), revision: 2 } }),
     })
   })
 
@@ -195,15 +196,35 @@ describe('native Earn publishing boundaries', () => {
       expect(state.auditLogCreate).toHaveBeenCalledOnce()
     })
 
-    it('audits issuer, title, UTC deadline and terms version without copying terms or brief text', async () => {
-      state.findUnique.mockResolvedValue(listing)
+    it('audits the issuer, reward, UTC deadline, issue, stage titles and limits, and terms version of a live edit', async () => {
+      const beforeStages = listing.stages.map((stage, index) => ({ ...stage, requiresPullRequest: index === 1 }))
+      const oldIssue = 'https://github.com/example/hub/issues/1'
+      const newIssue = 'https://github.com/example/hub/issues/2'
+      state.findUnique.mockResolvedValue({ ...listing, hubModule: 'Hub', githubIssueUrl: oldIssue, stages: beforeStages })
       state.findOrganization.mockResolvedValue({ type: 'partner', hidden: false })
-      const changed = { ...change, title: 'Updated title', organizationId: 'test-partner', deadline: '2027-01-05T00:00:00.000Z' }
+      state.findSubmission.mockResolvedValue(null)
+      const changed = { ...change, title: 'Updated title', organizationId: 'test-partner', deadline: '2027-01-05T00:00:00.000Z',
+        reward: 'Synthetic new reward', hubModule: 'Hub', githubIssueUrl: newIssue,
+        stages: [editedStages[0], { ...editedStages[1], requiresPullRequest: true, approvalLimit: 3 }],
+      }
       expect(await saveBountyDraft({ id, revision: 1, draft: changed })).toEqual({ ok: true, data: { id } })
       expect(state.auditLogCreate).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
-        before: { title: listing.title, deadline: listing.deadline.toISOString(), organizationId: DEFAULT_EARN_ORGANIZATION_ID, termsVersion: 1, revision: 1 },
-        after: { title: changed.title, deadline: changed.deadline, organizationId: changed.organizationId, termsVersion: 2, revision: 2 },
+        before: { title: listing.title, deadline: listing.deadline.toISOString(), organizationId: DEFAULT_EARN_ORGANIZATION_ID, termsVersion: 1, revision: 1,
+          reward: listing.reward, githubIssueUrl: oldIssue, stages: [{ title: 'Idea', approvalLimit: null }, { title: 'Final', approvalLimit: 2 }] },
+        after: { title: changed.title, deadline: changed.deadline, organizationId: changed.organizationId, termsVersion: 2, revision: 2,
+          reward: changed.reward, githubIssueUrl: newIssue, stages: [{ title: 'Revised Idea', approvalLimit: null }, { title: 'Revised Final', approvalLimit: 3 }] },
       }) })
+    })
+
+    it('audits a new draft and stage titles and limits without copying its terms', async () => {
+      expect(await createBountyDraft({ id, draft: { ...change, stages: positionalStages } })).toEqual({ ok: true, data: { id } })
+      const data = state.auditLogCreate.mock.calls[0]![0].data
+      expect(data.after).toMatchObject({
+        publishedAt: null, organizationId: DEFAULT_EARN_ORGANIZATION_ID, githubIssueUrl: null,
+        reward: change.reward, deadline: change.deadline, termsVersion: 1,
+        stages: [{ title: 'Revised Idea', approvalLimit: null }, { title: 'Revised Final', approvalLimit: 2 }],
+      })
+      expect(data.after).not.toHaveProperty('terms')
     })
 
     it('US-08 accepts live in-place edits using saved stage IDs', async () => {
