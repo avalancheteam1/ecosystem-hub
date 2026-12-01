@@ -22,8 +22,8 @@ import { earnCatalogFilters, earnFilterHref } from '@/app/(site)/earn/_lib/rules
 
 const bounty = {
   id: '83a2f90c-8226-400c-8df0-19fe4827db49', title: 'Synthetic bounty', category: 'Development',
-  organization: { name: 'Synthetic organization' }, reward: 'Synthetic reward',
-  deadline: new Date('2099-12-01T12:30Z'), resultsAnnouncedAt: null, logoUrl: null, hubModule: 'Hub module',
+  organization: { name: 'Synthetic organization', logoUrl: null }, reward: 'Synthetic reward',
+  deadline: new Date('2099-12-01T12:30Z'), resultsAnnouncedAt: null, logoUrl: null, coverUrl: null, hubModule: 'Hub module',
   description: '# https://example.test', deliverables: 'Test deliverables', participation: 'Test participation',
   participationUrl: null, githubIssueUrl: null, terms: null, termsVersion: 1, resultsNote: null, stages: [],
 }
@@ -67,6 +67,38 @@ it('names the bounty card by its heading and describes it by its context, reward
   const detail = renderToStaticMarkup(await BountyPage({ params, searchParams: Promise.resolve({ from }) }))
   expect(detail).toContain(utcDeadline)
   expect(detail).toContain(`href="/earn${from.replaceAll('&', '&amp;')}"`)
+})
+
+const cover = '/uploads/bounty-covers/cover.webp'
+const issuer = '/uploads/organization-logos/issuer.webp'
+const legacy = '/uploads/bounty-logos/legacy.webp'
+
+it.each([
+  { coverUrl: cover, issuerLogo: issuer, legacyLogo: legacy, expectedLogo: issuer },
+  { coverUrl: null, issuerLogo: null, legacyLogo: legacy, expectedLogo: legacy },
+  { coverUrl: cover, issuerLogo: null, legacyLogo: null, expectedLogo: null },
+  { coverUrl: null, issuerLogo: null, legacyLogo: null, expectedLogo: null },
+])('renders optional cover and issuer media: %j', async ({ coverUrl, issuerLogo, legacyLogo, expectedLogo }) => {
+  const listing = { ...bounty, coverUrl, logoUrl: legacyLogo, organization: { ...bounty.organization, logoUrl: issuerLogo } }
+  listPublicBounties.mockResolvedValueOnce({ rows: [listing], hasMore: false })
+  getPublicBounty.mockResolvedValueOnce(listing)
+  const catalog = renderToStaticMarkup(await EarnPage({ searchParams: Promise.resolve({}) }))
+  const detail = renderToStaticMarkup(await BountyPage({ params, searchParams: Promise.resolve({}) }))
+  expect(catalog).toContain(encodeURIComponent('/earn/earn-backdrop.webp'))
+  for (const html of [catalog, detail]) {
+    expect(html).toContain('Synthetic organization · Development')
+    const images = html.match(/<img\b[^>]*>/g) ?? []
+    const coverImage = images.find((img) => img.includes(encodeURIComponent(cover)))
+    if (coverUrl) expect(coverImage).toMatch(/alt=""[^>]*width="1600" height="900"/)
+    else expect(coverImage).toBeUndefined()
+
+    const logos = images.filter((img) => [issuer, legacy].some((url) => img.includes(encodeURIComponent(url))))
+    if (expectedLogo) {
+      expect(logos).toHaveLength(1)
+      expect(logos[0]).toContain(encodeURIComponent(expectedLogo))
+      expect(logos[0]).toMatch(/alt=""[^>]*width="32" height="32"/)
+    } else expect(logos).toHaveLength(0)
+  }
 })
 
 it.each([bounty.description, '[Guide](https://example.test)', '![Artwork](https://example.test/image.webp)'])('uses bounty details as the metadata fallback for %s', async (description) => {
