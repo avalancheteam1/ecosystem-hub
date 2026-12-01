@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const hooks = vi.hoisted(() => ({ cursor: 0, slots: [] as unknown[] }))
 const submitStage = vi.hoisted(() => vi.fn())
+const refresh = vi.hoisted(() => vi.fn())
+const reportActionError = vi.hoisted(() => vi.fn())
 
 vi.mock('react', async (original) => {
   function slot<T>(initial: () => T) {
@@ -23,8 +25,15 @@ vi.mock('react', async (original) => {
     },
   }
 })
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }))
-vi.mock('@/hooks/use-action-toast', () => ({ useActionToast: () => ({ pending: false, run: async (write: () => Promise<unknown>) => write() }) }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh }) }))
+vi.mock('@/hooks/use-action-toast', () => ({ useActionToast: () => ({
+  pending: false,
+  run: async (write: () => Promise<{ ok: true } | { ok: false; error: string }>) => {
+    const result = await write()
+    if (!result.ok) reportActionError(result.error)
+    return result.ok
+  },
+}) }))
 vi.mock('@/app/(site)/earn/_lib/workflow-actions', () => ({ submitStage, reviseStage: vi.fn() }))
 
 import { SubmissionForm } from '@/app/(site)/earn/_components/submission-form'
@@ -33,6 +42,8 @@ type FixtureEvent = { preventDefault: () => void; currentTarget: object }
 type FixtureProps = {
   id?: string
   checked?: boolean
+  value?: string
+  role?: string
   children?: ReactNode
   onCheckedChange?: (checked: boolean) => void
   onSubmit?: (event: FixtureEvent) => Promise<void>
@@ -51,7 +62,7 @@ function findElement(node: ReactNode, matches: (element: ReactElement<FixturePro
 
 // Call the real component's checkbox and form handlers with persistent hook slots.
 // Only DOM inputs, navigation, and the server-action boundary are synthetic.
-function visibleForm(termsVersion: number) {
+function visibleForm(termsVersion: number, eligibleParents?: Parameters<typeof SubmissionForm>[0]['eligibleParents']) {
   hooks.cursor = 0
   const form = SubmissionForm({
     bountyId: '83a2f90c-8226-400c-8df0-19fe4827db49',
@@ -60,6 +71,7 @@ function visibleForm(termsVersion: number) {
     githubIssueUrl: null,
     terms: `Synthetic existing additional terms, version ${termsVersion}`,
     termsVersion,
+    eligibleParents,
   })
   const checkbox = findElement(form, (element) => element.props.id === 'earn-terms')
   const label = findElement(form, (element) => element.type === 'summary')
@@ -68,6 +80,8 @@ function visibleForm(termsVersion: number) {
   expect(Children.toArray(label.props.children).join('')).toContain(`version ${termsVersion}`)
   return {
     checked: checkbox.props.checked,
+    selectedParent: findElement(form, (element) => element.props.id === 'earn-previous-submission' && element.props.value !== undefined)?.props.value,
+    alert: findElement(form, (element) => element.props.role === 'alert')?.props.children,
     check: () => checkbox.props.onCheckedChange?.(true),
     submit: () => submit({ preventDefault: vi.fn(), currentTarget: {} }),
   }
@@ -114,4 +128,27 @@ it('US-09 requires a fresh check when the visible terms version advances', async
   expect(submitStage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     evidence: expect.objectContaining({ accepted: true, termsVersion: 4 }),
   }))
+})
+
+it.each([
+  'Work could not be saved.',
+  'This previous submission already has an active continuation.',
+])('reports "%s" once and updates parent eligibility only from refreshed options', async (error) => {
+  const parent = {
+    id: 'a7e36391-fe99-46db-af04-c6ef23bf7ee9', revision: 1, createdAt: new Date('2026-11-24T12:00Z'),
+    stage: { title: 'Synthetic previous stage', position: 1 },
+  }
+  submitStage.mockResolvedValueOnce({ ok: false, error })
+  visibleForm(3, [parent]).check()
+  await visibleForm(3, [parent]).submit()
+
+  expect(reportActionError).toHaveBeenCalledExactlyOnceWith(error)
+  expect(refresh).toHaveBeenCalledTimes(1)
+  const unchanged = visibleForm(3, [parent])
+  expect(unchanged.alert).toBeUndefined()
+  expect(unchanged.selectedParent).toBe(parent.id)
+
+  const refreshed = visibleForm(3, [{ ...parent, id: '94652fea-faad-4419-a4c1-172dd0f6c248' }])
+  expect(refreshed.selectedParent).toBe('')
+  expect(refreshed.alert).toContain('no longer eligible')
 })

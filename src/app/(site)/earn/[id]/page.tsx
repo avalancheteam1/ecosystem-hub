@@ -4,12 +4,12 @@ import { notFound } from 'next/navigation'
 import { cache } from 'react'
 import { ExternalLink } from 'lucide-react'
 import { BackLink } from '@/components/back-link'
+import { Deadline } from '@/components/deadline'
 import { PageHeader } from '@/components/layout/page-header'
 import { Markdown } from '@/components/markdown'
 import { SectionCard } from '@/components/section-card'
 import { StatusPill } from '@/components/status-pill'
-import { pageParam, textParam } from '@/lib/params'
-import { BountyDeadline } from '../_components/bounty-deadline'
+import { fromParam, pageParam, textParam } from '@/lib/params'
 import { BountyStages } from '../_components/bounty-stages'
 import { getAwardSummary } from '../_lib/workflow-queries'
 import { formatUtc } from '@/lib/dates'
@@ -21,28 +21,29 @@ const getBounty = cache(getPublicBounty)
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const bounty = await getBounty((await params).id)
   if (!bounty) return {}
-  const description = plainText(bounty.description)
+  const description = plainText(bounty.description) || 'Find out how to contribute to this public team1 bounty in the Avalanche ecosystem.'
   return { title: bounty.title, description, ...canonical(`/earn/${bounty.id}`, { title: bounty.title, description }) }
 }
 
 export default async function BountyPage({ params, searchParams }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ stage?: string | string[]; page?: string | string[] }>
+  searchParams: Promise<{ stage?: string | string[]; page?: string | string[]; from?: string | string[] }>
 }) {
   const bounty = await getBounty((await params).id)
   if (!bounty) notFound()
   const open = !bounty.resultsAnnouncedAt && bounty.deadline > new Date()
-  const { stage, page } = await searchParams
+  const { stage, page, from } = await searchParams
+  const catalogQuery = fromParam(from)
   const awardCount = bounty.resultsAnnouncedAt ? await getAwardSummary(bounty.id) : 0
   const status = bounty.resultsAnnouncedAt ? 'Results announced' : open ? 'Accepting submissions' : 'Submissions closed'
 
   return (
     <div className="container-page max-w-4xl py-10 sm:py-14 [&_h1]:wrap-anywhere">
-      <BackLink href="/earn">All bounties</BackLink>
+      <BackLink href={`/earn${catalogQuery}`}>{catalogQuery ? 'Back to bounties' : 'All bounties'}</BackLink>
       <PageHeader title={bounty.title} description={`${bounty.organization.name} · ${bounty.category}`}>
         <div className="flex items-center gap-2">
           {bounty.logoUrl && <Image src={bounty.logoUrl} alt="" width={48} height={48} className="size-12 shrink-0 rounded-lg object-cover" />}
-          <StatusPill tone={open ? 'success' : 'neutral'} className="text-fg-body">{status}</StatusPill>
+          <StatusPill tone={open ? 'success' : 'neutral'}>{status}</StatusPill>
         </div>
       </PageHeader>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -55,7 +56,7 @@ export default async function BountyPage({ params, searchParams }: {
             <p className="mt-2 text-sm text-fg-muted">Contributors can check their own submissions for award details.</p>
           </SectionCard>}
           {bounty.stages.length > 0 && bounty.terms ? (
-            <BountyStages instructions={bounty.participation} githubIssueUrl={bounty.githubIssueUrl} id={bounty.id} stages={bounty.stages} active={textParam(stage, 36)} page={pageParam(page)} open={open} resultsAnnounced={!!bounty.resultsAnnouncedAt} terms={bounty.terms} termsVersion={bounty.termsVersion} />
+            <BountyStages instructions={bounty.participation} githubIssueUrl={bounty.githubIssueUrl} id={bounty.id} stages={bounty.stages} active={textParam(stage, 36)} page={pageParam(page)} from={catalogQuery || undefined} open={open} resultsAnnounced={!!bounty.resultsAnnouncedAt} terms={bounty.terms} termsVersion={bounty.termsVersion} />
           ) : <SectionCard title="How to participate">
             {open ? (
               <>
@@ -74,7 +75,7 @@ export default async function BountyPage({ params, searchParams }: {
             <dl className="space-y-4">
               <div>
                 <dt className="text-sm text-fg-muted">Submission deadline</dt>
-                <dd className="text-fg-heading"><BountyDeadline dateTime={bounty.deadline.toISOString()} utc={formatUtc(bounty.deadline)} /></dd>
+                <dd className="text-fg-heading"><Deadline dateTime={bounty.deadline.toISOString()} /></dd>
                 {bounty.resultsAnnouncedAt ? (
                   <dd className="mt-1 text-sm">Announced <time dateTime={bounty.resultsAnnouncedAt.toISOString()}>{formatUtc(bounty.resultsAnnouncedAt)}</time>.</dd>
                 ) : !open && bounty.stages.length > 0 && (
