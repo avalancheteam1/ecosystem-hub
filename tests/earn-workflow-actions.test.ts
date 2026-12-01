@@ -19,6 +19,7 @@ vi.mock('@/lib/mailer', () => ({ sendMail: vi.fn() }))
 import { announceAwards, cancelEarnBounty, recordEarnReward, reviewStage, reviseStage, submitStage, withdrawStage } from '@/app/(site)/earn/_lib/workflow-actions'
 import { ActionError } from '@/lib/action-error'
 import { rateLimit } from '@/lib/rate-limit'
+import { securityEvent } from '@/lib/security-events'
 
 const bountyId = '83a2f90c-8226-400c-8df0-19fe4827db49'
 const id = '17f149fa-6932-4c27-85f5-096379ba4db6'
@@ -33,6 +34,7 @@ const entry = {
 const review = { id, bountyId, version: 4, decision: 'approved' as const, feedback: 'Visible later', internalNote: 'Staff only' }
 const bounty = {
   deadline: new Date(0), terms: 'Current terms', termsVersion: 3, reward: 'Mentorship', resultsAnnouncedAt: null, revision: 5,
+  publishedAt: new Date('2026-11-21T12:00:00Z'),
   updatedAt: new Date('2026-11-22T12:00:00Z'),
   stages: [{ id: stageId, position: 1, title: 'Final work', approvalLimit: 1, submissionPolicy: 'resubmit', requiresPullRequest: false }],
 }
@@ -307,7 +309,7 @@ describe('Earn action boundaries', () => {
       expect(mocks.lock, JSON.stringify(result)).toHaveBeenCalledOnce()
       expect(result).toEqual({ ok: true, data: { id } })
       expect(findParent).toHaveBeenCalledWith(expect.objectContaining({
-        where: expect.objectContaining({ id: siblingId }),
+        where: { id: siblingId, contributorId: contributor.id, stageId: ideaStageId, stage: { bountyId } },
       }))
       expect(mocks.createSubmission).toHaveBeenCalledWith({
         data: expect.objectContaining({ id, stageId, contributorId: contributor.id, previousSubmissionId: siblingId }),
@@ -316,16 +318,18 @@ describe('Earn action boundaries', () => {
     })
 
     it.each([
-      { label: 'unknown parent', parent: null, child: null },
-      { label: 'different owner', parent: { ...eligibleParent, contributorId: 'other-contributor' }, child: null },
-      { label: 'different bounty', parent: { ...eligibleParent, stage: { bountyId: otherId, position: 1 } }, child: null },
-      { label: 'wrong stage', parent: { ...eligibleParent, stageId: finalStageId, stage: { bountyId, position: 3 } }, child: null },
-      { label: 'unapproved parent', parent: { ...eligibleParent, status: 'pending' }, child: null },
-      { label: 'pending child', parent: eligibleParent, child: { id: nextId, status: 'pending' } },
-      { label: 'approved child', parent: eligibleParent, child: { id: nextId, status: 'approved' } },
-    ])('US-05 denies a continuation under lock ($label) without writes', async ({ parent, child }) => {
+      { label: 'unknown parent', parent: null, child: null, forbidden: true },
+      { label: 'different owner', parent: { ...eligibleParent, contributorId: 'other-contributor' }, child: null, forbidden: true },
+      { label: 'different bounty', parent: { ...eligibleParent, stage: { bountyId: otherId, position: 1 } }, child: null, forbidden: true },
+      { label: 'wrong stage', parent: { ...eligibleParent, stageId: finalStageId, stage: { bountyId, position: 3 } }, child: null, forbidden: true },
+      { label: 'unapproved parent', parent: { ...eligibleParent, status: 'pending' }, child: null, forbidden: false },
+      { label: 'pending child', parent: eligibleParent, child: { id: nextId, status: 'pending' }, forbidden: false },
+      { label: 'approved child', parent: eligibleParent, child: { id: nextId, status: 'approved' }, forbidden: false },
+    ])('US-05 denies a continuation under lock ($label) without writes', async ({ parent, child, forbidden }) => {
       mocks.bounty.mockResolvedValue({ ...openFinal(), stages: stagedBounty.stages })
-      mocks.entry.mockImplementation(async ({ where }) => where.id === siblingId ? parent : null)
+      mocks.entry.mockImplementation(async ({ where }) => parent && where.id === parent.id &&
+        where.contributorId === parent.contributorId && where.stageId === parent.stageId &&
+        where.stage.bountyId === parent.stage.bountyId ? parent : null)
       mocks.findApproved.mockImplementation(async ({ where }) => where.id === siblingId ? parent : child)
       mocks.submissions.mockResolvedValue(parent ? [parent] : [])
       mocks.count.mockImplementation(async ({ where }) => where.previousSubmissionId === siblingId && child ? 1 : 0)
@@ -334,6 +338,11 @@ describe('Earn action boundaries', () => {
       const result = await submitStage(continuation)
       expect(mocks.lock, JSON.stringify(result)).toHaveBeenCalledOnce()
       expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/previous|parent|preced|continue|continuation/i) })
+      if (forbidden) {
+        expect(securityEvent).toHaveBeenCalledWith('action.forbidden', expect.objectContaining({ userId: contributor.id }))
+      } else {
+        expect(securityEvent).not.toHaveBeenCalled()
+      }
       expect(mocks.createSubmission).not.toHaveBeenCalled()
       expect(mocks.createRevision).not.toHaveBeenCalled()
       expect(mocks.audit).not.toHaveBeenCalled()
@@ -448,8 +457,8 @@ describe('Earn action boundaries', () => {
       expect(mocks.audit).toHaveBeenCalledOnce()
     })
 
-    // Restore the RED assertion from 7abf292421df04037febaf717f1b54f6be3cd37f once Team1-approved default terms are available.
-    it.todo('US-09 accepts current Team1-approved default terms when the bounty has no additional terms')
+    // Restore the RED assertion from 7abf292421df04037febaf717f1b54f6be3cd37f once team1 approves the default copy.
+    it.todo('US-09 accepts current default terms without additional bounty terms (pending official team1 copy)')
 
     it('US-09 denies submission without effective terms despite current acceptance', async () => {
       mocks.bounty.mockResolvedValue({ ...openFinal(), terms: null })
@@ -617,6 +626,12 @@ describe('Earn action boundaries', () => {
     expect(await cancelEarnBounty(input)).toEqual({ ok: true, data: { id: bountyId } })
     expect(mocks.complete).toHaveBeenCalledWith({ where: { id: bountyId }, data: { publishedAt: null, cancelledAt: expect.any(Date), cancellationReason: input.reason, revision: { increment: 1 } } })
     expect(mocks.update).not.toHaveBeenCalled()
+    const cancelledAt = mocks.complete.mock.calls[0][0].data.cancelledAt as Date
+    expect(mocks.audit).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
+      action: 'earn.listing.cancel', entityId: bountyId,
+      before: { publishedAt: bounty.publishedAt.toISOString(), cancelledAt: null, revision: 5 },
+      after: { publishedAt: null, cancelledAt: cancelledAt.toISOString(), revision: 6 },
+    }) })
     expect(JSON.stringify(mocks.audit.mock.calls)).not.toContain(input.reason)
   })
 
@@ -626,6 +641,12 @@ describe('Earn action boundaries', () => {
     expect(await announceAwards({ id: bountyId, revision: 4, note: '' })).toMatchObject({ ok: false })
     expect(await announceAwards({ id: bountyId, revision: 5, note: '' })).toEqual({ ok: true, data: { id: bountyId } })
     expect(mocks.award).toHaveBeenCalledExactlyOnceWith({ data: [{ bountyId, submissionId: id, reward: 'Mentorship' }] })
+    const resultsAnnouncedAt = mocks.complete.mock.calls[0][0].data.resultsAnnouncedAt as Date
+    expect(mocks.audit).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
+      action: 'earn.results.announce', entityId: bountyId,
+      before: { resultsAnnouncedAt: null, revision: 5, awards: 0 },
+      after: { resultsAnnouncedAt: resultsAnnouncedAt.toISOString(), revision: 6, awards: 1 },
+    }) })
     mocks.bounty.mockResolvedValue({ ...bounty, resultsAnnouncedAt: new Date() })
     expect(await announceAwards({ id: bountyId, revision: 5, note: '' })).toMatchObject({ ok: false })
     expect(mocks.award).toHaveBeenCalledTimes(1)
