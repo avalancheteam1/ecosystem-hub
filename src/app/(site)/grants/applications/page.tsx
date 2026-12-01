@@ -1,10 +1,10 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { BackLink } from '@/components/back-link'
 import { DataTable } from '@/components/data-table'
 import { PageHeader } from '@/components/layout/page-header'
 import { Button } from '@/components/ui/button'
 import { requireUser } from '@/lib/guards'
+import { DiscoveryNav } from '../_components/discovery-nav'
 import { GrantStatusPill } from '../_components/grant-status'
 import { listApplicantGrants } from '../_lib/queries'
 
@@ -16,10 +16,10 @@ export default async function ApplicantGrantList() {
 
   return (
     <div className="container-page py-10 sm:py-16">
-      <BackLink href="/grants">Grants</BackLink>
       <PageHeader title="My applications" description="Resume a draft, check a decision, or submit evidence for an approved milestone.">
         <Button asChild><Link href="/grants/mini-grants/apply">New application</Link></Button>
       </PageHeader>
+      <DiscoveryNav active="/grants/applications" />
       <DataTable
         id="my-grant-applications"
         noun={['application', 'applications']}
