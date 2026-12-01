@@ -7,22 +7,25 @@ import { Markdown } from '@/components/markdown'
 import { SectionCard } from '@/components/section-card'
 import { StatusPill } from '@/components/status-pill'
 import { requirePermission } from '@/lib/guards'
-import { pageParam } from '@/lib/params'
+import { fromParam, pageParam } from '@/lib/params'
 import { can } from '@/lib/permissions'
 import { RevisionEvidence } from '@/app/(site)/earn/_components/revision-evidence'
 import { SubmissionLineage } from '@/app/(site)/earn/_components/submission-lineage'
+import { EARN_PAGE_SIZE } from '@/app/(site)/earn/_lib/rules'
 import { submissionLabels } from '@/app/(site)/earn/_lib/stage-rules'
 import { getSubmissionForReview } from '@/app/(site)/earn/_lib/workflow-queries'
 import { RemoveSelection, ReviewForm, SelectWinner } from '../../_components/review-form'
 
 export const metadata: Metadata = { title: 'Review submission' }
 
-export default async function ReviewPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ page?: string | string[] }> }) {
+export default async function ReviewPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ page?: string | string[]; from?: string | string[] }> }) {
   await requirePermission('earn.review')
-  const page = pageParam((await searchParams).page)
+  const input = await searchParams
+  const page = pageParam(input.page)
+  const from = fromParam(input.from)
   const view = await getSubmissionForReview((await params).id, page)
   if (!view) notFound()
-  const { row, user, reviews, lineage, hasMore } = view
+  const { row, user, reviews, lineage, total } = view
   const { stage } = row
   const final = stage.position === stage.bounty._count.stages
   const afterDeadline = stage.bounty.deadline <= new Date()
@@ -36,7 +39,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
   const status = stage.bounty.cancelledAt ? 'Bounty cancelled' : final && row.status === 'approved' ? stage.bounty.resultsAnnouncedAt ? 'Awarded' : 'Selected privately' : submissionLabels[row.status]
   return (
     <>
-      <BackLink href={`/admin/earn/review?bounty=${stage.bountyId}`}>Review queue</BackLink>
+      <BackLink href={`/admin/earn/review${from}`}>Review queue</BackLink>
       <PageHeader title={row.contributor.name} description={`${stage.bounty.title} · ${stage.title} · revision ${row.revision}`}><StatusPill>{status}</StatusPill></PageHeader>
       <div className="space-y-6">
         <SectionCard title="Review this revision">
@@ -69,7 +72,7 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
               ))}</ul>
             </li>
           ))}</ol>
-          <Pager page={page} hasMore={hasMore} params={{}} />
+          <div className="[&_a]:min-h-11"><Pager page={page} hasMore={page * EARN_PAGE_SIZE < total} params={{ from }} total={total} pageSize={EARN_PAGE_SIZE} empty={!row.revisions.length} /></div>
         </SectionCard>
       </div>
     </>
