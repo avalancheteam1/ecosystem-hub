@@ -39,18 +39,16 @@ export function SubmissionForm({ bountyId, stageId, requiresPullRequest, githubI
   const { run, pending } = useActionToast()
   const [consent, setConsent] = useState({ termsVersion, checked: false })
   const [parentId, setParentId] = useState(() => eligibleParents?.length === 1 ? eligibleParents[0].id : '')
-  const [rejectedParents, setRejectedParents] = useState<string[]>([])
   const [errors, setErrors] = useState<Partial<Record<SubmissionField, string>>>({})
-  const [error, setError] = useState('')
+  const [validationError, setValidationError] = useState('')
   const id = useRef<string | null>(null)
   const currentTerms = consent.termsVersion === termsVersion
   const accepted = currentTerms && consent.checked
   if (!currentTerms) setConsent({ termsVersion, checked: false })
   const repository = githubIssueUrl ? githubReference(githubIssueUrl, 'issues')?.repository : undefined
-  const availableParents = eligibleParents?.filter((parent) => !rejectedParents.includes(parent.id))
-  const selectedParent = availableParents?.some((parent) => parent.id === parentId) ? parentId : ''
+  const selectedParent = eligibleParents?.some((parent) => parent.id === parentId) ? parentId : ''
   const unavailableParent = !!parentId && !selectedParent
-  const noParents = availableParents?.length === 0
+  const noParents = eligibleParents?.length === 0
 
   function feedbackProps(field: SubmissionField, hint = false, message = errors[field]) {
     const fieldId = fieldIds[field]
@@ -87,13 +85,13 @@ export function SubmissionForm({ bountyId, stageId, requiresPullRequest, githubI
       }
       const firstError = (Object.keys(fieldIds) as SubmissionField[]).find((field) => nextErrors[field])
       setErrors(nextErrors)
-      setError('')
+      setValidationError('')
       if (firstError) {
         requestAnimationFrame(() => form.querySelector<HTMLElement>(`#${fieldIds[firstError]}`)?.focus())
         return
       }
       if (!parsed.success) {
-        setError('Reload the page to get the current bounty terms.')
+        setValidationError('Reload the page to get the current bounty terms.')
         return
       }
       const validatedEvidence = { ...evidence, accepted: parsed.data.accepted }
@@ -102,12 +100,8 @@ export function SubmissionForm({ bountyId, stageId, requiresPullRequest, githubI
           ? await reviseStage({ bountyId, id: revision.id, version: revision.version, evidence: validatedEvidence, changeNote })
           : await submitStage({ bountyId, stageId, id: id.current ??= crypto.randomUUID(), evidence: validatedEvidence, ...(selectedParent ? { previousSubmissionId: selectedParent } : {}) })
         if (!result.ok) {
-          if (selectedParent && (result.error === chooseParent || result.error === 'This previous submission already has an active continuation.')) {
-            setRejectedParents((current) => [...current, selectedParent])
-            requestAnimationFrame(() => form.querySelector<HTMLElement>(`#${fieldIds.previousSubmissionId}`)?.focus())
-          } else {
-            setError(result.error)
-          }
+          // The toast reports the failure. Refresh eligibility and terms without guessing from its copy.
+          router.refresh()
         } else if (!revision) {
           router.push(`/earn/${bountyId}/receipts/${result.data.id}`)
         }
@@ -116,14 +110,14 @@ export function SubmissionForm({ bountyId, stageId, requiresPullRequest, githubI
         ? () => router.replace(`/earn/${bountyId}/receipts/${revision.id}`)
         : undefined)
     }}>
-      {availableParents && <Field id={fieldIds.previousSubmissionId} label="Previous submission" required>
+      {eligibleParents && <Field id={fieldIds.previousSubmissionId} label="Previous submission" required>
         <NativeSelect id={fieldIds.previousSubmissionId} required disabled={noParents} value={selectedParent}
           onChange={(event) => {
             setParentId(event.target.value)
             setErrors((current) => ({ ...current, previousSubmissionId: undefined }))
           }} {...feedbackProps('previousSubmissionId', true, parentError)}>
           <option value="">Choose a submission</option>
-          {availableParents.map((parent, index) => <option key={parent.id} value={parent.id}>
+          {eligibleParents.map((parent, index) => <option key={parent.id} value={parent.id}>
             {index + 1}. Stage {parent.stage.position}: {parent.stage.title} · revision {parent.revision} · {formatUtc(parent.createdAt)}
           </option>)}
         </NativeSelect>
@@ -166,7 +160,7 @@ export function SubmissionForm({ bountyId, stageId, requiresPullRequest, githubI
         </label>
         {fieldError('accepted')}
       </div>
-      {error && <p role="alert" className="text-destructive">{error}</p>}
+      {validationError && <p role="alert" className="text-destructive">{validationError}</p>}
       <Button type="submit" disabled={pending || noParents}>{pending ? 'Saving…' : revision ? 'Save revision' : 'Submit work'}</Button>
     </form>
   )
