@@ -1,57 +1,84 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { EmptyState } from '@/components/empty-state'
-import { Field } from '@/components/field'
+import { DataTable } from '@/components/data-table'
+import { FilterChip } from '@/components/filter-chip'
 import { PageHeader } from '@/components/layout/page-header'
 import { Pager } from '@/components/layout/pager'
-import { SectionCard } from '@/components/section-card'
+import { SearchForm } from '@/components/layout/search-form'
 import { StatusPill } from '@/components/status-pill'
-import { Button } from '@/components/ui/button'
-import { NativeSelect } from '@/components/ui/native-select'
+import { formatUtc } from '@/lib/dates'
 import { requirePermission } from '@/lib/guards'
-import { pageParam, textParam } from '@/lib/params'
+import { pageParam, sortParams, textParam, withFrom } from '@/lib/params'
+import { EARN_PAGE_SIZE } from '@/app/(site)/earn/_lib/rules'
 import { bountyIdSchema } from '@/app/(site)/earn/_lib/schemas'
 import { submissionLabels } from '@/app/(site)/earn/_lib/stage-rules'
-import { listReviewQueue } from '@/app/(site)/earn/_lib/workflow-queries'
+import { EARN_REVIEW_SORTS, listReviewQueue } from '@/app/(site)/earn/_lib/workflow-queries'
 
 export const metadata: Metadata = { title: 'Earn review queue' }
+
+const filters = ['open', 'changes_requested', 'approved', 'rejected', 'withdrawn'] as const
 
 export default async function ReviewQueue({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requirePermission('earn.review')
   const input = await searchParams
   const page = pageParam(input.page)
   const id = bountyIdSchema.safeParse(textParam(input.bounty))
-  const bountyId = id.success ? id.data : undefined
+  const bounty = id.success ? id.data : undefined
+  const q = textParam(input.q)
   const requestedStatus = textParam(input.status)
-  const status = Object.keys(submissionLabels).find((item) => item === requestedStatus) as keyof typeof submissionLabels | undefined
-  const { rows, hasMore } = await listReviewQueue(page, status, bountyId)
+  const filter = filters.find((item) => item === requestedStatus) ?? 'open'
+  const status = filter === 'open' ? undefined : filter
+  const sort = sortParams(input, EARN_REVIEW_SORTS, { key: 'updated', dir: 'asc' })
+  const { rows, total, hasMore } = await listReviewQueue({ page, status, bountyId: bounty, q, sort })
+  const keep: Record<string, string> = {
+    ...(input.sort ? { sort: sort.key, dir: sort.dir } : {}),
+    ...(status ? { status } : {}),
+    ...(bounty ? { bounty } : {}),
+  }
+  const params = { q, status, bounty, ...keep }
+  const listParams = { ...params, page: page > 1 ? String(page) : undefined }
+  const href = (next: Record<string, string | undefined>) => {
+    const query = new URLSearchParams(Object.entries({ ...params, ...next }).filter((entry): entry is [string, string] => !!entry[1]))
+    return query.size ? `/admin/earn/review?${query}` : '/admin/earn/review'
+  }
   return (
     <>
       <PageHeader title="Earn review queue" description="Review work for a specific submission revision." />
-      <form action="/admin/earn/review" className="mb-5 flex flex-wrap items-end gap-3">
-        {bountyId && <input type="hidden" name="bounty" value={bountyId} />}
-        <Field id="earn-review-status" label="Status">
-          <NativeSelect id="earn-review-status" name="status" defaultValue={status ?? ''}>
-            <option value="">Open reviews</option>
-            <option value="changes_requested">Changes requested</option>
-            <option value="approved">Approved</option>
-            <option value="rejected">Rejected</option>
-            <option value="withdrawn">Withdrawn</option>
-          </NativeSelect>
-        </Field>
-        <Button type="submit" variant="outline">Apply filter</Button>
-        {bountyId && <Button asChild variant="outline"><Link href="/admin/earn/review">All bounties</Link></Button>}
-      </form>
-      {rows.length ? <SectionCard title="Submissions"><ul className="divide-y divide-line">
-        {rows.map((entry) => <li key={entry.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
-          <div className="min-w-0">
-            <Link href={`/admin/earn/review/${entry.id}`} className="inline-flex min-h-11 items-center break-words font-medium underline underline-offset-4">{entry.contributor.name} · revision {entry.revision}</Link>
-            <p className="break-words text-sm text-fg-muted">{entry.stage.bounty.title} · {entry.stage.title}</p>
-          </div>
-          <StatusPill>{submissionLabels[entry.status]}</StatusPill>
-        </li>)}
-      </ul></SectionCard> : <EmptyState title="No submissions on this page">New and revised work appears in Open reviews.</EmptyState>}
-      <Pager page={page} hasMore={hasMore} params={{ status, bounty: bountyId }} />
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <SearchForm q={q} placeholder="Search contributor, bounty or stage" keep={keep} className="mb-0 flex-1 basis-56" />
+        <nav aria-label="Filter by status" className="flex flex-wrap gap-2">
+          {filters.map((item) => <FilterChip key={item} href={href({ status: item === 'open' ? undefined : item })} active={item === filter}>{item === 'open' ? 'Open reviews' : submissionLabels[item]}</FilterChip>)}
+        </nav>
+        {bounty && <FilterChip href={href({ bounty: undefined })} active={false}>Clear bounty filter</FilterChip>}
+      </div>
+      <DataTable
+        id="admin-earn-review"
+        total={total}
+        noun={['submission', 'submissions']}
+        sort={sort}
+        empty={page > 1 ? 'Nothing on this page.' : q || status || bounty ? 'No matching submissions.' : 'No open reviews.'}
+        columns={[
+          { key: 'contributor', label: 'Contributor', sortable: true, hideable: false },
+          { key: 'bounty', label: 'Bounty', sortable: true },
+          { key: 'stage', label: 'Stage', sortable: true },
+          { key: 'revision', label: 'Revision', sortable: true, className: 'text-right tabular-nums' },
+          { key: 'status', label: 'Status', sortable: true },
+          { key: 'updated', label: 'Updated (UTC)', sortable: true, className: 'whitespace-nowrap' },
+        ]}
+        rows={rows.map((entry) => ({
+          id: entry.id,
+          label: `${entry.contributor.name}, ${entry.stage.bounty.title}, ${entry.stage.title}, revision ${entry.revision}`,
+          cells: {
+            contributor: <Link href={withFrom(`/admin/earn/review/${entry.id}`, listParams)} className="inline-flex min-h-11 items-center text-fg-heading hover:underline">{entry.contributor.name}</Link>,
+            bounty: entry.stage.bounty.title,
+            stage: entry.stage.title,
+            revision: entry.revision,
+            status: <StatusPill>{submissionLabels[entry.status]}</StatusPill>,
+            updated: formatUtc(entry.updatedAt),
+          },
+        }))}
+      />
+      <div className="[&_a]:min-h-11"><Pager page={page} hasMore={hasMore} params={params} total={total} pageSize={EARN_PAGE_SIZE} empty={!rows.length} /></div>
     </>
   )
 }
