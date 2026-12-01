@@ -18,6 +18,7 @@ vi.mock('next/navigation', async (original) => ({
 
 import BountyPage, { generateMetadata } from '@/app/(site)/earn/[id]/page'
 import EarnPage from '@/app/(site)/earn/page'
+import { earnCatalogFilters, earnFilterHref } from '@/app/(site)/earn/_lib/rules'
 
 const bounty = {
   id: '83a2f90c-8226-400c-8df0-19fe4827db49', title: 'Synthetic bounty', category: 'Development',
@@ -29,15 +30,26 @@ const bounty = {
 const params = Promise.resolve({ id: bounty.id })
 const utcDeadline = '<time dateTime="2099-12-01T12:30:00.000Z">2099-12-01 12:30 UTC</time>'
 
-it('keeps search and the other filter when a chip changes, without keeping the old page', async () => {
+it('shows live search and one closed filter menu with an indicator for changed filters', async () => {
   listPublicBounties.mockResolvedValueOnce({ rows: [], hasMore: false })
   const html = renderToStaticMarkup(await EarnPage({ searchParams: Promise.resolve({ q: 'a & b', type: 'feature', status: 'closed', page: '2' }) }))
   expect(html).toContain('type="search"')
   expect(html).toContain('name="type" value="feature"')
   expect(html).toContain('name="status" value="closed"')
-  expect(html).toContain('href="/earn?q=a+%26+b&amp;status=closed&amp;type=standard"')
-  expect(html).toContain('href="/earn?q=a+%26+b&amp;status=announced&amp;type=feature"')
+  const trigger = html.match(/<button[^>]*data-slot="dropdown-menu-trigger"[^>]*>/)?.[0]
+  expect(trigger).toContain('aria-label="Filters (2 changed)"')
+  expect(trigger).toContain('aria-haspopup="menu"')
+  expect(trigger).toContain('aria-expanded="false"')
+  expect(html).not.toContain('All statuses')
+  expect(html).not.toContain('All types')
   expect(html).toContain('Back to first page')
+})
+
+it('keeps search and the other filter when an option changes, without keeping the old page', () => {
+  const filters = earnCatalogFilters({ q: 'a & b', type: 'feature', status: 'closed', page: '2' })
+  expect(earnFilterHref(filters, { type: 'standard' })).toBe('/earn?q=a+%26+b&status=closed&type=standard')
+  expect(earnFilterHref(filters, { status: 'announced' })).toBe('/earn?q=a+%26+b&status=announced&type=feature')
+  expect(earnFilterHref(earnCatalogFilters({}), { status: 'all' })).toBe('/earn?status=all&type=all')
 })
 
 it('names the bounty card by its heading and describes it by its context, reward and deadline', async () => {
