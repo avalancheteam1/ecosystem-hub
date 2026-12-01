@@ -10,10 +10,20 @@ import { prisma } from '@/lib/db'
 import { IMAGE_KINDS } from '@/lib/image-kinds'
 import { isOwnUpload } from '@/lib/storage'
 import { bountyDraftSchema, bountyIdSchema, bountyRevisionSchema, bountySaveSchema } from './schemas'
+import { DEFAULT_EARN_ORGANIZATION_ID } from './organizations'
 import { publicationError } from './rules'
 import { lockBounty } from './write-lock'
 
-const DEFAULT_ORGANIZATION_ID = 'team1-central'
+const publisherAuditFields = {
+  title: true, category: true, reward: true, deadline: true, hubModule: true,
+  organizationId: true, logoUrl: true, termsVersion: true,
+} satisfies Prisma.EarnBountySelect
+
+type PublisherAuditFields = Prisma.EarnBountyGetPayload<{ select: typeof publisherAuditFields }>
+
+function publisherAuditSnapshot({ title, category, reward, deadline, hubModule, organizationId, logoUrl, termsVersion }: PublisherAuditFields, revision: number, stages: number) {
+  return { title, category, reward, deadline: deadline.toISOString(), hubModule, organizationId, logoUrl, termsVersion, revision, stages }
+}
 
 function requireNativeTerms(stageCount: number, terms: string | null | undefined) {
   if (stageCount > 0 && !terms?.trim()) {
@@ -38,10 +48,14 @@ export const createBountyDraft = action(
   async ({ id, draft: { stages = [], ...draft } }, user) => {
     await prisma.$transaction(async (tx) => {
       await validateAttribution(tx, id, draft)
-      const result = await tx.earnBounty.createMany({ data: { id, ...draft, organizationId: draft.organizationId ?? DEFAULT_ORGANIZATION_ID }, skipDuplicates: true })
+      const organizationId = draft.organizationId ?? DEFAULT_EARN_ORGANIZATION_ID
+      const result = await tx.earnBounty.createMany({ data: { id, ...draft, organizationId }, skipDuplicates: true })
       if (result.count === 0) throw new ActionError('This draft was already saved. Reopen it from the publishing workspace.')
       if (stages.length) await tx.earnStage.createMany({ data: stages.map((stage, index) => ({ ...stage, bountyId: id, position: index + 1 })) })
-      await recordAudit({ actorId: user.id, action: 'earn.draft.create', entityType: 'EarnBounty', entityId: id, after: { revision: 1, stages: stages.length } }, tx)
+      await recordAudit({
+        actorId: user.id, action: 'earn.draft.create', entityType: 'EarnBounty', entityId: id,
+        after: publisherAuditSnapshot({ ...draft, organizationId, logoUrl: draft.logoUrl ?? null, termsVersion: 1 }, 1, stages.length),
+      }, tx)
     })
     revalidatePath('/admin/earn')
     return { id }
@@ -70,6 +84,7 @@ export const saveBountyDraft = action(
       const before = await tx.earnBounty.findUnique({
         where,
         select: {
+          ...publisherAuditFields,
           terms: true, publishedAt: true, resultsAnnouncedAt: true, cancelledAt: true,
           stages: { orderBy: { position: 'asc' }, select: { id: true, position: true, requiresPrevApproval: true, requiresPullRequest: true, approvalLimit: true } },
         },
@@ -88,10 +103,8 @@ export const saveBountyDraft = action(
       }
       const savedById = new Map(before.stages.map((stage) => [stage.id, stage]))
       const retainedIds = new Set<string>()
-      // The existing unpublished editor submits a positional list without stage IDs.
-      const positionalDraft = !before.publishedAt && !activity && stages?.every((stage) => !stage.id)
       const plan = stages?.map(({ id: stageId, ...data }, index) => {
-        const saved = stageId ? savedById.get(stageId) : positionalDraft ? before.stages[index] : undefined
+        const saved = stageId ? savedById.get(stageId) : undefined
         if ((stageId && !saved) || (saved && retainedIds.has(saved.id))) throw new ActionError('Use each saved stage at most once and only on its own bounty.')
         if (saved) retainedIds.add(saved.id)
         if (index === stages.length - 1 && data.approvalLimit === null &&
@@ -101,8 +114,7 @@ export const saveBountyDraft = action(
         return { saved, data, position: index + 1 }
       })
       const removed = plan ? before.stages.filter((stage) => !retainedIds.has(stage.id)).map((stage) => stage.id) : []
-      if ((removedStageIds.length > 0 || (before.publishedAt && stages !== undefined)) &&
-          (removedStageIds.length !== removed.length || removed.some((stageId) => !removedStageIds.includes(stageId)))) {
+      if (removedStageIds.length !== removed.length || removed.some((stageId) => !removedStageIds.includes(stageId))) {
         throw new ActionError('Confirm stage removals by listing exactly the saved stages omitted from the new stage list.')
       }
       if (before.publishedAt) {
@@ -148,7 +160,16 @@ export const saveBountyDraft = action(
         const added = plan.filter(({ saved }) => !saved).map(({ data, position }) => ({ ...data, position, bountyId: id }))
         if (added.length) await tx.earnStage.createMany({ data: added })
       }
-      await recordAudit({ actorId: user.id, action: 'earn.draft.update', entityType: 'EarnBounty', entityId: id, before: { revision }, after: { revision: revision + 1, stages: stages?.length ?? before.stages.length } }, tx)
+      await recordAudit({
+        actorId: user.id, action: 'earn.draft.update', entityType: 'EarnBounty', entityId: id,
+        before: publisherAuditSnapshot(before, revision, before.stages.length),
+        after: publisherAuditSnapshot({
+          ...draft,
+          organizationId: draft.organizationId ?? before.organizationId,
+          logoUrl: draft.logoUrl === undefined ? before.logoUrl : draft.logoUrl,
+          termsVersion: before.termsVersion + Number(termsChanged),
+        }, revision + 1, stages?.length ?? before.stages.length),
+      }, tx)
       return !!before.publishedAt
     })
     if (published) {
@@ -188,8 +209,8 @@ export const setBountyPublication = action(
         action: publish ? 'earn.listing.publish' : 'earn.listing.unpublish',
         entityType: 'EarnBounty',
         entityId: id,
-        before: { published: !publish, revision },
-        after: { published: publish, revision: revision + 1 },
+        before: { publishedAt: row.publishedAt?.toISOString() ?? null, revision },
+        after: { publishedAt: publish ? now.toISOString() : null, revision: revision + 1 },
       }, tx)
     })
     revalidatePath('/earn')
