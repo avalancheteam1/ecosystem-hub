@@ -1,5 +1,4 @@
 import type { Metadata } from 'next'
-import Image from 'next/image'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
 import { ExternalLink } from 'lucide-react'
@@ -11,6 +10,7 @@ import { SectionCard } from '@/components/section-card'
 import { StatusPill } from '@/components/status-pill'
 import { fromParam, pageParam, textParam } from '@/lib/params'
 import { BountyStages } from '../_components/bounty-stages'
+import { BountyAttribution, BountyCover } from '../_components/bounty-media'
 import { getAwardSummary } from '../_lib/workflow-queries'
 import { formatUtc } from '@/lib/dates'
 import { canonical, plainText } from '@/lib/metadata'
@@ -43,12 +43,11 @@ export default async function BountyPage({ params, searchParams }: {
   return (
     <div className="container-page max-w-4xl py-10 sm:py-14 [&_h1]:wrap-anywhere">
       <BackLink href={`/earn${catalogQuery}`}>{catalogQuery ? 'Back to bounties' : 'All bounties'}</BackLink>
-      <PageHeader title={bounty.title} description={`${bounty.organization.name} · ${bounty.category}`}>
-        <div className="flex items-center gap-2">
-          {bounty.logoUrl && <Image src={bounty.logoUrl} alt="" width={48} height={48} className="size-12 shrink-0 rounded-lg object-cover" />}
-          <StatusPill tone={open ? 'success' : 'neutral'}>{status}</StatusPill>
-        </div>
+      <div className="mb-3"><BountyAttribution bounty={bounty} /></div>
+      <PageHeader title={bounty.title}>
+        <StatusPill tone={open ? 'success' : 'neutral'}>{status}</StatusPill>
       </PageHeader>
+      {bounty.coverUrl && <BountyCover src={bounty.coverUrl} sizes="(min-width: 896px) 848px, 100vw" className="mb-6 rounded-xl border border-line" />}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
           <SectionCard title="The bounty"><Markdown className="wrap-anywhere">{bounty.description}</Markdown></SectionCard>
