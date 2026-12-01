@@ -53,7 +53,7 @@ export function StageFields({ enabled, onEnabled, onConfirmExternal, stages, onS
       {enabled && (
         <div className="mt-4 space-y-5">
           <MarkdownField id="earn-terms" label={published ? 'Additional terms' : 'Additional terms (optional)'} value={terms} onChange={onTermsChange} maxLength={6000} rows={4} required={published} />
-          {termsMissing && <p role="alert" className="text-sm text-destructive">Add the approved terms before saving a live bounty that accepts submissions in the Hub.</p>}
+          {termsMissing && <p id="earn-terms-error" tabIndex={-1} role="alert" className="text-sm text-destructive">Add the approved terms before saving a live bounty that accepts submissions in the Hub.</p>}
           {feature && <Field id="earn-pr-stage" label="Stage that collects the GitHub pull request">
             <NativeSelect id="earn-pr-stage" value={prStage} disabled={locked} onChange={(event) => onStages(stages.map((stage) => ({ ...stage, requiresPullRequest: stage.key === event.target.value })))}>
               {stages.map((stage, index) => <option key={stage.key} value={stage.key}>{index + 1}. {stage.title || 'Untitled stage'}</option>)}
@@ -70,7 +70,7 @@ export function StageFields({ enabled, onEnabled, onConfirmExternal, stages, onS
                   {!locked && stages.length > 1 && <div className="flex flex-wrap gap-2">
                     <Button type="button" size="icon" variant="outline" aria-label={`Move stage ${index + 1} up`} disabled={!index} onClick={() => move(index, -1)}><ArrowUp /></Button>
                     <Button type="button" size="icon" variant="outline" aria-label={`Move stage ${index + 1} down`} disabled={index === stages.length - 1} onClick={() => move(index, 1)}><ArrowDown /></Button>
-                    {published && stage.id ? (
+                    {stage.id ? (
                       <ConfirmButton size="default" title={`Remove stage ${index + 1}`} message={`Remove stage ${index + 1}, “${stage.title}”? Saving will remove the saved stage.`} onConfirm={() => onRemove(stage)}>
                         <Trash2 aria-hidden />
                         <span className="sr-only">Remove stage {index + 1}</span>
@@ -79,7 +79,7 @@ export function StageFields({ enabled, onEnabled, onConfirmExternal, stages, onS
                   </div>}
                 </div>
                 <Field id={`${field}-title`} label="Stage title" required>
-                  <Input id={`${field}-title`} value={stage.title} maxLength={160} required onChange={(event) => edit(stage.key, { title: event.target.value })} />
+                  <Input id={`${field}-title`} className="h-11" value={stage.title} maxLength={160} required onChange={(event) => edit(stage.key, { title: event.target.value })} />
                 </Field>
                 <MarkdownField id={`${field}-deliverables`} label="Stage deliverables" value={stage.deliverables} onChange={(value) => edit(stage.key, { deliverables: value })} maxLength={6000} rows={2} required={stages.length > 1} />
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -91,7 +91,7 @@ export function StageFields({ enabled, onEnabled, onConfirmExternal, stages, onS
                     </NativeSelect>
                   </Field>
                   <Field id={`${field}-limit`} label={final ? 'Maximum awards' : 'Maximum approvals (optional)'} required={capRequired}>
-                    <Input id={`${field}-limit`} type="number" min={1} max={1000} step={1} required={capRequired} value={stage.approvalLimit ?? ''}
+                    <Input id={`${field}-limit`} className="h-11" type="number" min={1} max={1000} step={1} required={capRequired} value={stage.approvalLimit ?? ''}
                       aria-describedby={final ? `${field}-limit-hint` : undefined}
                       onChange={(event) => edit(stage.key, { approvalLimit: event.target.value ? Number(event.target.value) : null })} />
                     {final && <p id={`${field}-limit-hint`} className="text-sm text-fg-muted">{capRequired ? 'Enter a whole number from 1 to 1,000.' : 'Existing limit may stay blank. To set one, enter a whole number from 1 to 1,000.'}</p>}
