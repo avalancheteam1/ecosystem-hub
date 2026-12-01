@@ -35,9 +35,9 @@ export default async function ApplicantGrantPage({ params }: { params: Promise<{
   if (!grant) notFound()
 
   return (
-    <div className="container-page py-10 sm:py-16">
-      <BackLink href="/grants/applications">My applications</BackLink>
-      <PageHeader title={grant.projectName} description={nextStep(grant)}>
+    <div>
+      <BackLink href="/grants/applications">Back to applications</BackLink>
+      <PageHeader as="h2" title={grant.projectName} description={nextStep(grant)}>
         <span className="inline-flex items-center"><GrantStatusPill status={grant.status} /></span>
         {canWithdrawGrant(grant.status) && <WithdrawGrantButton id={grant.id} />}
       </PageHeader>

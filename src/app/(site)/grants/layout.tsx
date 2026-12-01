@@ -3,9 +3,9 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { ArrowDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { DiscoveryNav } from '../_components/discovery-nav'
+import { DiscoveryNav } from './_components/discovery-nav'
 
-export default function GrantsDiscoveryLayout({ children }: { children: ReactNode }) {
+export default function GrantsLayout({ children }: { children: ReactNode }) {
   return (
     <div className="relative isolate">
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[clamp(31rem,56vw,47rem)] overflow-hidden">
