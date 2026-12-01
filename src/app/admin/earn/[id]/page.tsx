@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { BackLink } from '@/components/back-link'
+import { DataTable } from '@/components/data-table'
 import { PageHeader } from '@/components/layout/page-header'
 import { Markdown } from '@/components/markdown'
 import { SectionCard } from '@/components/section-card'
@@ -77,27 +78,46 @@ export default async function ManageBountyPage({ params, searchParams }: { param
           </div>
           {selections && <div className="mt-4">
             <h3 className="text-lg">Private selections</h3>
-            {!selections.rows.length && <p className="mt-2 text-sm text-fg-muted">No private selections on this page.</p>}
-            <ul className="divide-y divide-line">{selections.rows.map((entry, index) => {
-              const entryLabel = `${entry.contributor.name}, revision ${entry.revision} (selection ${index + 1})`
-              return (
-                <li key={entry.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                  <p className="wrap-anywhere">{entry.contributor.name} · revision {entry.revision}</p>
-                  <div className="flex flex-wrap gap-2">
+            <DataTable id="admin-earn-selections" noun={['selection', 'selections']} total={selections.total} empty="No private selections on this page."
+              columns={[
+                { key: 'name', label: 'Contributor', hideable: false },
+                { key: 'revision', label: 'Revision' },
+                { key: 'actions', label: 'Actions' },
+              ]}
+              rows={selections.rows.map((entry, index) => {
+                const entryLabel = `${entry.contributor.name}, revision ${entry.revision} (selection ${index + 1})`
+                return { id: entry.id, cells: {
+                  name: entry.contributor.name,
+                  revision: entry.revision,
+                  actions: <div className="flex flex-wrap gap-2">
                     <Button asChild variant="outline" className="min-h-11">
                       <Link href={`${withFrom(`/admin/earn/review/${entry.id}`, { bounty: id, status: 'approved' })}#remove-selection`} aria-label={`Review selection for ${entryLabel}`}>Review selection</Link>
                     </Button>
                     {entry.canRemove && <RemoveSelection key={entry.version} bountyId={id} id={entry.id} version={entry.version} entryLabel={entryLabel} />}
-                  </div>
-                </li>
-              )
-            })}</ul>
+                  </div>,
+                } }
+              })}
+            />
             <div className="[&_a]:min-h-11"><Pager page={page} hasMore={selections.hasMore} params={{ from }} total={selections.total} pageSize={EARN_PAGE_SIZE} empty={!selections.rows.length} /></div>
           </div>}
-          {resultsAnnouncedAt && <ul className="mt-4 divide-y divide-line">{result.rows.map((award) => <li key={award.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-            <div className="min-w-0"><p className="break-words">{award.submission?.contributor.name ?? 'Former contributor'} · {award.reward}</p><p className="text-sm text-fg-muted">{award.rewardedAt ? `Recorded ${formatUtc(award.rewardedAt)}` : 'Awaiting external reward'}</p>{award.rewardNote && <p className="mt-2 whitespace-pre-wrap break-words text-sm">Staff note · {award.rewardNote}</p>}</div>
-            {!award.rewardedAt && <ResultsAction action="reward" id={award.id} bountyId={id} />}
-          </li>)}</ul>}
+          {resultsAnnouncedAt && <div className="mt-4">
+            <DataTable id="admin-earn-awards" noun={['award', 'awards']} total={result.total} empty="No awards on this page."
+              columns={[
+                { key: 'name', label: 'Contributor', hideable: false },
+                { key: 'reward', label: 'Reward' },
+                { key: 'status', label: 'Reward status' },
+                { key: 'note', label: 'Staff note' },
+                { key: 'actions', label: 'Actions' },
+              ]}
+              rows={result.rows.map((award) => ({ id: award.id, cells: {
+                name: award.submission?.contributor.name ?? 'Former contributor',
+                reward: award.reward,
+                status: award.rewardedAt ? `Recorded ${formatUtc(award.rewardedAt)}` : 'Awaiting external reward',
+                note: award.rewardNote && <p className="whitespace-pre-wrap wrap-anywhere">{award.rewardNote}</p>,
+                actions: !award.rewardedAt && <ResultsAction action="reward" id={award.id} bountyId={id} />,
+              } }))}
+            />
+          </div>}
           {resultsAnnouncedAt && <div className="[&_a]:min-h-11"><Pager page={page} hasMore={result.hasMore} params={{ from }} total={result.total} pageSize={EARN_PAGE_SIZE} empty={!result.rows.length} /></div>}
         </SectionCard>}
         {editable && <BountyForm key={bounty.revision} id={id} initial={draft} organizations={organizations} published={published} stagesLocked={activity} />}
