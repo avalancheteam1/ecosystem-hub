@@ -13,8 +13,8 @@ import { SubmissionStatusPill } from './submission-status-pill'
 
 type Stage = StageGate & { deliverables: string; requiresPullRequest: boolean }
 
-export async function BountyStages({ id, stages, active, page, open, resultsAnnounced, instructions, githubIssueUrl, terms, termsVersion }: {
-  id: string; stages: Stage[]; active?: string; page: number; open: boolean; resultsAnnounced: boolean; instructions: string; githubIssueUrl: string | null; terms: string; termsVersion: number
+export async function BountyStages({ id, stages, active, page, from, open, resultsAnnounced, instructions, githubIssueUrl, terms, termsVersion }: {
+  id: string; stages: Stage[]; active?: string; page: number; from?: string; open: boolean; resultsAnnounced: boolean; instructions: string; githubIssueUrl: string | null; terms: string; termsVersion: number
 }) {
   const user = await getCurrentUser()
   const stage = stages.find((item) => item.id === active) ?? stages[0]
@@ -22,7 +22,9 @@ export async function BountyStages({ id, stages, active, page, open, resultsAnno
   const isFinal = stage.id === finalId
   const progress = user ? await getContributorProgress(id, stage.id, page) : { attempts: [], rows: [], hasMore: false, eligibleParents: [] }
   const blocked = open ? newSubmissionError(stage, isFinal, progress.attempts) : 'Submissions are closed.'
-  const signIn = `/sign-in?next=${encodeURIComponent(`/earn/${id}?stage=${stage.id}`)}`
+  const stageParams = (stageId: string) => ({ stage: stageId, ...(from && { from }) })
+  const stageHref = (stageId: string) => `?${new URLSearchParams(stageParams(stageId))}`
+  const signIn = `/sign-in?next=${encodeURIComponent(`/earn/${id}${stageHref(stage.id)}`)}`
 
   return (
     <div className="space-y-6">
@@ -36,7 +38,7 @@ export async function BountyStages({ id, stages, active, page, open, resultsAnno
             const Icon = approved ? Check : locked ? LockKeyhole : ArrowRight
             return (
               <li key={item.id} className="min-w-0">
-                <Link href={`?stage=${item.id}`} aria-current={item.id === stage.id ? 'step' : undefined} className={`flex h-full min-h-11 flex-col gap-2 rounded-lg border p-4 text-fg-body ${item.id === stage.id ? 'border-brand bg-surface-2' : 'border-line bg-surface-1 hover:border-brand'}`}>
+                <Link href={stageHref(item.id)} aria-current={item.id === stage.id ? 'step' : undefined} className={`flex h-full min-h-11 flex-col gap-2 rounded-lg border p-4 text-fg-body ${item.id === stage.id ? 'border-brand bg-surface-2' : 'border-line bg-surface-1 hover:border-brand'}`}>
                   <span className="flex justify-between gap-2 text-sm">Stage {item.position}{item.id === finalId ? ' · Final' : ''}<Icon className="size-4" aria-hidden /></span>
                   <span className="break-words font-medium text-fg-heading">{item.title}</span>
                   {item.requiresPullRequest && <span className="text-sm">GitHub PR</span>}
@@ -63,10 +65,10 @@ export async function BountyStages({ id, stages, active, page, open, resultsAnno
             </li>
           ))}
         </ul>
-        <div className="[&_a]:min-h-11 [&_a]:min-w-11"><Pager page={page} hasMore={progress.hasMore} params={{ stage: stage.id }} /></div>
+        <div className="[&_a]:min-h-11 [&_a]:min-w-11"><Pager page={page} hasMore={progress.hasMore} params={stageParams(stage.id)} /></div>
       </SectionCard>}
       {!progress.rows.length && page > 1 && (
-        <div className="[&_a]:min-h-11 [&_a]:min-w-11"><Pager page={page} hasMore={false} params={{ stage: stage.id }} /></div>
+        <div className="[&_a]:min-h-11 [&_a]:min-w-11"><Pager page={page} hasMore={false} params={stageParams(stage.id)} empty /></div>
       )}
       {user && !blocked && <SectionCard title="Submit stage work">
         <SubmissionForm key={stage.id} bountyId={id} stageId={stage.id} requiresPullRequest={stage.requiresPullRequest} githubIssueUrl={githubIssueUrl} terms={terms} termsVersion={termsVersion}
