@@ -2,6 +2,9 @@ import { pageParam, textParam } from '@/lib/params'
 
 export const EARN_PAGE_SIZE = 12
 
+export const earnTypeLabels = { all: 'All types', standard: 'Standard', feature: 'Hub feature' } as const
+export const earnStatusLabels = { open: 'Accepting submissions', closed: 'Submissions closed', announced: 'Results announced', all: 'All statuses' } as const
+
 export function earnCatalogFilters(input: Record<string, string | string[] | undefined>) {
   const status = textParam(input.status)
   const type = textParam(input.type)
@@ -11,6 +14,15 @@ export function earnCatalogFilters(input: Record<string, string | string[] | und
     type: type === 'feature' || type === 'standard' ? type : 'all',
     page: pageParam(input.page),
   } as const
+}
+
+export type EarnFilters = Omit<ReturnType<typeof earnCatalogFilters>, 'page'>
+
+export function earnFilterHref({ q, status, type }: EarnFilters, next: Partial<EarnFilters>) {
+  const filters = { q, status, type, ...next }
+  const params = new URLSearchParams(filters)
+  if (!filters.q) params.delete('q')
+  return `/earn?${params}`
 }
 
 export function escapeSearchTerm(value: string): string {
