@@ -57,9 +57,14 @@ it('names the bounty card by its heading and describes it by its context, reward
   expect(detail).toContain(`href="/earn${from.replaceAll('&', '&amp;')}"`)
 })
 
-it('uses a nonempty page and sharing description when the brief has no plain text', async () => {
-  getPublicBounty.mockResolvedValueOnce(bounty)
+it.each([bounty.description, '[Guide](https://example.test)', '![Artwork](https://example.test/image.webp)'])('uses bounty details as the metadata fallback for %s', async (description) => {
+  getPublicBounty.mockResolvedValueOnce({ ...bounty, description })
   const metadata = await generateMetadata({ params })
-  expect(metadata.description).toMatch(/public team1 bounty/)
+  expect(metadata.description).toBe('Synthetic organization · Development · Synthetic reward')
   expect(metadata.openGraph?.description).toBe(metadata.description)
+})
+
+it('keeps prose and link labels in the page description when the brief has text', async () => {
+  getPublicBounty.mockResolvedValueOnce({ ...bounty, description: 'Read the [guide](https://example.test) first.' })
+  expect((await generateMetadata({ params })).description).toBe('Read the guide first.')
 })
