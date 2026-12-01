@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { useActionToast } from '@/hooks/use-action-toast'
 import { utcToZoned } from '@/lib/timezones'
+import { DEFAULT_EARN_ORGANIZATION_ID } from '@/app/(site)/earn/_lib/organizations'
 import { createBountyDraft, saveBountyDraft } from '@/app/(site)/earn/_lib/actions'
 import { blankStage, StageFields, type DraftStage } from './stage-fields'
 import { earnCategories, type EarnStageInput } from '@/app/(site)/earn/_lib/schemas'
@@ -45,7 +46,7 @@ export function BountyForm({ id: preallocatedId, initial, organizations, publish
   const savedStages = initial?.stages
   const [submissions, setSubmissions] = useState<'hub' | 'external' | 'confirmed-external'>(!initial || initial.stages.length > 0 ? 'hub' : 'external')
   const native = submissions === 'hub'
-  const confirmExternal = published && !!savedStages?.length
+  const confirmExternal = !!savedStages?.length
   const [removedStageIds, setRemovedStageIds] = useState<string[]>([])
   const [termsMissing, setTermsMissing] = useState(false)
   const [stages, setStages] = useState<DraftStage[]>(() => initial?.stages.length
@@ -73,12 +74,12 @@ export function BountyForm({ id: preallocatedId, initial, organizations, publish
     if (stagesLocked) return
     setStages((current) => current.filter((item) => item.key !== stage.key))
     const stageId = stage.id
-    if (published && stageId) setRemovedStageIds((current) => current.includes(stageId) ? current : [...current, stageId])
+    if (stageId) setRemovedStageIds((current) => current.includes(stageId) ? current : [...current, stageId])
   }
 
   const savedFinal = initial?.stages.at(-1)
   const finalCapRequired = !savedFinal || savedFinal.approvalLimit !== null || stages.at(-1)?.id !== savedFinal.id
-  const defaultOrganization = organizations.find((org) => org.id === 'team1-central')
+  const defaultOrganization = organizations.find((org) => org.id === DEFAULT_EARN_ORGANIZATION_ID)
   const savedOrganizationUnavailable = initial && !organizations.some((org) => org.id === initial.organizationId)
 
   return (
@@ -88,7 +89,7 @@ export function BountyForm({ id: preallocatedId, initial, organizations, publish
       const terms = native ? markdown.terms.trim() || null : null
       if (published && native && !terms) {
         setTermsMissing(true)
-        form.querySelector<HTMLElement>('#earn-terms')?.focus()
+        requestAnimationFrame(() => (form.querySelector<HTMLElement>('#earn-terms') ?? form.querySelector<HTMLElement>('#earn-terms-error'))?.focus())
         return
       }
       const fields = new FormData(form)
