@@ -30,7 +30,7 @@ export async function snapshotResultNotices(tx: Prisma.TransactionClient, stageI
 export async function sendResultNotices(bountyId: string, recipients: Recipient[], copy: ResultNoticeCopy) {
   for (const { to, winner } of recipients) {
     try {
-      await sendMail({ ...(winner ? copy.winner : copy.other), to })
+      await sendMail({ ...(winner ? copy.winner : copy.other), to, kind: 'earn-result' })
     } catch {
       // Transport errors may include addresses or message contents.
       logger.warn({ bountyId }, '[earn] result notice failed')

@@ -1,6 +1,7 @@
 import { test, vi } from 'vitest'
 import { logger } from '@/lib/logger'
 import assert from 'node:assert/strict'
+import type { Prisma } from '@prisma/client'
 
 const { create, createMany } = vi.hoisted(() => ({ create: vi.fn(), createMany: vi.fn() }))
 vi.mock('@/lib/db', () => ({ prisma: { auditLog: { create, createMany } } }))
@@ -20,12 +21,26 @@ test('recordAudit stores the diff and the request ip', async () => {
   assert.deepEqual([data.before, data.after, data.ip], [{ label: 'A' }, { label: 'B' }, '1.2.3.4'])
 })
 
-test('recordAudit never throws', async () => {
+test('recordAudit without a transaction logs write failures without throwing', async () => {
   create.mockRejectedValueOnce(new Error('db down'))
   const spy = vi.spyOn(logger, 'error').mockImplementation(() => {})
   await recordAudit({ actorId: null, action: 'x', entityType: 'Y' })
   assert.equal(spy.mock.calls.length, 1)
   spy.mockRestore()
+})
+
+test('recordAudit uses the transaction for the diff and propagates write failures', async () => {
+  const write = vi.fn()
+  const tx = { auditLog: { create: write } } as unknown as Prisma.TransactionClient
+  const entry = { actorId: 'publisher', action: 'earn.update', entityType: 'EarnBounty', before: { reward: 'A', revision: 1 }, after: { reward: 'B', revision: 1 } }
+  const nonTransactionalCalls = create.mock.calls.length
+  await recordAudit(entry, tx)
+  const { before, after, ip } = write.mock.calls[0]![0].data
+  assert.deepEqual({ before, after, ip }, { before: { reward: 'A' }, after: { reward: 'B' }, ip: '1.2.3.4' })
+  const failure = new Error('transaction audit failed')
+  write.mockRejectedValueOnce(failure)
+  await assert.rejects(recordAudit(entry, tx), (err) => err === failure)
+  assert.equal(create.mock.calls.length, nonTransactionalCalls)
 })
 
 test('recordAudits writes all entries in one insert, diffed, with the request ip', async () => {
