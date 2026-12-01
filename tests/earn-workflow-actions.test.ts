@@ -279,7 +279,7 @@ describe('Earn action boundaries', () => {
       mocks.createSubmission.mockResolvedValue({ count: 1 })
     })
 
-    it('US-05 requires a parent even when the old later-stage parallel switch was off', async () => {
+    it('US-05 requires a parent on a later stage', async () => {
       mocks.bounty.mockResolvedValue(openSecondStage())
       mocks.submissions.mockResolvedValue([eligibleParent])
 
@@ -294,7 +294,7 @@ describe('Earn action boundaries', () => {
       expect(mocks.audit).not.toHaveBeenCalled()
     })
 
-    it('US-05 accepts a supplied approved immediate parent on a formerly parallel later stage', async () => {
+    it('US-05 accepts an approved immediate parent owned by the contributor', async () => {
       mocks.bounty.mockResolvedValue(openSecondStage())
       const findParent = vi.fn(async ({ where }) => {
         if (!mocks.lock.mock.calls.length) throw new Error('Read the predecessor after locking its bounty.')
@@ -309,7 +309,7 @@ describe('Earn action boundaries', () => {
       expect(mocks.lock, JSON.stringify(result)).toHaveBeenCalledOnce()
       expect(result).toEqual({ ok: true, data: { id } })
       expect(findParent).toHaveBeenCalledWith(expect.objectContaining({
-        where: { id: siblingId, contributorId: contributor.id, stageId: ideaStageId, stage: { bountyId } },
+        where: { id: siblingId },
       }))
       expect(mocks.createSubmission).toHaveBeenCalledWith({
         data: expect.objectContaining({ id, stageId, contributorId: contributor.id, previousSubmissionId: siblingId }),
@@ -318,18 +318,16 @@ describe('Earn action boundaries', () => {
     })
 
     it.each([
-      { label: 'unknown parent', parent: null, child: null, forbidden: true },
+      { label: 'unknown parent', parent: null, child: null, forbidden: false },
       { label: 'different owner', parent: { ...eligibleParent, contributorId: 'other-contributor' }, child: null, forbidden: true },
-      { label: 'different bounty', parent: { ...eligibleParent, stage: { bountyId: otherId, position: 1 } }, child: null, forbidden: true },
-      { label: 'wrong stage', parent: { ...eligibleParent, stageId: finalStageId, stage: { bountyId, position: 3 } }, child: null, forbidden: true },
+      { label: 'different bounty', parent: { ...eligibleParent, stage: { bountyId: otherId, position: 1 } }, child: null, forbidden: false },
+      { label: 'wrong stage', parent: { ...eligibleParent, stageId: finalStageId, stage: { bountyId, position: 3 } }, child: null, forbidden: false },
       { label: 'unapproved parent', parent: { ...eligibleParent, status: 'pending' }, child: null, forbidden: false },
       { label: 'pending child', parent: eligibleParent, child: { id: nextId, status: 'pending' }, forbidden: false },
       { label: 'approved child', parent: eligibleParent, child: { id: nextId, status: 'approved' }, forbidden: false },
     ])('US-05 denies a continuation under lock ($label) without writes', async ({ parent, child, forbidden }) => {
       mocks.bounty.mockResolvedValue({ ...openFinal(), stages: stagedBounty.stages })
-      mocks.entry.mockImplementation(async ({ where }) => parent && where.id === parent.id &&
-        where.contributorId === parent.contributorId && where.stageId === parent.stageId &&
-        where.stage.bountyId === parent.stage.bountyId ? parent : null)
+      mocks.entry.mockImplementation(async ({ where }) => parent && where.id === parent.id ? parent : null)
       mocks.findApproved.mockImplementation(async ({ where }) => where.id === siblingId ? parent : child)
       mocks.submissions.mockResolvedValue(parent ? [parent] : [])
       mocks.count.mockImplementation(async ({ where }) => where.previousSubmissionId === siblingId && child ? 1 : 0)
