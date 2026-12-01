@@ -12,5 +12,5 @@ const tones: Partial<Record<ContributorLabel, ComponentProps<typeof StatusPill>[
 }
 
 export function SubmissionStatusPill({ label }: { label: ContributorLabel }) {
-  return <StatusPill tone={tones[label] ?? 'neutral'} className="text-fg-heading">{label}</StatusPill>
+  return <StatusPill tone={tones[label] ?? 'neutral'}>{label}</StatusPill>
 }
