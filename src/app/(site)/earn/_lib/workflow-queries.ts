@@ -2,7 +2,7 @@ import 'server-only'
 import type { EarnSubmissionStatus, Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { requirePermission, requireUser } from '@/lib/guards'
-import { EARN_PAGE_SIZE } from './rules'
+import { EARN_PAGE_SIZE, escapeSearchTerm } from './rules'
 import { bountyIdSchema } from './schemas'
 import { activeContinuationStatuses, ownerSubmissionStatus, revisionAllowed } from './stage-rules'
 
@@ -202,25 +202,56 @@ export async function getAwardSummary(bountyId: string) {
   return prisma.earnAward.count({ where: { bountyId, bounty: { publishedAt: { not: null }, resultsAnnouncedAt: { not: null } } } })
 }
 
-export async function listReviewQueue(page: number, status?: EarnSubmissionStatus, bountyId?: string) {
+export const EARN_REVIEW_SORTS = ['contributor', 'bounty', 'stage', 'revision', 'status', 'updated'] as const
+
+function reviewQueueWhere(status?: EarnSubmissionStatus, bountyId?: string, q?: string): Prisma.EarnSubmissionWhereInput {
+  const search = q ? { contains: escapeSearchTerm(q), mode: 'insensitive' as const } : null
+  return {
+    status: status ?? { in: ['pending', 'needs_review'] },
+    stage: {
+      bounty: { ...historicalStage.bounty, ...(status ? {} : { cancelledAt: null, resultsAnnouncedAt: null }) },
+      ...(bountyId ? { bountyId } : {}),
+    },
+    ...(search ? { OR: [{ contributor: { name: search } }, { stage: { title: search } }, { stage: { bounty: { title: search } } }] } : {}),
+  }
+}
+
+export async function countOpenReviews() {
+  return prisma.earnSubmission.count({ where: reviewQueueWhere() })
+}
+
+export async function listReviewQueue({ page, status, bountyId, q, sort }: {
+  page: number
+  status?: EarnSubmissionStatus
+  bountyId?: string
+  q?: string
+  sort: { key: (typeof EARN_REVIEW_SORTS)[number]; dir: 'asc' | 'desc' }
+}) {
   await requirePermission('earn.review')
-  const rows = await prisma.earnSubmission.findMany({
-    where: {
-      status: status ?? { in: ['pending', 'needs_review'] },
-      stage: {
-        bounty: { ...historicalStage.bounty, ...(status ? {} : { cancelledAt: null, resultsAnnouncedAt: null }) },
-        ...(bountyId ? { bountyId } : {}),
+  const where = reviewQueueWhere(status, bountyId, q)
+  const { dir } = sort
+  const order = {
+    contributor: { contributor: { name: dir } },
+    bounty: { stage: { bounty: { title: dir } } },
+    stage: { stage: { title: dir } },
+    revision: { revision: dir },
+    status: { status: dir },
+    updated: { updatedAt: dir },
+  } satisfies Record<(typeof EARN_REVIEW_SORTS)[number], Prisma.EarnSubmissionOrderByWithRelationInput>
+  const [rows, total] = await Promise.all([
+    prisma.earnSubmission.findMany({
+      where,
+      select: {
+        id: true, status: true, revision: true, updatedAt: true,
+        stage: { select: { title: true, bounty: { select: { title: true } } } },
+        contributor: { select: { name: true } },
       },
-    },
-    select: {
-      id: true, status: true, revision: true, updatedAt: true,
-      stage: { select: { title: true, bounty: { select: { title: true } } } },
-      contributor: { select: { name: true } },
-    },
-    orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
-    skip: (page - 1) * EARN_PAGE_SIZE, take: EARN_PAGE_SIZE + 1,
-  })
-  return { rows: rows.slice(0, EARN_PAGE_SIZE), hasMore: rows.length > EARN_PAGE_SIZE }
+      orderBy: [order[sort.key], { id: 'asc' }],
+      skip: (page - 1) * EARN_PAGE_SIZE, take: EARN_PAGE_SIZE,
+    }),
+    prisma.earnSubmission.count({ where }),
+  ])
+  return { rows, total, hasMore: page * EARN_PAGE_SIZE < total }
 }
 
 export async function getSubmissionForReview(id: string, page: number) {
@@ -233,7 +264,8 @@ export async function getSubmissionForReview(id: string, page: number) {
       stage: { select: { id: true, title: true, position: true, deliverables: true, approvalLimit: true, bountyId: true, bounty: { select: {
         title: true, deadline: true, resultsAnnouncedAt: true, cancelledAt: true, _count: { select: { stages: true } },
       } } } },
-      revisions: { orderBy: { number: 'desc' }, select: evidenceFields, skip: (page - 1) * EARN_PAGE_SIZE, take: EARN_PAGE_SIZE + 1 },
+      revisions: { orderBy: { number: 'desc' }, select: evidenceFields, skip: (page - 1) * EARN_PAGE_SIZE, take: EARN_PAGE_SIZE },
+      _count: { select: { revisions: true } },
     },
   })
   if (!row) return null
@@ -242,51 +274,54 @@ export async function getSubmissionForReview(id: string, page: number) {
     select: { id: true, revision: true, decision: true, feedback: true, internalNote: true },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   })
-  const { previousSubmissionId, ...entry } = row
+  const { previousSubmissionId, _count, ...entry } = row
   const lineage = await readLineage(row.stage.bountyId, row.contributorId, {
     id, revision: row.revision, createdAt: row.createdAt,
     stage: { id: row.stage.id, title: row.stage.title, position: row.stage.position },
   }, previousSubmissionId)
-  return { row: { ...entry, revisions: row.revisions.slice(0, EARN_PAGE_SIZE) }, user, reviews, lineage, hasMore: row.revisions.length > EARN_PAGE_SIZE }
+  return { row: entry, user, reviews, lineage, total: _count.revisions }
 }
 
 export async function listPrivateSelections(bountyId: string, page: number) {
   const user = await requirePermission('earn.review')
   await requirePermission('earn.finalize')
-  if (!bountyIdSchema.safeParse(bountyId).success) return { rows: [], hasMore: false }
+  if (!bountyIdSchema.safeParse(bountyId).success) return { rows: [], total: 0, hasMore: false }
   const final = await prisma.earnStage.findFirst({
     where: { bountyId, bounty: { publishedAt: { not: null }, cancelledAt: null, resultsAnnouncedAt: null } },
     orderBy: { position: 'desc' },
-    select: { submissions: {
+    select: { _count: { select: { submissions: { where: { status: 'approved' } } } }, submissions: {
       where: { status: 'approved' },
       select: { id: true, revision: true, version: true, contributorId: true, contributor: { select: { name: true } } },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      skip: (page - 1) * EARN_PAGE_SIZE, take: EARN_PAGE_SIZE + 1,
+      skip: (page - 1) * EARN_PAGE_SIZE, take: EARN_PAGE_SIZE,
     } },
   })
   const rows = final?.submissions ?? []
+  const total = final?._count.submissions ?? 0
   return {
-    rows: rows.slice(0, EARN_PAGE_SIZE).map(({ contributorId, ...row }) => ({ ...row, canRemove: contributorId !== user.id })),
-    hasMore: rows.length > EARN_PAGE_SIZE,
+    rows: rows.map(({ contributorId, ...row }) => ({ ...row, canRemove: contributorId !== user.id })),
+    total,
+    hasMore: page * EARN_PAGE_SIZE < total,
   }
 }
 
 export async function getResultsForPublishing(bountyId: string, page: number) {
   await requirePermission('earn.publish')
-  const [submitted, rows, final] = await Promise.all([
+  const [submitted, rows, final, total] = await Promise.all([
     prisma.earnSubmission.count({ where: { stage: { bountyId } } }),
     prisma.earnAward.findMany({
       where: { bountyId },
       select: { id: true, reward: true, rewardedAt: true, rewardNote: true, submission: { select: { id: true, contributor: { select: { name: true } } } } },
       orderBy: { id: 'asc' },
-      skip: (page - 1) * EARN_PAGE_SIZE, take: EARN_PAGE_SIZE + 1,
+      skip: (page - 1) * EARN_PAGE_SIZE, take: EARN_PAGE_SIZE,
     }),
     prisma.earnStage.findFirst({
       where: { bountyId }, orderBy: { position: 'desc' },
       select: { _count: { select: { submissions: { where: { status: 'approved' } } } } },
     }),
+    prisma.earnAward.count({ where: { bountyId } }),
   ])
-  return { submitted, selected: final?._count.submissions ?? 0, rows: rows.slice(0, EARN_PAGE_SIZE), hasMore: rows.length > EARN_PAGE_SIZE }
+  return { submitted, selected: final?._count.submissions ?? 0, rows, total, hasMore: page * EARN_PAGE_SIZE < total }
 }
 
 export async function listMySubmissions(page: number) {

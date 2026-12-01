@@ -1,43 +1,72 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { EmptyState } from '@/components/empty-state'
+import { EARN_PUBLISH_FILTERS, EARN_PUBLISH_SORTS, listBountiesForPublishing } from '@/app/(site)/earn/_lib/queries'
+import { EARN_PAGE_SIZE } from '@/app/(site)/earn/_lib/rules'
+import { DataTable } from '@/components/data-table'
+import { FilterChip } from '@/components/filter-chip'
 import { PageHeader } from '@/components/layout/page-header'
 import { Pager } from '@/components/layout/pager'
-import { SectionCard } from '@/components/section-card'
+import { SearchForm } from '@/components/layout/search-form'
 import { StatusPill } from '@/components/status-pill'
 import { Button } from '@/components/ui/button'
 import { formatUtc } from '@/lib/dates'
 import { requirePermission } from '@/lib/guards'
-import { pageParam } from '@/lib/params'
-import { listBountiesForPublishing } from '@/app/(site)/earn/_lib/queries'
+import { pageParam, sortParams, textParam, withFrom } from '@/lib/params'
 
 export const metadata: Metadata = { title: 'Earn publishing' }
 
-export default async function EarnAdminPage({ searchParams }: { searchParams: Promise<{ page?: string | string[] }> }) {
+const statusLabels = { draft: 'Draft', public: 'Public', cancelled: 'Cancelled' }
+const path = '/admin/earn'
+
+export default async function EarnAdminPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requirePermission('earn.publish')
-  const page = pageParam((await searchParams).page)
-  const { rows, hasMore } = await listBountiesForPublishing(page)
+  const input = await searchParams
+  const page = pageParam(input.page)
+  const q = textParam(input.q)
+  const status = EARN_PUBLISH_FILTERS.find((filter) => filter === textParam(input.status))
+  const sort = sortParams(input, EARN_PUBLISH_SORTS, { key: 'updated', dir: 'desc' })
+  const { rows, total, hasMore } = await listBountiesForPublishing({ page, q, status, sort })
+  const keepSort: Record<string, string> = input.sort ? { sort: sort.key, dir: sort.dir } : {}
+  const params = { q, status, ...keepSort }
+  const href = (nextStatus?: typeof status) => {
+    const query = new URLSearchParams({ ...(q ? { q } : {}), ...(nextStatus ? { status: nextStatus } : {}), ...keepSort })
+    return query.size ? `${path}?${query}` : path
+  }
   return (
     <>
       <PageHeader title="Earn publishing" description="Draft and publish public team1 bounties.">
         <Button asChild><Link href="/admin/earn/new">New bounty</Link></Button>
       </PageHeader>
-      {rows.length ? (
-        <SectionCard title="Bounties">
-          <ul className="divide-y divide-line">
-            {rows.map((row) => (
-              <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                <div className="min-w-0">
-                  <Link href={`/admin/earn/${row.id}`} className="inline-flex min-h-11 items-center break-words font-medium text-fg-heading hover:text-brand">{row.title}</Link>
-                  <p className="text-sm text-fg-muted">Deadline {formatUtc(row.deadline)}</p>
-                </div>
-                <StatusPill tone={row.publishedAt && !row.cancelledAt ? 'success' : 'neutral'}>{row.cancelledAt ? 'Cancelled' : row.publishedAt ? 'Public' : 'Draft'}</StatusPill>
-              </li>
-            ))}
-          </ul>
-        </SectionCard>
-      ) : <EmptyState title="No bounties on this page">New bounties start as private drafts.</EmptyState>}
-      <div className="[&_a]:min-h-11"><Pager page={page} hasMore={hasMore} params={{}} /></div>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <SearchForm q={q} placeholder="Search bounty title" keep={{ ...(status ? { status } : {}), ...keepSort }} className="mb-0 flex-1 basis-56" />
+        <nav aria-label="Filter by status" className="flex flex-wrap gap-2">
+          <FilterChip href={href()} active={!status}>All</FilterChip>
+          {EARN_PUBLISH_FILTERS.map((filter) => <FilterChip key={filter} href={href(filter)} active={status === filter}>{statusLabels[filter]}</FilterChip>)}
+        </nav>
+      </div>
+      <DataTable
+        id="admin-earn-publishing"
+        noun={['bounty', 'bounties']}
+        total={total}
+        sort={sort}
+        empty={page > 1 ? 'No bounties on this page.' : q || status ? 'No bounties match this view.' : 'No bounties yet. New bounties start as private drafts.'}
+        columns={[
+          { key: 'title', label: 'Bounty', sortable: true, hideable: false },
+          { key: 'status', label: 'Status' },
+          { key: 'deadline', label: 'Deadline (UTC)', sortable: true, className: 'whitespace-nowrap' },
+          { key: 'updated', label: 'Updated (UTC)', sortable: true, firstDir: 'desc', className: 'whitespace-nowrap' },
+        ]}
+        rows={rows.map((row) => ({
+          id: row.id,
+          cells: {
+            title: <Link href={withFrom(`${path}/${row.id}`, { ...params, page: page > 1 ? String(page) : undefined })} className="inline-flex min-h-11 items-center text-fg-heading hover:underline">{row.title}</Link>,
+            status: <StatusPill tone={row.publishedAt && !row.cancelledAt ? 'success' : 'neutral'}>{row.cancelledAt ? 'Cancelled' : row.publishedAt ? 'Public' : 'Draft'}</StatusPill>,
+            deadline: formatUtc(row.deadline),
+            updated: formatUtc(row.updatedAt),
+          },
+        }))}
+      />
+      <div className="[&_a]:min-h-11"><Pager page={page} hasMore={hasMore} params={params} total={total} pageSize={EARN_PAGE_SIZE} empty={rows.length === 0} /></div>
     </>
   )
 }
