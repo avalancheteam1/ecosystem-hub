@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { DateTimeInput, toUtcIso } from '@/components/date-time-input'
 import { Field } from '@/components/field'
@@ -32,7 +33,7 @@ type Draft = {
   terms: string | null
   organizationId: string
   organization: { name: string }
-  logoUrl: string | null
+  coverUrl: string | null
   stages: (EarnStageInput & { id: string })[]
 }
 
@@ -53,7 +54,7 @@ export function BountyForm({ id: preallocatedId, initial, organizations, publish
     ? initial.stages.map((stage) => ({ ...stage, key: stage.id }))
     : [blankStage('first', 'Submission')])
   const [feature, setFeature] = useState(Boolean(initial?.hubModule))
-  const [logoUrl, setLogoUrl] = useState(initial?.logoUrl ?? null)
+  const [coverUrl, setCoverUrl] = useState(initial?.coverUrl ?? null)
   const [markdown, setMarkdown] = useState({
     description: initial?.description ?? '',
     deliverables: initial?.deliverables ?? '',
@@ -109,7 +110,7 @@ export function BountyForm({ id: preallocatedId, initial, organizations, publish
         githubIssueUrl: feature ? text('githubIssueUrl') : null,
         terms,
         organizationId: organizationId && organizationId !== initial?.organizationId ? organizationId : undefined,
-        logoUrl,
+        coverUrl: initial && coverUrl === initial.coverUrl ? undefined : coverUrl,
         stages: native ? stages.map((stage) => ({
           ...(initial && stage.id ? { id: stage.id } : {}),
           title: stage.title, deliverables: stage.deliverables, submissionPolicy: stage.submissionPolicy, approvalLimit: stage.approvalLimit,
@@ -142,8 +143,9 @@ export function BountyForm({ id: preallocatedId, initial, organizations, publish
               {savedOrganizationUnavailable && <option value={initial.organizationId}>{initial.organization.name} (current)</option>}
               {organizations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
             </NativeSelect>
+            <p className="text-sm text-fg-muted">The issuer’s logo is shared by its bounties. <Link href="/admin/earn/organizations" className="underline underline-offset-4">Manage organization logos</Link></p>
           </Field>
-          <ImageUploadField kind="earn-logo" ownerId={id} value={logoUrl} onChange={setLogoUrl} label="Bounty logo (optional)" className="sm:col-span-2" />
+          <ImageUploadField kind="earn-cover" ownerId={id} value={coverUrl} onChange={setCoverUrl} label="Bounty cover (optional)" className="sm:col-span-2" />
           <div className="space-y-5 sm:col-span-2">
             <MarkdownField id="description" label="Description" value={markdown.description} onChange={(value) => editMarkdown('description', value)} maxLength={6000} rows={4} required />
             <MarkdownField id="deliverables" label="Deliverables" value={markdown.deliverables} onChange={(value) => editMarkdown('deliverables', value)} maxLength={6000} rows={3} required />

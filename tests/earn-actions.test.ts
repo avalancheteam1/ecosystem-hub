@@ -506,5 +506,29 @@ describe('native Earn publishing boundaries', () => {
         vi.unstubAllEnvs()
       }
     })
+
+    it('saves and audits a bounty cover, rejecting uploads belonging to another bounty', async () => {
+      vi.stubEnv('STORAGE_PROVIDER', 'local')
+      vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://uploads.example.test')
+      const upload = (owner: string) => `https://uploads.example.test/uploads/earn-covers/${owner}/169afc2b-3647-4743-a4a2-a62fedaf6309.png`
+      const coverUrl = upload(id)
+      try {
+        const other = upload('17f149fa-6932-4c27-85f5-096379ba4db6')
+        expect(await createBountyDraft({ id, draft: { ...draft, coverUrl: other } })).toEqual({ ok: false, error: 'Upload the cover for this bounty.' })
+        expect(state.createBounty).not.toHaveBeenCalled()
+        expect(await createBountyDraft({ id, draft: { ...draft, coverUrl } })).toEqual({ ok: true, data: { id } })
+        expect(state.createBounty).toHaveBeenCalledWith({ data: expect.objectContaining({ id, coverUrl }), skipDuplicates: true })
+        expect(state.auditLogCreate).toHaveBeenLastCalledWith({ data: expect.objectContaining({ after: expect.objectContaining({ coverUrl }) }) })
+
+        state.findUnique.mockResolvedValue({ ...listing, coverUrl, stages: [] })
+        expect(await saveBountyDraft({ id, revision: 1, draft: { ...draft, coverUrl: null } })).toEqual({ ok: true, data: { id } })
+        expect(state.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ coverUrl: null }) }))
+        expect(state.auditLogCreate).toHaveBeenLastCalledWith({ data: expect.objectContaining({
+          before: expect.objectContaining({ coverUrl }), after: expect.objectContaining({ coverUrl: null }),
+        }) })
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    })
   })
 })
