@@ -30,10 +30,10 @@ it('Earn picker requires publisher access and queries only visible issuer types'
   })
 })
 
-it('Earn management includes hidden issuers but does not query Campus rows', async () => {
+it('Earn management includes logos and hidden issuers but does not query Campus rows', async () => {
   requirePermission.mockClear()
   findOrganizations.mockClear()
-  const rows = [{ id: 'synthetic-partner', name: 'Synthetic Partner', type: 'partner', hidden: true }]
+  const rows = [{ id: 'synthetic-partner', name: 'Synthetic Partner', type: 'partner', hidden: true, logoUrl: 'https://uploads.example.test/logo.png' }]
   findOrganizations.mockResolvedValueOnce(rows)
 
   expect(await listEarnOrganizations()).toEqual(rows)
@@ -41,7 +41,7 @@ it('Earn management includes hidden issuers but does not query Campus rows', asy
   expect(findOrganizations).toHaveBeenCalledExactlyOnceWith({
     where: { type: { in: [...EARN_ORG_TYPES] } },
     orderBy: [{ hidden: 'asc' }, { name: 'asc' }, { id: 'asc' }],
-    select: { id: true, name: true, type: true, hidden: true },
+    select: { id: true, name: true, type: true, hidden: true, logoUrl: true },
   })
 })
 

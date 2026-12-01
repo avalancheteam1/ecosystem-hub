@@ -38,7 +38,7 @@ export default async function EarnOrganizationsPage() {
               name: organization.name,
               type: EARN_ORGANIZATION_LABELS[type],
               visibility: <StatusPill tone={organization.hidden ? 'neutral' : 'success'}>{organization.hidden ? 'Hidden' : isDefault ? 'Default' : 'Available'}</StatusPill>,
-              actions: isDefault ? null : <OrganizationDialog organization={{ ...organization, type }} />,
+              actions: <OrganizationDialog organization={{ ...organization, type }} />,
             },
           }
         })}

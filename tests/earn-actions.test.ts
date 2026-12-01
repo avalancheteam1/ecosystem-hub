@@ -94,16 +94,55 @@ describe('native Earn publishing boundaries', () => {
     state.user = { ...publisher, permissions: new Set(['earn.review']) }
     expect(await createEarnOrganization({ name: org.name, type: org.type })).toEqual({ ok: false, error: 'Forbidden' })
     expect(await updateEarnOrganization(org)).toEqual({ ok: false, error: 'Forbidden' })
+    expect(await updateEarnOrganization({ id: DEFAULT_EARN_ORGANIZATION_ID, logoUrl: null })).toEqual({ ok: false, error: 'Forbidden' })
     expect(state.transaction).not.toHaveBeenCalled()
 
     state.user = publisher
-    expect(await updateEarnOrganization({ ...org, id: DEFAULT_EARN_ORGANIZATION_ID })).toMatchObject({ ok: false })
+    expect(await updateEarnOrganization({ ...org, id: DEFAULT_EARN_ORGANIZATION_ID, hidden: true, logoUrl: null })).toMatchObject({ ok: false })
     expect(state.transaction).not.toHaveBeenCalled()
     state.findOrganization.mockResolvedValue(null)
     expect(await updateEarnOrganization(org)).toEqual({ ok: false, error: 'Earn organization not found.' })
     expect(state.findOrganization).toHaveBeenCalledWith(expect.objectContaining({ where: { id: org.id, type: { in: ['team1', 'chapter', 'partner'] } } }))
     expect(state.updateOrganization).not.toHaveBeenCalled()
     expect(state.auditLogCreate).not.toHaveBeenCalled()
+  })
+
+  it('updates and removes the default issuer logo without changing its name, type, or visibility', async () => {
+    state.user = publisher
+    const id = DEFAULT_EARN_ORGANIZATION_ID
+    const before = { name: 'team1', type: 'team1', hidden: false, logoUrl: null }
+    const category = IMAGE_KINDS['earn-organization-logo'].category
+    vi.stubEnv('STORAGE_PROVIDER', 'local')
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://uploads.example.test')
+    const upload = (owner: string, folder: string = category) => `https://uploads.example.test/uploads/${folder}/${owner}/169afc2b-3647-4743-a4a2-a62fedaf6309.png`
+    try {
+      state.findOrganization.mockResolvedValue(before)
+      const logoUrl = upload(id)
+      for (const invalid of [upload('other-org'), upload(id, IMAGE_KINDS['earn-logo'].category), logoUrl.replace('uploads.example.test', 'external.example.test')]) {
+        expect(await updateEarnOrganization({ id, logoUrl: invalid })).toEqual({ ok: false, error: 'Choose a logo uploaded for this organization.' })
+      }
+      expect(state.updateOrganization).not.toHaveBeenCalled()
+      expect(state.auditLogCreate).not.toHaveBeenCalled()
+
+      expect(await updateEarnOrganization({ id, logoUrl })).toEqual({ ok: true, data: { id } })
+      expect(state.updateOrganization).toHaveBeenNthCalledWith(1, expect.objectContaining({ data: { logoUrl } }))
+      expect(state.auditLogCreate).toHaveBeenNthCalledWith(1, { data: expect.objectContaining({
+        actorId: publisher.id, entityId: id, action: 'earn.organization.update', before: { logoUrl: null }, after: { logoUrl },
+      }) })
+
+      state.findOrganization.mockResolvedValue({ ...before, logoUrl })
+      expect(await updateEarnOrganization({ id, logoUrl })).toEqual({ ok: true, data: { id } })
+      expect(state.updateOrganization).toHaveBeenCalledTimes(1)
+      expect(state.auditLogCreate).toHaveBeenCalledTimes(1)
+
+      expect(await updateEarnOrganization({ id, logoUrl: null })).toEqual({ ok: true, data: { id } })
+      expect(state.updateOrganization).toHaveBeenNthCalledWith(2, expect.objectContaining({ data: { logoUrl: null } }))
+      expect(state.auditLogCreate).toHaveBeenNthCalledWith(2, { data: expect.objectContaining({
+        entityId: id, action: 'earn.organization.update', before: { logoUrl }, after: { logoUrl: null },
+      }) })
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('requires the expected revision and audits a successful publication in the write transaction', async () => {
