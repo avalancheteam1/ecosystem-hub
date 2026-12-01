@@ -1,9 +1,8 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { PageHeader } from '@/components/layout/page-header'
+import { SectionHeading } from '@/components/section-heading'
 import { Button } from '@/components/ui/button'
 import { canonical } from '@/lib/metadata'
-import { DiscoveryNav } from '../_components/discovery-nav'
 
 export const metadata: Metadata = {
   title: 'How grants work',
@@ -20,9 +19,8 @@ const steps = [
 
 export default function HowGrantsWorkPage() {
   return (
-    <div className="container-page py-10 sm:py-16">
-      <PageHeader title="How grants work" description="Mini Grant applications are open year-round." />
-      <DiscoveryNav active="/grants/how-it-works" />
+    <section aria-labelledby="how-grants-work-heading">
+      <SectionHeading id="how-grants-work-heading" title="How grants work">Mini Grant applications are open year-round.</SectionHeading>
       <ol className="max-w-3xl list-decimal space-y-6 pl-6">
         {steps.map(([title, detail]) => (
           <li key={title} className="pl-2">
@@ -35,6 +33,6 @@ export default function HowGrantsWorkPage() {
         <Button asChild><Link href="/grants/mini-grants/apply">Apply for a Mini Grant</Link></Button>
         <Button asChild variant="outline"><Link href="/grants/applications">My applications</Link></Button>
       </div>
-    </div>
+    </section>
   )
 }
