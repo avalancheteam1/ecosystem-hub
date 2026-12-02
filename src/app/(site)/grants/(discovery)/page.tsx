@@ -63,14 +63,14 @@ export default function GrantsPage() {
           />
           <CardContent className="px-4 lg:px-6">
             <ProgramHeading title="Mini Grants" cap="$10,000" />
-            <p className="mt-6 max-w-prose text-fg-muted">For builders with a working project or prototype and a concrete Avalanche outcome. Apply anytime.</p>
+            <p className="mt-6 max-w-prose text-base leading-relaxed text-fg-body">Mini Grants help builders take a working Avalanche project or prototype to its next milestone. That could mean shipping a feature, improving a developer tool, or getting your first version into users’ hands. Apply anytime with a working demo and a clear plan for what the funding would help you deliver.</p>
           </CardContent>
         </Card>
         <Card className="overflow-hidden border-line bg-surface-2 pt-0">
           <ProgramArtwork src="/grants/builder.jpg" status="Committee selected" />
           <CardContent className="px-4 lg:px-6">
             <ProgramHeading title="Accelerator Grants" cap="$30,000" />
-            <p className="mt-6 max-w-prose text-fg-muted">For startups and established projects building on Avalanche. A committee of Avalanche team members and community representatives nominates projects and votes on funding. There’s no public application, and strong projects can be fast-tracked without a Mini Grant.</p>
+            <p className="mt-6 max-w-prose text-base leading-relaxed text-fg-body">For startups and established projects building on Avalanche. A committee of Avalanche team members and community representatives nominates projects and votes on funding. There’s no public application, and strong projects can be fast-tracked without a Mini Grant.</p>
           </CardContent>
         </Card>
       </section>
