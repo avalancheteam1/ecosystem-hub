@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Field } from '@/components/field'
+import { Field, RequiredMark } from '@/components/field'
 import { FormDialog } from '@/components/form-dialog'
 import { MarkdownField } from '@/components/markdown-field'
 import { Button } from '@/components/ui/button'
@@ -79,12 +79,13 @@ export function ResultsAction(props: Props) {
           return result
         }, label.success)
       }}>
+      {(required || early) && <p className="text-sm text-fg-muted">Fields marked * are required.</p>}
       {action === 'announce' ? (
         <>
           <p className="text-sm text-fg-body">{props.selected} privately selected · Scheduled deadline {props.deadline}</p>
           {early && <label htmlFor={closeId} className="flex min-h-11 items-center gap-3">
             <Checkbox id={closeId} required checked={closeNow} onCheckedChange={(checked) => setCloseNow(checked === true)} />
-            Close submissions now, before the scheduled deadline.
+            <span>Close submissions now, before the scheduled deadline. <RequiredMark /></span>
           </label>}
           <MarkdownField id={`earn-${action}-${id}`} label={noteLabel} value={note} onChange={setNote} maxLength={6000} rows={4} required={required} />
           {(stale || validationError) && <p role="alert" className="text-sm text-destructive">

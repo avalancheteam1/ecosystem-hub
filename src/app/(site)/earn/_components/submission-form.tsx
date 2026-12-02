@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { flattenError } from 'zod'
-import { Field } from '@/components/field'
+import { Field, RequiredMark } from '@/components/field'
 import { Markdown } from '@/components/markdown'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -52,7 +52,8 @@ export function SubmissionForm({ bountyId, stageId, requiresPullRequest, githubI
 
   function feedbackProps(field: SubmissionField, hint = false, message = errors[field]) {
     const fieldId = fieldIds[field]
-    const description = [hint && `${fieldId}-hint`, message && `${fieldId}-error`].filter(Boolean).join(' ')
+    const evidence = !requiresPullRequest && (field === 'links' || field === 'notes')
+    const description = [evidence && 'earn-evidence-requirement', hint && `${fieldId}-hint`, message && `${fieldId}-error`].filter(Boolean).join(' ')
     return { 'aria-invalid': !!message || undefined, 'aria-describedby': description || undefined }
   }
 
@@ -110,6 +111,7 @@ export function SubmissionForm({ bountyId, stageId, requiresPullRequest, githubI
         ? () => router.replace(`/earn/${bountyId}/receipts/${revision.id}`)
         : undefined)
     }}>
+      <p className="text-sm text-fg-muted">Fields marked * are required.</p>
       {eligibleParents && <Field id={fieldIds.previousSubmissionId} label="Previous submission" required>
         <NativeSelect id={fieldIds.previousSubmissionId} required disabled={noParents} value={selectedParent}
           onChange={(event) => {
@@ -134,12 +136,13 @@ export function SubmissionForm({ bountyId, stageId, requiresPullRequest, githubI
         </div>
         {fieldError('pullRequests')}
       </Field>}
-      <Field id={fieldIds.links} label="Work links">
+      {!requiresPullRequest && <p id="earn-evidence-requirement" className="text-sm text-fg-body">Provide a work link, notes for reviewers, or both.</p>}
+      <Field id={fieldIds.links} label={requiresPullRequest ? 'Work links (optional)' : 'Work links'}>
         <Textarea id={fieldIds.links} name="links" defaultValue={revision?.links.join('\n')} maxLength={20010} rows={3} {...feedbackProps('links', true)} />
         <p id="earn-links-hint" className="text-sm text-fg-muted">One HTTPS link per line, up to 10.</p>
         {fieldError('links')}
       </Field>
-      <Field id={fieldIds.notes} label="Notes for reviewers">
+      <Field id={fieldIds.notes} label={requiresPullRequest ? 'Notes for reviewers (optional)' : 'Notes for reviewers'}>
         <Textarea id={fieldIds.notes} name="notes" defaultValue={revision?.notes} maxLength={6000} rows={4} {...feedbackProps('notes')} />
         {fieldError('notes')}
       </Field>
@@ -156,7 +159,7 @@ export function SubmissionForm({ bountyId, stageId, requiresPullRequest, githubI
       <div>
         <label htmlFor={fieldIds.accepted} className="flex min-h-11 items-center gap-3">
           <Checkbox id={fieldIds.accepted} required checked={accepted} onCheckedChange={(value) => setConsent({ termsVersion, checked: value === true })} {...feedbackProps('accepted')} />
-          I accept the bounty terms for this work.
+          <span>I accept the bounty terms for this work. <RequiredMark /></span>
         </label>
         {fieldError('accepted')}
       </div>
