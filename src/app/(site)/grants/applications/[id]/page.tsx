@@ -5,6 +5,7 @@ import { BackLink } from '@/components/back-link'
 import { PageHeader } from '@/components/layout/page-header'
 import { ProjectVersionView } from '@/components/project-version-view'
 import { SectionCard } from '@/components/section-card'
+import { Button } from '@/components/ui/button'
 import { requireUser } from '@/lib/guards'
 import { GrantApplicationForm } from '../../_components/application-form'
 import { WithdrawGrantButton } from '../../_components/case-actions'
@@ -44,10 +45,18 @@ export default async function ApplicantGrantPage({ params }: { params: Promise<{
     <div>
       <BackLink href="/grants/applications">Back to applications</BackLink>
       <PageHeader as="h2" title={grant.projectName}>
-        <Link href={`/projects/${grant.projectSlug}`} className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">My project</Link>
+        <Button asChild>
+          <Link href={`/projects/${grant.projectSlug}`}>View in Hub</Link>
+        </Button>
       </PageHeader>
-      <SectionCard className="mb-5" title="Application status" actions={canWithdrawGrant(grant.status) && <WithdrawGrantButton id={grant.id} />}>
-        <GrantStatusPill status={grant.status} />
+      <SectionCard className="mb-5">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 className="text-lg">Application status</h2>
+            <GrantStatusPill status={grant.status} />
+          </div>
+          {canWithdrawGrant(grant.status) && <WithdrawGrantButton id={grant.id} />}
+        </div>
         <p className="mt-3 text-fg-muted">{nextStep(grant)}</p>
       </SectionCard>
       <div className="mb-5 space-y-5 empty:hidden">
