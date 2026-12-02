@@ -30,7 +30,7 @@ describe('continuous Mini Grants intake', () => {
 })
 
 it('allows edits, review, withdrawals and evidence only in the intended states', () => {
-  expect(GRANT_STATUSES.filter(canEditGrant)).toEqual(['DRAFT', 'CHANGES_REQUESTED'])
+  expect(GRANT_STATUSES.filter(canEditGrant)).toEqual(['DRAFT', 'CHANGES_REQUESTED', 'WITHDRAWN'])
   expect(GRANT_STATUSES.filter(canReviewGrant)).toEqual(['SUBMITTED'])
   expect(GRANT_STATUSES.filter(canWithdrawGrant)).toEqual(['SUBMITTED', 'CHANGES_REQUESTED'])
   expect(GRANT_STATUSES.filter((status) => canSubmitDelivery(status, 'PENDING'))).toEqual(['APPROVED'])

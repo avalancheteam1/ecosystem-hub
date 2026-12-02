@@ -4,6 +4,7 @@ import { draftAnswersSchema, type GrantAnswers } from './schemas'
 import type { GrantStatus } from './rules'
 
 export const GRANT_REVIEW_PAGE_SIZE = 25
+const reviewOrder = [{ submittedAt: 'desc' }, { id: 'desc' }] satisfies Prisma.GrantApplicationOrderByWithRelationInput[]
 
 const listSelect = {
   id: true, projectId: true, status: true, submittedAt: true, updatedAt: true, projectVersionId: true,
@@ -45,10 +46,15 @@ export type GrantCase = ReturnType<typeof grantCase>
 export async function getGrantProjects(userId: string) {
   const projects = await prisma.project.findMany({
     where: { archivedAt: null, currentVersionId: { not: null }, members: { some: { userId, role: { in: ['owner', 'writer'] } } } },
-    select: { id: true, slug: true, currentVersion: { select: { name: true } } },
+    select: { id: true, slug: true, currentVersion: { select: { name: true, demoLinks: true, socials: true } } },
     orderBy: { updatedAt: 'desc' },
   })
-  return projects.map((project) => ({ id: project.id, name: project.currentVersion?.name ?? project.slug }))
+  return projects.map(({ id, slug, currentVersion }) => ({
+    id,
+    name: currentVersion?.name ?? slug,
+    demoLinks: currentVersion?.demoLinks ?? [],
+    socials: currentVersion?.socials ?? [],
+  }))
 }
 
 export async function listApplicantGrants(userId: string) {
@@ -61,17 +67,57 @@ export async function getApplicantGrant(userId: string, id: string) {
   return row ? grantCase(row, true) : null
 }
 
-export async function listReviewGrants({ status, page = 1 }: { status?: GrantStatus; page?: number } = {}) {
-  const where: Prisma.GrantApplicationWhereInput = { status: !status || status === 'DRAFT' ? { not: 'DRAFT' } : status }
+function reviewWhere(status?: GrantStatus, q?: string): Prisma.GrantApplicationWhereInput {
+  const contains = q?.replaceAll('\0', '').replace(/[\\%_]/g, '\\$&')
+  const name = contains ? { contains, mode: 'insensitive' as const } : undefined
+  return {
+    status: !status || status === 'DRAFT' ? { not: 'DRAFT' } : status,
+    ...(name && { OR: [
+      { applicant: { name } },
+      { projectVersion: { name } },
+      { projectVersionId: null, project: { currentVersion: { name } } },
+      { projectVersionId: null, project: { currentVersion: null, slug: name } },
+    ] }),
+  }
+}
+
+export async function listReviewGrants({ status, q, page = 1 }: { status?: GrantStatus; q?: string; page?: number } = {}) {
+  const where = reviewWhere(status, q)
   const [rows, total] = await prisma.$transaction([
-    prisma.grantApplication.findMany({ where, select: listSelect, orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * GRANT_REVIEW_PAGE_SIZE, take: GRANT_REVIEW_PAGE_SIZE }),
+    prisma.grantApplication.findMany({ where, select: listSelect, orderBy: reviewOrder, skip: (page - 1) * GRANT_REVIEW_PAGE_SIZE, take: GRANT_REVIEW_PAGE_SIZE }),
     prisma.grantApplication.count({ where }),
   ])
   return { rows: rows.map(grantRow), total }
 }
 
+export async function getNextReviewGrant({ id, submittedAt, reviewerId, status, q }: {
+  id: string; submittedAt: Date; reviewerId: string; status?: GrantStatus; q?: string
+}) {
+  if (status && status !== 'SUBMITTED') return null
+  const where = { ...reviewWhere('SUBMITTED', q), applicantId: { not: reviewerId }, id: { not: id } }
+  const find = (where: Prisma.GrantApplicationWhereInput) =>
+    prisma.grantApplication.findFirst({ where, select: { id: true }, orderBy: reviewOrder })
+  return await find({ AND: [where, { OR: [
+    { submittedAt: { lt: submittedAt } },
+    { submittedAt, id: { lt: id } },
+  ] }] }) ?? await find(where)
+}
+
 export async function getReviewGrant(id: string) {
   const row = await prisma.grantApplication.findFirst({ where: { id, status: { not: 'DRAFT' } }, select: caseSelect })
+  if (!row) return null
+  const decisionReviewers: Record<string, string> = {}
+  if (row.decisions.length) {
+    const audits = await prisma.auditLog.findMany({
+      where: { entityType: 'GrantApplication', entityId: id, action: 'grants.decide' },
+      select: { after: true, actor: { select: { name: true } } },
+    })
+    const decisionIds = new Set(row.decisions.map((decision) => decision.id))
+    for (const { after, actor } of audits) {
+      if (!actor || !after || typeof after !== 'object' || Array.isArray(after)) continue
+      if (typeof after.decisionId === 'string' && decisionIds.has(after.decisionId)) decisionReviewers[after.decisionId] = actor.name
+    }
+  }
   // Revised or withdrawn answers are not published to reviewers by a draft save.
-  return row ? grantCase(row, row.status !== 'CHANGES_REQUESTED' && row.status !== 'WITHDRAWN') : null
+  return { ...grantCase(row, row.status !== 'CHANGES_REQUESTED' && row.status !== 'WITHDRAWN'), decisionReviewers }
 }

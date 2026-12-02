@@ -37,7 +37,11 @@ export function SubmitDeliveryForm({ id, milestoneId, returned }: { id: string; 
   )
 }
 
-const grantOutcomes = { APPROVED: 'Approve', REJECTED: 'Reject', CHANGES_REQUESTED: 'Request changes' }
+const grantOutcomes = {
+  APPROVED: { label: 'Approve', className: 'border-success/40 text-success has-checked:bg-success/15' },
+  REJECTED: { label: 'Not approve', className: 'border-destructive/40 text-destructive has-checked:bg-destructive/15' },
+  CHANGES_REQUESTED: { label: 'Request changes', className: 'border-line text-fg-heading has-checked:bg-surface-2' },
+}
 const deliveryOutcomes = { VERIFIED: 'Verify', RETURNED: 'Return for changes' }
 
 type ReviewTarget = { submittedAt: string } | { milestoneId: string; deliveryId: string }
@@ -63,12 +67,26 @@ export function GrantReviewForm({ id, target }: { id: string; target: ReviewTarg
   return (
     <form method="post" onSubmit={submit} className="space-y-4">
       <fieldset disabled={pending} className="space-y-4">
-        <Field id={`${fieldId}-outcome`} label="Outcome" required>
-          <NativeSelect id={`${fieldId}-outcome`} required value={outcome} onChange={(event) => setOutcome(event.target.value)}>
-            <option value="">Choose an outcome</option>
-            {Object.entries(application ? grantOutcomes : deliveryOutcomes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </NativeSelect>
-        </Field>
+        {application ? (
+          <fieldset>
+            <legend className="mb-2 text-sm text-fg-heading">Outcome (required)</legend>
+            <div className="flex flex-wrap gap-2">
+              {GRANT_OUTCOMES.map((value) => (
+                <label key={value} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm has-focus-visible:ring-2 has-focus-visible:ring-ring ${grantOutcomes[value].className}`}>
+                  <input type="radio" name="outcome" value={value} required checked={outcome === value} onChange={() => setOutcome(value)} />
+                  {grantOutcomes[value].label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ) : (
+          <Field id={`${fieldId}-outcome`} label="Outcome" required>
+            <NativeSelect id={`${fieldId}-outcome`} required value={outcome} onChange={(event) => setOutcome(event.target.value)}>
+              <option value="">Choose an outcome</option>
+              {Object.entries(deliveryOutcomes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </NativeSelect>
+          </Field>
+        )}
         <Field id={`${fieldId}-note`} label="Note to the applicant" hint="The applicant will see this note. Explain what happens next or what they need to change." required>
           <Textarea id={`${fieldId}-note`} name="note" required maxLength={2000} />
         </Field>
