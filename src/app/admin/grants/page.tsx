@@ -38,19 +38,20 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
     <>
       <PageHeader title="Grants" description="Review submitted Mini Grant applications and evidence for approved milestones." />
       <div className="@container mb-4">
-        <div className="flex flex-col gap-3 @min-[56rem]:flex-row @min-[56rem]:items-center">
-          <SearchForm q={q} placeholder="Search project or applicant" keep={status ? { status } : undefined} className="mb-0 w-full max-w-none @min-[56rem]:min-w-0 @min-[56rem]:flex-1" />
+        <div className="flex items-center gap-2 sm:gap-3">
+          <SearchForm q={q} placeholder="Search project or applicant" keep={status ? { status } : undefined} className="mb-0 min-w-0 flex-1 max-w-none" />
           <nav aria-label="Filter by application status" className="hidden shrink-0 items-center gap-2 whitespace-nowrap @min-[56rem]:flex">
             {filters.map(({ href, label, active }) => <FilterChip key={href} href={href} active={active}>{label}</FilterChip>)}
           </nav>
-          <div className="self-start @min-[56rem]:hidden">
+          <div className="max-w-[45%] shrink-0 @min-[56rem]:hidden">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" className="min-h-11">
-                  Status: {status ? grantStatusLabels[status] : 'All'} <ChevronDown aria-hidden />
+                <Button variant="outline" className="min-h-11 max-w-full px-3 sm:px-4">
+                  <span className="min-w-0 truncate">Status: {status ? grantStatusLabels[status] : 'All'}</span>
+                  <ChevronDown aria-hidden />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="min-w-44">
+              <DropdownMenuContent align="end" className="min-w-44">
                 {filters.map(({ href, label, active }) => (
                   <DropdownMenuItem key={href} asChild className="min-h-10">
                     <Link href={href} aria-current={active ? 'true' : undefined}>
