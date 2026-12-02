@@ -21,8 +21,12 @@ vi.mock('@/lib/flag-store', () => ({ isFlagOn: async () => true }))
 vi.mock('@/app/(site)/earn/_lib/result-notices', () => ({ approvedNoticeCopy: () => null }))
 vi.mock('@/app/admin/earn/_components/bounty-form', () => ({ BountyForm: () => null }))
 vi.mock('@/app/admin/earn/_components/publication-button', () => ({ PublicationButton: () => null }))
+vi.mock('@/app/admin/earn/_components/intake-button', () => ({ IntakeButton: () => null }))
 vi.mock('@/app/admin/earn/_components/results-action', () => ({ ResultsAction: () => null }))
 vi.mock('@/app/admin/earn/_components/review-form', () => ({ RemoveSelection: () => null }))
+vi.mock('@/app/admin/earn/review/status-filter', async (original) => ({
+  ReviewStatusFilter: vi.fn((await original<typeof import('@/app/admin/earn/review/status-filter')>()).ReviewStatusFilter),
+}))
 vi.mock('@/lib/guards', () => ({ requirePermission: vi.fn() }))
 vi.mock('next/navigation', async (original) => ({
   ...await original<typeof import('next/navigation')>(),
@@ -32,6 +36,7 @@ vi.mock('next/navigation', async (original) => ({
 }))
 
 import ReviewQueue from '@/app/admin/earn/review/page'
+import { ReviewStatusFilter } from '@/app/admin/earn/review/status-filter'
 import ManageBountyPage from '@/app/admin/earn/[id]/page'
 import { listPrivateSelections } from '@/app/(site)/earn/_lib/workflow-queries'
 import { requirePermission } from '@/lib/guards'
@@ -58,10 +63,23 @@ it('keeps the active review filters in pagination and detail links, but resets t
   expect(requirePermission).toHaveBeenCalledWith('earn.review')
   expect(listReviewQueue).toHaveBeenCalledWith({ page: 2, q: 'a & b', status: 'approved', bountyId: bounty, sort: { key: 'contributor', dir: 'desc' } })
   expect(html).toContain('name="status" value="approved"')
-  expect(html).toContain(`href="/admin/earn/review?q=a+%26+b&amp;status=rejected&amp;bounty=${bounty}&amp;sort=contributor&amp;dir=desc"`)
+  expect(html).toContain('aria-label="Filter by status: Approved"')
+  expect(html).not.toContain('role="menuitem"')
+  const { active, options } = vi.mocked(ReviewStatusFilter).mock.calls[0][0]
+  expect(active).toBe('approved')
+  expect(options.map(({ value }) => value)).toEqual(['open', 'pending', 'needs_review', 'changes_requested', 'approved', 'rejected', 'withdrawn'])
+  expect(options.find(({ value }) => value === 'rejected')?.href).toBe(`/admin/earn/review?q=a+%26+b&status=rejected&bounty=${bounty}&sort=contributor&dir=desc`)
   expect(html).toContain('href="/admin/earn/review?q=a+%26+b&amp;status=approved&amp;sort=contributor&amp;dir=desc"')
   expect(html).toContain(`href="?q=a+%26+b&amp;status=approved&amp;bounty=${bounty}&amp;sort=contributor&amp;dir=desc&amp;page=3"`)
   expect(html).toContain(`href="/admin/earn/review/${entry.id}?from=${encodeURIComponent(`?q=a+%26+b&status=approved&bounty=${bounty}&sort=contributor&dir=desc&page=2`)}"`)
+})
+
+it.each(['pending', 'needs_review'] as const)('supports a direct link to %s without losing search context', async (status) => {
+  listReviewQueue.mockResolvedValueOnce({ rows: [], total: 0, hasMore: false })
+  const html = renderToStaticMarkup(await ReviewQueue({ searchParams: Promise.resolve({ status, q: 'sample' }) }))
+  expect(listReviewQueue).toHaveBeenCalledWith(expect.objectContaining({ status, q: 'sample' }))
+  expect(html).toContain(`name="status" value="${status}"`)
+  expect(vi.mocked(ReviewStatusFilter).mock.calls[0][0].active).toBe(status)
 })
 
 it('offers a direct recovery link from an empty page without clearing the bounty scope', async () => {
