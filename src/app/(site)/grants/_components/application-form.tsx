@@ -11,10 +11,11 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { useActionToast } from '@/hooks/use-action-toast'
 import { saveGrantDraft, submitGrant } from '../_lib/actions'
+import type { GrantProjectDefaults } from '../_lib/project-defaults'
 import { completeGrantSchema, type GrantAnswers } from '../_lib/schemas'
 
 type Milestone = { title: string; description: string }
-type GrantProjectOption = { id: string; name: string }
+type GrantProjectOption = { id: string; name: string; defaults: GrantProjectDefaults }
 
 const fields = [
   { key: 'demoUrl', label: 'Working demo URL', type: 'url', max: 2048, required: true },
@@ -27,6 +28,15 @@ const fields = [
 ] as const satisfies readonly { key: keyof GrantAnswers; label: string; type: string; max: number; required?: true }[]
 
 const emptyMilestone = { title: '', description: '' }
+const placeholders: Record<keyof GrantAnswers, string> = {
+  demoUrl: 'https://example.com/demo',
+  requestedAmount: '2500',
+  fundingUse: 'For example, build and test a Fuji demo and publish a setup guide.',
+  fit: 'For example, explain how your work helps Avalanche builders or users.',
+  xContact: '@yourproject',
+  telegram: '@yourhandle',
+  extraUrl: 'https://example.com/project',
+}
 export function GrantApplicationForm({ projects, selectedProject, createProjectHref, application }: {
   projects: GrantProjectOption[]
   selectedProject?: string
@@ -36,6 +46,8 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
   const router = useRouter()
   const { pending, run } = useActionToast()
   const [projectId, setProjectId] = useState(application?.projectId ?? selectedProject ?? (projects.length === 1 ? projects[0].id : ''))
+  const [projectFieldEdits, setProjectFieldEdits] = useState<Partial<GrantProjectDefaults>>({})
+  const projectDefaults = projects.find(({ id }) => id === projectId)?.defaults
   const [milestones, setMilestones] = useState(application?.milestones.length ? application.milestones : [emptyMilestone])
   const [error, setError] = useState('')
 
@@ -87,10 +99,19 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
               {createProjectHref && <Link href={createProjectHref} className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">Create a project</Link>}
             </Field>
           )}
-          {fields.map(({ key, label, type, max, ...options }) => (
-            <Field key={key} id={key} label={label} required={'required' in options}>
+          {fields.map(({ key, label, type, max, ...options }) => {
+            const inputValue = key === 'demoUrl' || key === 'xContact'
+              ? {
+                value: projectFieldEdits[key] ?? application?.answers[key] ?? projectDefaults?.[key] ?? '',
+                onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+                  const value = event.target.value
+                  setProjectFieldEdits((edits) => ({ ...edits, [key]: value }))
+                },
+              }
+              : { defaultValue: application?.answers[key] }
+            return <Field key={key} id={key} label={label} required={'required' in options}>
               {type === 'textarea' ? (
-                <Textarea id={key} name={key} maxLength={max} required defaultValue={application?.answers[key]} />
+                <Textarea id={key} name={key} maxLength={max} required placeholder={placeholders[key]} defaultValue={application?.answers[key]} />
               ) : (
                 <Input
                   id={key}
@@ -99,11 +120,12 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
                   inputMode={type === 'decimal' ? 'decimal' : undefined}
                   maxLength={max}
                   required={'required' in options}
-                  defaultValue={application?.answers[key]}
+                  placeholder={placeholders[key]}
+                  {...inputValue}
                 />
               )}
             </Field>
-          ))}
+          })}
         </SectionCard>
         <SectionCard title="Milestones" description="Add one to three milestones. Give each a title and describe what you will deliver." className="space-y-5">
           {milestones.map(({ title, description }, index) => (

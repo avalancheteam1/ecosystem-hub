@@ -14,7 +14,7 @@ export const GRANT_OUTCOMES = ['APPROVED', 'REJECTED', 'CHANGES_REQUESTED'] as c
 export const DELIVERY_OUTCOMES = ['VERIFIED', 'RETURNED'] as const
 export const GRANT_SEAL_NOTE = 'Submitted for a Mini Grant'
 
-export const canEditGrant = (status: GrantStatus) => status === 'DRAFT' || status === 'CHANGES_REQUESTED'
+export const canEditGrant = (status: GrantStatus) => status === 'DRAFT' || status === 'CHANGES_REQUESTED' || status === 'WITHDRAWN'
 export const canWithdrawGrant = (status: GrantStatus) => status === 'SUBMITTED' || status === 'CHANGES_REQUESTED'
 export const canReviewGrant = (status: GrantStatus) => status === 'SUBMITTED'
 export const canSubmitDelivery = (status: GrantStatus, milestone: string) => status === 'APPROVED' && (milestone === 'PENDING' || milestone === 'RETURNED')

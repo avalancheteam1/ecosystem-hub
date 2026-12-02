@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { requireUser } from '@/lib/guards'
 import { textParam } from '@/lib/params'
 import { GrantApplicationForm } from '../../_components/application-form'
+import { grantProjectDefaults } from '../../_lib/project-defaults'
 import { getGrantProjects } from '../../_lib/queries'
 
 export const metadata: Metadata = { title: 'Apply for a Mini Grant', robots: { index: false } }
@@ -15,7 +16,8 @@ const createProjectHref = '/projects/new?' + new URLSearchParams({ next: '/grant
 
 export default async function ApplyPage({ searchParams }: { searchParams: Promise<{ project?: string | string[] }> }) {
   const user = await requireUser()
-  const [projects, query] = await Promise.all([getGrantProjects(user.id), searchParams])
+  const [projectRows, query] = await Promise.all([getGrantProjects(user.id), searchParams])
+  const projects = projectRows.map(({ id, name, demoLinks, socials }) => ({ id, name, defaults: grantProjectDefaults(demoLinks, socials) }))
   const selectedProject = projects.find(({ id }) => id === textParam(query.project))?.id
 
   return (
