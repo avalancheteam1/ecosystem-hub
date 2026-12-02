@@ -35,7 +35,7 @@ const publisher = { id: 'test-user', isSuperAdmin: false, permissions: new Set([
 const id = '83a2f90c-8226-400c-8df0-19fe4827db49'
 const draft = {
   title: 'Public listing', description: 'Description', deliverables: 'Deliverables', participation: 'Instructions',
-  participationUrl: null, category: 'Development' as const, reward: 'Mentorship', deadline: '2027-01-03T18:00:00.000Z',
+  participationUrl: 'https://example.test/submit', category: 'Development' as const, reward: 'Mentorship', deadline: '2027-01-03T18:00:00.000Z',
   hubModule: null, githubIssueUrl: null,
 }
 const publish = { id, revision: 1, publish: true }
@@ -147,7 +147,7 @@ describe('native Earn publishing boundaries', () => {
 
   it('requires the expected revision and audits a successful publication in the write transaction', async () => {
     state.user = publisher
-    state.findUnique.mockResolvedValue({ publishedAt: null, deadline: new Date(Date.now() + 60_000), terms, stages: [], _count: { stages: 0 } })
+    state.findUnique.mockResolvedValue({ ...draft, organizationId: DEFAULT_EARN_ORGANIZATION_ID, publishedAt: null, deadline: new Date(Date.now() + 60_000), terms, stages: [] })
     state.updateMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 })
     expect(await setBountyPublication(publish)).toMatchObject({ ok: false })
     expect(state.auditLogCreate).not.toHaveBeenCalled()
@@ -195,7 +195,6 @@ describe('native Earn publishing boundaries', () => {
     ]
     const listing = {
       ...draft, id, stages: stages.map((stage, index) => ({ ...stage, bountyId: id, position: index + 1 })),
-      _count: { stages: stages.length },
       publishedAt: new Date(0), deadline: new Date(Date.now() + 60_000),
       revision: 1, cancelledAt: null, resultsAnnouncedAt: null, terms, termsVersion: 1, logoUrl: null, organizationId: DEFAULT_EARN_ORGANIZATION_ID,
     }
@@ -393,17 +392,87 @@ describe('native Earn publishing boundaries', () => {
     })
 
     it.each([
-      { kind: 'native with effective terms', effectiveTerms: terms, count: stages.length },
-      { kind: 'external-only without terms', effectiveTerms: null, count: 0 },
-    ])('US-09 allows publication for $kind', async ({ effectiveTerms, count }) => {
+      { kind: 'native standard', native: true, feature: false },
+      { kind: 'external standard', native: false, feature: false },
+      { kind: 'native feature', native: true, feature: true },
+      { kind: 'external feature', native: false, feature: true },
+    ])('allows publication without media for $kind', async ({ native, feature }) => {
       state.findUnique.mockResolvedValue({
-        ...listing, publishedAt: null, terms: effectiveTerms, stages: listing.stages.slice(0, count), _count: { stages: count },
+        ...listing, publishedAt: null, terms: native ? terms : null, participationUrl: native ? null : draft.participationUrl,
+        hubModule: feature ? 'Education' : null, githubIssueUrl: feature ? 'https://github.com/example/hub/issues/1' : null,
+        stages: native ? listing.stages.map((stage, index) => ({ ...stage, requiresPullRequest: feature && index === 1 })) : [],
+        coverUrl: null, logoUrl: null,
       })
       expect(await setBountyPublication(publish)).toEqual({ ok: true, data: { id } })
       expect(state.updateMany).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({ publishedAt: expect.any(Date), revision: { increment: 1 } }),
       }))
       expect(state.auditLogCreate).toHaveBeenCalledOnce()
+    })
+
+    it.each([
+      { field: 'title', error: /title/i, missing: { title: '  ' } },
+      { field: 'description', error: /describe/i, missing: { description: '' } },
+      { field: 'deliverables', error: /deliverables/i, missing: { deliverables: '' } },
+      { field: 'participation instructions', error: /participate/i, missing: { participation: '' } },
+      { field: 'reward', error: /reward/i, missing: { reward: '' } },
+      { field: 'external link', error: /external submissions/i, missing: { participationUrl: null } },
+      { field: 'feature issue', error: /issue/i, missing: { hubModule: 'Education', githubIssueUrl: null } },
+      { field: 'feature module', error: /module/i, missing: { hubModule: '', githubIssueUrl: 'https://github.com/example/hub/issues/1' } },
+    ])('rejects missing $field on publish and live save before any write', async ({ missing, error }) => {
+      state.findUnique.mockResolvedValueOnce({ ...listing, stages: [], publishedAt: null, ...missing })
+        .mockResolvedValueOnce({ ...listing, stages: [] })
+      expect(await setBountyPublication(publish)).toMatchObject({ ok: false, error })
+      expect(await saveBountyDraft({ id, revision: 1, draft: { ...change, ...missing } })).toMatchObject({ ok: false, error })
+      expectNoWrite()
+    })
+
+    it.each([
+      { field: 'stage title', missing: { title: '' }, error: /stage/i },
+      { field: 'stage deliverables', missing: { deliverables: '' }, error: /stage/i },
+      { field: 'final award limit', missing: { approvalLimit: null }, error: /maximum awards/i },
+    ])('rejects a missing $field even when live saves omit stages', async ({ missing, error }) => {
+      const incomplete = { ...listing, stages: [{ ...listing.stages[1], position: 1, ...missing }] }
+      state.findUnique.mockResolvedValueOnce({ ...incomplete, publishedAt: null }).mockResolvedValueOnce(incomplete)
+      expect(await setBountyPublication(publish)).toMatchObject({ ok: false, error })
+      expect(await saveBountyDraft({ id, revision: 1, draft: change })).toMatchObject({ ok: false, error })
+      expectNoWrite()
+    })
+
+    it('requires a pull request stage on native features even when live saves omit stages', async () => {
+      const feature = { hubModule: 'Education', githubIssueUrl: 'https://github.com/example/hub/issues/1' }
+      state.findUnique.mockResolvedValueOnce({ ...listing, ...feature, publishedAt: null }).mockResolvedValueOnce(listing)
+      expect(await setBountyPublication(publish)).toMatchObject({ ok: false, error: expect.stringMatching(/pull request/i) })
+      expect(await saveBountyDraft({ id, revision: 1, draft: { ...change, ...feature } })).toMatchObject({ ok: false, error: expect.stringMatching(/pull request/i) })
+      expectNoWrite()
+    })
+
+    it('stores an incomplete feature draft without fabricating a date or losing the mode, but will not publish it', async () => {
+      const incomplete = {
+        ...draft, title: '  ', description: '', deliverables: '', participation: '', participationUrl: null,
+        reward: '', deadline: null, hubModule: '', terms: null,
+        stages: [{ ...positionalStages[1], title: '', deliverables: '', approvalLimit: null }],
+      }
+      expect(await createBountyDraft({ id, draft: incomplete })).toEqual({ ok: true, data: { id } })
+      expect(state.createBounty).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ title: '', deadline: new Date(0), hubModule: '', githubIssueUrl: null }),
+      }))
+      expect(state.createStages).toHaveBeenCalledWith({ data: [expect.objectContaining({ title: '', approvalLimit: null })] })
+      state.findUnique.mockResolvedValue({ ...listing, publishedAt: null, deadline: new Date(0), title: '', hubModule: '' })
+      expect(await setBountyPublication(publish)).toMatchObject({ ok: false, error: expect.stringMatching(/deadline/i) })
+      expect(state.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('saves incomplete edits only on drafts and rejects invalid nonblank dates', async () => {
+      state.findUnique.mockResolvedValueOnce({ ...listing, publishedAt: null }).mockResolvedValueOnce(listing)
+      expect(await saveBountyDraft({ id, revision: 1, draft: { ...change, deadline: null } })).toEqual({ ok: true, data: { id } })
+      expect(state.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ deadline: new Date(0) }) }))
+      expect(await saveBountyDraft({ id, revision: 1, draft: { ...change, deadline: null } })).toMatchObject({ ok: false, error: expect.stringMatching(/deadline/i) })
+      for (const deadline of ['', 'not a date']) {
+        expect(await createBountyDraft({ id, draft: { ...draft, deadline } })).toMatchObject({ ok: false })
+      }
+      expect(state.createBounty).not.toHaveBeenCalled()
+      expect(state.updateMany).toHaveBeenCalledOnce()
     })
 
     it('US-09 allows an unpublished native draft with optional additional terms', async () => {
