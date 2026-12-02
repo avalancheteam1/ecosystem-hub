@@ -9,6 +9,7 @@ import { prisma } from '@/lib/db'
 import { requireFlag } from '@/lib/flag-store'
 import { can } from '@/lib/permissions'
 import { rateLimit } from '@/lib/rate-limit'
+import { approvedDefaultBountyTerms, hasBountyTerms } from './bounty-terms'
 import { earnIntakeStatus } from './intake-rules'
 import { bountyIdSchema, bountyRevisionSchema, requiredNote, reviewSchema, revisionEvidenceSchema, submissionRefSchema } from './schemas'
 import { activeContinuationStatuses, newSubmissionError, ownerSubmissionStatus, revisionAllowed, reviewError, stageEvidenceError } from './stage-rules'
@@ -40,7 +41,7 @@ function revisionData(
   stage: { requiresPullRequest: boolean },
   bounty: { githubIssueUrl: string | null; terms: string | null; termsVersion: number },
 ) {
-  if (!bounty.terms || bounty.termsVersion !== evidence.termsVersion) {
+  if (!hasBountyTerms(bounty.terms) || bounty.termsVersion !== evidence.termsVersion || approvedDefaultBountyTerms()?.version !== evidence.defaultTermsVersion) {
     throw new ActionError('Reload and accept the current bounty terms before submitting.')
   }
   const error = stageEvidenceError(stage.requiresPullRequest, bounty.githubIssueUrl, evidence.pullRequests)
@@ -134,7 +135,7 @@ export const submitStage = action({
     })
     if (!created.count) throw new ActionError('This submission was already received. Reload to see your submission.')
     await tx.earnSubmissionRevision.create({ data: { ...data, submissionId: id, number: 1 } })
-    await recordAudit({ actorId: user.id, action: 'earn.submission.create', entityType: 'EarnSubmission', entityId: id, after: { bountyId, stageId, revision: 1, termsVersion: data.termsVersion } }, tx)
+    await recordAudit({ actorId: user.id, action: 'earn.submission.create', entityType: 'EarnSubmission', entityId: id, after: { bountyId, stageId, revision: 1, termsVersion: data.termsVersion, ...(evidence.defaultTermsVersion ? { defaultTermsVersion: evidence.defaultTermsVersion } : {}) } }, tx)
   })
   refreshWorkflow(bountyId, id)
   return { id }
@@ -185,7 +186,7 @@ export const reviseStage = action({
     await recordAudit({
       actorId: user.id, action: 'earn.submission.revise', entityType: 'EarnSubmission', entityId: id,
       before: { revision: entry.revision, ...(displacesSelection ? { status: entry.status } : {}) },
-      after: { revision: number, termsVersion: data.termsVersion, ...(displacesSelection ? { status: 'pending' } : {}) },
+      after: { revision: number, termsVersion: data.termsVersion, ...(evidence.defaultTermsVersion ? { defaultTermsVersion: evidence.defaultTermsVersion } : {}), ...(displacesSelection ? { status: 'pending' } : {}) },
     }, tx)
   })
   refreshWorkflow(bountyId, id)
