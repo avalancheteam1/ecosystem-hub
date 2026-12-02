@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { SiteHeader } from '@/components/layout/site-header'
+import { HubHeader } from '@/app/_components/hub-header'
 import { envProblems } from '@/lib/env'
 import { denyAccess, denyContext, requireUser } from '@/lib/guards'
 import { holdsAny } from '@/lib/permissions'
@@ -17,7 +17,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const envIssues = user.isSuperAdmin ? envProblems(process.env) : []
   return (
     <div className="flex min-h-dvh flex-col">
-      <SiteHeader />
+      <HubHeader />
       <div className="container-page flex flex-1 flex-col py-4 lg:flex-row lg:gap-10 lg:py-10">
         <aside className="hidden w-56 shrink-0 lg:block">
           <div className="sticky top-26 max-h-[calc(100dvh-8rem)] overflow-y-auto">

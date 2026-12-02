@@ -3,34 +3,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { ArrowDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
-
-const views = [
-  { href: '/earn', label: 'Browse bounties' },
-  { href: '/earn/submissions', label: 'My submissions' },
-] as const
-
-export function EarnViewNav({ current }: { current: typeof views[number]['href'] }) {
-  return (
-    <nav aria-label="Earn views" className="mb-6 flex flex-wrap gap-x-1 border-b border-line">
-      {views.map(({ href, label }) => (
-        <Link
-          key={href}
-          href={href}
-          aria-current={current === href ? 'page' : undefined}
-          className={cn(
-            '-mb-px inline-flex min-h-11 items-center border-b-2 px-3 text-sm transition-colors',
-            current === href ? 'border-brand text-fg-heading' : 'border-transparent text-fg-muted hover:text-fg-heading',
-          )}
-        >
-          {label}
-        </Link>
-      ))}
-    </nav>
-  )
-}
-
-export function EarnDirectory({ signedIn, children }: { signedIn: boolean; children: ReactNode }) {
+export function EarnDirectory({ children }: { children: ReactNode }) {
   return (
     <div className="pb-10 sm:pb-14">
       <header className="relative isolate">
@@ -51,7 +24,6 @@ export function EarnDirectory({ signedIn, children }: { signedIn: boolean; child
         </div>
       </header>
       <div className="container-page">
-        {signedIn && <EarnViewNav current="/earn" />}
         <div id="bounty-catalog" tabIndex={-1} className="scroll-mt-4">
           {children}
         </div>
