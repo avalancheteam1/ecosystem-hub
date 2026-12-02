@@ -77,6 +77,10 @@ it.each([undefined, 'list'])('keeps state and accessible bounty links in %s view
   const viewQuery = view ? '&view=list' : ''
   const from = `?${query}${viewQuery}&page=2`
   expect(html).toContain(view ? '<ul class="grid gap-3">' : '<ul class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">')
+  const active = view ? 'List' : 'Grid'
+  const inactive = view ? 'Grid' : 'List'
+  expect(html.match(new RegExp(`<a\\b[^>]*aria-label="${active}"[^>]*>`))?.[0]).toContain('data-variant="default"')
+  expect(html.match(new RegExp(`<a\\b[^>]*aria-label="${inactive}"[^>]*>`))?.[0]).toContain('data-variant="outline"')
   expect(html).toContain(`href="?${`${query}${viewQuery}&page=3`.replaceAll('&', '&amp;')}"`)
   expect(html).toContain(`href="/earn?${`${query}${view ? '' : '&view=list'}&page=2`.replaceAll('&', '&amp;')}"`)
   expect(html).toContain(`href="/earn/${bounty.id}?from=${encodeURIComponent(from)}"`)
