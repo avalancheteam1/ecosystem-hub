@@ -19,10 +19,11 @@ vi.mock('next/navigation', async (original) => ({
 import BountyPage, { generateMetadata } from '@/app/(site)/earn/[id]/page'
 import EarnPage from '@/app/(site)/earn/page'
 import { earnCatalogFilters, earnCatalogView, earnFilterHref } from '@/app/(site)/earn/_lib/rules'
+import { DEFAULT_EARN_ORGANIZATION_ID } from '@/app/(site)/earn/_lib/organizations'
 
 const bounty = {
   id: '83a2f90c-8226-400c-8df0-19fe4827db49', title: 'Synthetic bounty', category: 'Development',
-  organization: { name: 'Synthetic organization', logoUrl: null }, reward: 'Synthetic reward',
+  organization: { id: 'synthetic-organization', name: 'Synthetic organization', logoUrl: null }, reward: 'Synthetic reward',
   deadline: new Date('2099-12-01T12:30Z'), pausedAt: null, resultsAnnouncedAt: null, logoUrl: null, coverUrl: null, hubModule: 'Hub module',
   description: '# https://example.test', deliverables: 'Test deliverables', participation: 'Test participation',
   participationUrl: null, githubIssueUrl: null, terms: null, termsVersion: 1, resultsNote: null, stages: [],
@@ -30,10 +31,15 @@ const bounty = {
 const params = Promise.resolve({ id: bounty.id })
 const utcDeadline = '<time dateTime="2099-12-01T12:30:00.000Z">2099-12-01 12:30 UTC</time>'
 
-it('shows full-width search, desktop filters, and a collapsed mobile filter menu', async () => {
+it('shows search and view controls together without tabs, plus responsive filters', async () => {
   listPublicBounties.mockResolvedValueOnce({ rows: [], hasMore: false })
   const html = renderToStaticMarkup(await EarnPage({ searchParams: Promise.resolve({ q: 'a & b', type: 'feature', status: 'closed', view: 'list', page: '2' }) }))
   expect(html).toMatch(/<form role="search" class="[^"]*w-full max-w-none"/)
+  expect(html).toContain('</form><nav aria-label="Bounty display"')
+  expect(html).toContain('aria-label="Grid"')
+  expect(html).toContain('aria-label="List" aria-current="true"')
+  expect(html).not.toContain('Earn views')
+  expect(html).not.toContain('My submissions')
   expect(html).toContain('type="search"')
   expect(html).toContain('name="type" value="feature"')
   expect(html).toContain('name="status" value="closed"')
@@ -42,7 +48,7 @@ it('shows full-width search, desktop filters, and a collapsed mobile filter menu
   expect(trigger).toContain('aria-label="Filters (2 changed)"')
   expect(trigger).toContain('aria-haspopup="menu"')
   expect(trigger).toContain('aria-expanded="false"')
-  expect(html).toContain('<div class="lg:hidden"><button')
+  expect(html).toContain('<div class="col-span-2 sm:col-span-1 lg:hidden"><button')
   expect(html).toMatch(/<nav aria-label="Bounty filters" class="hidden [^"]*lg:block"/)
   expect(html).toContain('href="/earn?q=a+%26+b&amp;status=all&amp;type=feature&amp;view=list"')
   expect(html).toContain('href="/earn?view=list"')
@@ -89,6 +95,7 @@ it.each([undefined, 'list'])('keeps state and accessible bounty links in %s view
 const cover = '/uploads/bounty-covers/cover.webp'
 const issuer = '/uploads/organization-logos/issuer.webp'
 const legacy = '/uploads/bounty-logos/legacy.webp'
+const team1Logo = '/logos/Team1_Symbol_Main.svg'
 
 it('marks a paused bounty as not accepting new submissions', async () => {
   listPublicBounties.mockResolvedValueOnce({ rows: [{ ...bounty, pausedAt: new Date('2026-12-01T00:00Z') }], hasMore: false })
@@ -100,10 +107,14 @@ it('marks a paused bounty as not accepting new submissions', async () => {
 it.each([
   { coverUrl: cover, issuerLogo: issuer, legacyLogo: legacy, expectedLogo: issuer },
   { coverUrl: null, issuerLogo: null, legacyLogo: legacy, expectedLogo: legacy },
+  { coverUrl: null, issuerLogo: null, legacyLogo: null, expectedLogo: team1Logo },
   { coverUrl: cover, issuerLogo: null, legacyLogo: null, expectedLogo: null },
   { coverUrl: null, issuerLogo: null, legacyLogo: null, expectedLogo: null },
 ])('renders optional cover and issuer media: %j', async ({ coverUrl, issuerLogo, legacyLogo, expectedLogo }) => {
-  const listing = { ...bounty, coverUrl, logoUrl: legacyLogo, organization: { ...bounty.organization, logoUrl: issuerLogo } }
+  const listing = { ...bounty, coverUrl, logoUrl: legacyLogo, organization: {
+    ...bounty.organization, logoUrl: issuerLogo,
+    id: expectedLogo === team1Logo ? DEFAULT_EARN_ORGANIZATION_ID : bounty.organization.id,
+  } }
   listPublicBounties.mockResolvedValueOnce({ rows: [listing], hasMore: false })
   listPublicBounties.mockResolvedValueOnce({ rows: [listing], hasMore: false })
   getPublicBounty.mockResolvedValueOnce(listing)
@@ -118,12 +129,15 @@ it.each([
     if (coverUrl) expect(coverImage).toMatch(/alt=""[^>]*width="1600" height="900"/)
     else expect(coverImage).toBeUndefined()
 
-    const logos = images.filter((img) => [issuer, legacy].some((url) => img.includes(encodeURIComponent(url))))
+    const logos = images.filter((img) => [encodeURIComponent(issuer), encodeURIComponent(legacy), team1Logo].some((url) => img.includes(url)))
     if (expectedLogo) {
       expect(logos).toHaveLength(1)
-      expect(logos[0]).toContain(encodeURIComponent(expectedLogo))
+      expect(logos[0]).toContain(expectedLogo === team1Logo ? team1Logo : encodeURIComponent(expectedLogo))
       expect(logos[0]).toMatch(/alt=""[^>]*width="32" height="32"/)
-    } else expect(logos).toHaveLength(0)
+    } else {
+      expect(logos).toHaveLength(0)
+      expect(html).toMatch(/<span aria-hidden="true"[^>]*>SO<\/span>/)
+    }
   }
 })
 

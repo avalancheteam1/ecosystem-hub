@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const db = vi.hoisted(() => ({ entry: vi.fn(), reviews: vi.fn(), finalStage: vi.fn(), raw: vi.fn() }))
+const db = vi.hoisted(() => ({ entry: vi.fn(), firstEntry: vi.fn(), reviews: vi.fn(), finalStage: vi.fn(), raw: vi.fn() }))
 const session = vi.hoisted(() => ({ getAuthState: vi.fn() }))
 vi.mock('server-only', () => ({}))
 vi.mock('next/headers', () => ({ headers: async () => new Headers() }))
@@ -9,7 +9,7 @@ vi.mock('@/lib/session', () => ({ getAuthState: session.getAuthState }))
 vi.mock('@/lib/db', () => ({
   prisma: {
     $queryRaw: db.raw,
-    earnSubmission: { findUnique: db.entry },
+    earnSubmission: { findUnique: db.entry, findFirst: db.firstEntry },
     earnReview: { findMany: db.reviews },
     earnStage: { findFirst: db.finalStage },
   },
@@ -25,6 +25,18 @@ const id = '17f149fa-6932-4c27-85f5-096379ba4db6'
 const stageId = '4f1a1aff-0e83-47df-b238-58c04948beac'
 const ownerId = 'synthetic-history-owner'
 const reviewerId = 'synthetic-reviewer'
+
+it('checks only for an owned, visible submission before offering account navigation', async () => {
+  db.firstEntry.mockResolvedValueOnce(null).mockResolvedValueOnce({ id })
+  await expect(workflowQueries.hasEarnSubmissions(reviewerId)).resolves.toBe(false)
+  await expect(workflowQueries.hasEarnSubmissions(ownerId)).resolves.toBe(true)
+  for (const [index, contributorId] of [reviewerId, ownerId].entries()) {
+    expect(db.firstEntry).toHaveBeenNthCalledWith(index + 1, {
+      where: { contributorId, stage: { bounty: { OR: [{ publishedAt: { not: null } }, { cancelledAt: { not: null } }] } } },
+      select: { id: true },
+    })
+  }
+})
 // The same-revision approvals share a timestamp and need distinct decision identities.
 const decisionTime = new Date('2026-11-23T12:00:00Z')
 const denied = 'NEXT_HTTP_ERROR_FALLBACK;404'

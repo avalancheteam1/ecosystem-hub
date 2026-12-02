@@ -1,5 +1,8 @@
 import Image from 'next/image'
-import { cn } from '@/lib/utils'
+import { cn, initials } from '@/lib/utils'
+import { DEFAULT_EARN_ORGANIZATION_ID } from '../_lib/organizations'
+
+const team1Logo = '/logos/Team1_Symbol_Main.svg'
 
 function imageSrc(url: string) {
   if (process.env.NODE_ENV === 'production') return url
@@ -14,14 +17,20 @@ export function BountyCover({ src, sizes, className }: { src: string; sizes: str
 }
 
 export function BountyAttribution({ bounty, id }: {
-  bounty: { organization: { name: string; logoUrl: string | null }; category: string; logoUrl: string | null }
+  bounty: { organization: { id: string; name: string; logoUrl: string | null }; category: string; logoUrl: string | null }
   id?: string
 }) {
-  const logo = bounty.organization.logoUrl ?? bounty.logoUrl
+  const logo = bounty.organization.logoUrl ?? bounty.logoUrl ?? (bounty.organization.id === DEFAULT_EARN_ORGANIZATION_ID ? team1Logo : null)
 
   return (
     <div id={id} className="flex min-w-0 items-center gap-2 text-sm text-fg-muted">
-      {logo && <Image src={imageSrc(logo)} alt="" width={32} height={32} className="size-8 shrink-0 rounded-lg bg-surface-1 object-cover" />}
+      {logo ? (
+        <Image src={imageSrc(logo)} alt="" width={32} height={32} className={cn('size-8 shrink-0 rounded-lg object-contain', logo === team1Logo ? 'bg-[#18171f] p-1' : 'bg-surface-1')} />
+      ) : (
+        <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-lg border border-line bg-surface-1 text-xs font-medium text-fg-heading">
+          {initials(bounty.organization.name)}
+        </span>
+      )}
       <p className="min-w-0 wrap-anywhere">{bounty.organization.name} · {bounty.category}</p>
     </div>
   )

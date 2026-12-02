@@ -324,10 +324,18 @@ export async function getResultsForPublishing(bountyId: string, page: number) {
   return { submitted, selected: final?._count.submissions ?? 0, rows, total, hasMore: page * EARN_PAGE_SIZE < total }
 }
 
+function contributorHistory(contributorId: string): Prisma.EarnSubmissionWhereInput {
+  return { contributorId, stage: historicalStage }
+}
+
+export async function hasEarnSubmissions(contributorId: string): Promise<boolean> {
+  return !!(await prisma.earnSubmission.findFirst({ where: contributorHistory(contributorId), select: { id: true } }))
+}
+
 export async function listMySubmissions(page: number) {
   const user = await requireUser()
   const rows = await prisma.earnSubmission.findMany({
-    where: { contributorId: user.id, stage: historicalStage },
+    where: contributorHistory(user.id),
     select: {
       id: true, status: true, revision: true, createdAt: true, award: { select: { id: true } },
       stage: { select: { title: true, position: true, bounty: { select: { id: true, title: true, cancelledAt: true, resultsAnnouncedAt: true, _count: { select: { stages: true } } } } } },
