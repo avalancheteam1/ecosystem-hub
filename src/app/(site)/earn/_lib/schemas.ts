@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { hasBountyTerms } from './bounty-terms'
 import { githubReference } from './github'
 
 export const earnCategories = ['Development', 'Research', 'Design'] as const
@@ -97,7 +98,7 @@ export const bountyPublicationSchema = z.object({
     if (!participationUrl) ctx.addIssue({ code: 'custom', path: ['participationUrl'], message: 'Enter an HTTPS participation link for external submissions.' })
     return
   }
-  if (!terms) ctx.addIssue({ code: 'custom', path: ['terms'], message: 'Native bounties need approved terms before publishing or saving live.' })
+  if (!hasBountyTerms(terms)) ctx.addIssue({ code: 'custom', path: ['terms'], message: 'Native bounties need approved terms before publishing or saving live.' })
   if (hubModule !== null && !stages.some((stage) => stage.requiresPullRequest)) {
     ctx.addIssue({ code: 'custom', path: ['stages'], message: 'Choose one stage for GitHub pull requests.' })
   }
@@ -120,6 +121,7 @@ export const revisionEvidenceSchema = z.strictObject({
   })).max(10, 'Enter up to 10 pull request URLs.'),
   accepted: z.literal(true, { error: 'Accept the bounty terms.' }),
   termsVersion: z.number().int().min(1).max(2147483646),
+  defaultTermsVersion: z.string().min(1).max(80).optional(),
 }).superRefine((evidence, ctx) => {
   if (new Set(evidence.links).size !== evidence.links.length) {
     ctx.addIssue({ code: 'custom', path: ['links'], message: 'Remove duplicate work links.' })
