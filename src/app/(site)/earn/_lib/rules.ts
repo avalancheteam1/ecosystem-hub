@@ -18,10 +18,18 @@ export function earnCatalogFilters(input: Record<string, string | string[] | und
 
 export type EarnFilters = Omit<ReturnType<typeof earnCatalogFilters>, 'page'>
 
-export function earnFilterHref({ q, status, type }: EarnFilters, next: Partial<EarnFilters>) {
+export function earnCatalogView(value: string | string[] | undefined) {
+  return textParam(value) === 'list' ? 'list' : 'grid'
+}
+
+export type EarnView = ReturnType<typeof earnCatalogView>
+
+export function earnFilterHref({ q, status, type }: EarnFilters, next: Partial<EarnFilters>, view: EarnView = 'grid', page = 1) {
   const filters = { q, status, type, ...next }
   const params = new URLSearchParams(filters)
   if (!filters.q) params.delete('q')
+  if (view === 'list') params.set('view', view)
+  if (page > 1) params.set('page', String(page))
   return `/earn?${params}`
 }
 
