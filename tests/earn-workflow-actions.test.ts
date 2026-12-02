@@ -76,13 +76,24 @@ describe('Earn action boundaries', () => {
   it('blocks contributor writes before any transaction when Earn is off', async () => {
     mocks.user = { id: 'contributor', isSuperAdmin: false, permissions: new Set() }
     mocks.requireFlag.mockRejectedValue(new ActionError('Earn is not available right now'))
-    const evidence = { notes: 'Work', links: [], pullRequests: [], termsVersion: 3, accepted: true as const }
+    const evidence = { notes: 'Work', links: ['https://work.example.test/outline'], pullRequests: [], termsVersion: 3, accepted: true as const }
     const ref = { id, bountyId, version: 4 }
     const expected = { ok: false, error: 'Earn is not available right now' }
     expect(await submitStage({ id, bountyId, stageId, evidence })).toEqual(expected)
     expect(await reviseStage({ ...ref, evidence, changeNote: 'Updated' })).toEqual(expected)
     expect(await withdrawStage({ ...ref, reason: 'Withdraw' })).toEqual(expected)
     expect(mocks.requireFlag.mock.calls).toEqual([['earn'], ['earn'], ['earn']])
+    expect(mocks.tx).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { missing: { links: [] }, error: 'Add at least one work link.' },
+    { missing: { notes: ' \n ' }, error: 'Add notes for reviewers.' },
+  ])('rejects incomplete evidence for new submissions and revisions: $error', async ({ missing, error }) => {
+    mocks.user = contributor
+    const evidence = { notes: 'Work evidence', links: ['https://work.example.test/outline'], pullRequests: [], termsVersion: 3, accepted: true as const, ...missing }
+    expect(await submitStage({ id, bountyId, stageId, evidence })).toEqual({ ok: false, error })
+    expect(await reviseStage({ id, bountyId, version: 4, evidence, changeNote: 'Updated' })).toEqual({ ok: false, error })
     expect(mocks.tx).not.toHaveBeenCalled()
   })
 
@@ -129,7 +140,7 @@ describe('Earn action boundaries', () => {
     const live = { ...stagedBounty, deadline: new Date(Date.now() + 60_000) }
     mocks.bounty.mockResolvedValue({ ...live, pausedAt: new Date() })
     mocks.entry.mockResolvedValue({ ...entry, stageId: ideaStageId, contributorId: intakeContributor.id })
-    const evidence = { notes: 'Work', links: [], pullRequests: [], termsVersion: 3, accepted: true as const }
+    const evidence = { notes: 'Work', links: ['https://work.example.test/outline'], pullRequests: [], termsVersion: 3, accepted: true as const }
     const fresh = { id, bountyId, stageId: ideaStageId, evidence }
     const revise = { id, bountyId, version: 4, evidence, changeNote: 'Updated' }
     const paused = { ok: false, error: 'New submissions are paused.' }
@@ -189,7 +200,7 @@ describe('Earn action boundaries', () => {
   it('requires ownership for revision writes and rejects stale terms before persisting', async () => {
     mocks.user = { id: 'other', isSuperAdmin: false, permissions: new Set() }
     mocks.bounty.mockResolvedValue({ ...bounty, deadline: new Date(Date.now() + 60_000) })
-    const input = { id, bountyId, version: 4, changeNote: 'Updated', evidence: { notes: 'New work', links: [], pullRequests: [], termsVersion: 2, accepted: true as const } }
+    const input = { id, bountyId, version: 4, changeNote: 'Updated', evidence: { notes: 'New work', links: ['https://work.example.test/outline'], pullRequests: [], termsVersion: 2, accepted: true as const } }
     mocks.entry.mockResolvedValueOnce(null)
     expect(await reviseStage(input)).toEqual({ ok: false, error: 'This submission is unavailable.' })
     expect(mocks.entry).toHaveBeenCalledWith(expect.objectContaining({ where: { id, contributorId: 'other', stage: { bountyId } } }))
@@ -205,7 +216,7 @@ describe('Earn action boundaries', () => {
       { ...stagedBounty.stages[1], position: 1, requiresPrevApproval: false },
       { ...stagedBounty.stages[2], position: 2 },
     ] }
-    const evidence = { notes: 'Synthetic outline', links: [], pullRequests: [], termsVersion: bounty.termsVersion, accepted: true as const }
+    const evidence = { notes: 'Synthetic outline', links: ['https://work.example.test/outline'], pullRequests: [], termsVersion: bounty.termsVersion, accepted: true as const }
     const submit = { id, bountyId, stageId, evidence }
     const ref = { id, bountyId, version: revisableEntry.version }
     const revision = { ...ref, evidence, changeNote: 'Updated the outline' }
@@ -336,7 +347,7 @@ describe('Earn action boundaries', () => {
     const openFinal = () => ({ ...closedFinal, deadline: new Date(Date.now() + 60_000) })
     const finalizer = { ...reviewer, permissions: new Set(['earn.review', 'earn.finalize']) }
     const superAdmin = { ...reviewer, isSuperAdmin: true }
-    const evidence = { notes: 'Synthetic work', links: [], pullRequests: [], termsVersion: bounty.termsVersion, accepted: true as const }
+    const evidence = { notes: 'Synthetic work', links: ['https://work.example.test/outline'], pullRequests: [], termsVersion: bounty.termsVersion, accepted: true as const }
     const submit = { id, bountyId, stageId, evidence }
     const siblingId = '169afc2b-3647-4743-a4a2-a62fedaf6309'
     const otherId = 'c1ab4105-4db2-44dc-8891-e45cf5a152fc'

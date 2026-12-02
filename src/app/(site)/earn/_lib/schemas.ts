@@ -110,8 +110,8 @@ export const bountyRevisionSchema = z.strictObject({ id: bountyIdSchema, revisio
 
 export const requiredNote = z.string().trim().min(1, 'Add a reason.').max(6000)
 export const revisionEvidenceSchema = z.strictObject({
-  notes: z.string().trim().max(6000, 'Use up to 6,000 characters for reviewer notes.'),
-  links: z.array(httpsLink).max(10, 'Enter up to 10 work links.'),
+  notes: z.string().trim().min(1, 'Add notes for reviewers.').max(6000, 'Use up to 6,000 characters for reviewer notes.'),
+  links: z.array(httpsLink).min(1, 'Add at least one work link.').max(10, 'Enter up to 10 work links.'),
   pullRequests: z.array(z.string().trim().max(500).transform((value, ctx) => {
     const pr = githubReference(value, 'pull')
     if (pr) return pr.url
@@ -121,9 +121,6 @@ export const revisionEvidenceSchema = z.strictObject({
   accepted: z.literal(true, { error: 'Accept the bounty terms.' }),
   termsVersion: z.number().int().min(1).max(2147483646),
 }).superRefine((evidence, ctx) => {
-  if (!(evidence.notes || evidence.links.length || evidence.pullRequests.length)) {
-    ctx.addIssue({ code: 'custom', path: ['notes'], message: 'Add a description or a work link.' })
-  }
   if (new Set(evidence.links).size !== evidence.links.length) {
     ctx.addIssue({ code: 'custom', path: ['links'], message: 'Remove duplicate work links.' })
   }
