@@ -132,10 +132,10 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
             <fieldset key={index} className="space-y-4 rounded-lg border border-line p-4">
               <legend className="px-2">Milestone {index + 1}</legend>
               <Field id={`milestone-title-${index}`} label="Title" required>
-                <Input id={`milestone-title-${index}`} required maxLength={160} value={title} onChange={(event) => updateMilestone(index, { title: event.target.value })} />
+                <Input id={`milestone-title-${index}`} required maxLength={160} placeholder="For example, launch wallet integration on Fuji" value={title} onChange={(event) => updateMilestone(index, { title: event.target.value })} />
               </Field>
               <Field id={`milestone-description-${index}`} label="Deliverable" required>
-                <Textarea id={`milestone-description-${index}`} required maxLength={2000} value={description} onChange={(event) => updateMilestone(index, { description: event.target.value })} />
+                <Textarea id={`milestone-description-${index}`} required maxLength={2000} placeholder="For example, publish a Fuji demo where users can connect a wallet and send a test transaction, with a link to the setup guide." value={description} onChange={(event) => updateMilestone(index, { description: event.target.value })} />
               </Field>
               {milestones.length > 1 && <Button type="button" variant="ghost" onClick={() => setMilestones((items) => items.filter((_, i) => i !== index))}>Remove milestone {index + 1}</Button>}
             </fieldset>
