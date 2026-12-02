@@ -13,6 +13,7 @@ export function WithdrawButton({ bountyId, id, version }: { bountyId: string; id
   const { pending, run } = useActionToast()
   return (
     <FormDialog title="Withdraw submission" description="This submission leaves the review queue. You can still view the submission and its history." trigger={<Button variant="outline">Withdraw submission</Button>} submitLabel="Withdraw" pending={pending} onSubmit={() => run(() => withdrawStage({ bountyId, id, version, reason }), 'Submission withdrawn')}>
+      <p className="text-sm text-fg-muted">Fields marked * are required.</p>
       <Field id="withdraw-reason" label="Reason" required><Textarea id="withdraw-reason" value={reason} maxLength={6000} required onChange={(event) => setReason(event.target.value)} /></Field>
     </FormDialog>
   )
