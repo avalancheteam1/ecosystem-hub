@@ -8,14 +8,14 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup,
   DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { earnFilterHref, earnStatusLabels, earnTypeLabels, type EarnFilters } from '../_lib/rules'
+import { earnFilterHref, earnStatusLabels, earnTypeLabels, type EarnFilters, type EarnView } from '../_lib/rules'
 
-export function EarnFilterMenu({ filters }: { filters: EarnFilters }) {
+export function EarnFilterMenu({ filters, view }: { filters: EarnFilters; view: EarnView }) {
   const router = useRouter()
   const count = Number(filters.type !== 'all') + Number(filters.status !== 'open')
 
   function choose(next: Partial<EarnFilters>) {
-    router.push(earnFilterHref(filters, next), { scroll: false })
+    router.push(earnFilterHref(filters, next, view), { scroll: false })
   }
 
   return (
@@ -44,7 +44,7 @@ export function EarnFilterMenu({ filters }: { filters: EarnFilters }) {
         </DropdownMenuRadioGroup>
         {(count > 0 || filters.q) && <>
           <DropdownMenuSeparator />
-          <DropdownMenuItem asChild className="min-h-11"><Link href="/earn" scroll={false}>Reset search and filters</Link></DropdownMenuItem>
+          <DropdownMenuItem asChild className="min-h-11"><Link href={view === 'list' ? '/earn?view=list' : '/earn'} scroll={false}>Reset search and filters</Link></DropdownMenuItem>
         </>}
       </DropdownMenuContent>
     </DropdownMenu>
