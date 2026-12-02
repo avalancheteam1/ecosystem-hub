@@ -13,8 +13,8 @@ import { UserMenu, type UserMenuUser } from './user-menu'
 
 /** What the account menu shows for `user`. */
 async function userMenuUser(user: CurrentUser): Promise<UserMenuUser> {
-  const roles = await getHackathonRoles(user.id)
-  return { name: user.name, email: user.email, image: user.image, showAdmin: holdsAny(user), showJudging: !!roles.judge, showManage: !!roles.organizer || can(user, 'hackathons.manage') }
+  const [roles, showApplications] = await Promise.all([getHackathonRoles(user.id), isFlagOn('grants')])
+  return { name: user.name, email: user.email, image: user.image, showAdmin: holdsAny(user), showJudging: !!roles.judge, showManage: !!roles.organizer || can(user, 'hackathons.manage'), showApplications }
 }
 
 /** Signed-in-only desktop links. */

@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 const steps = [
   ['Prepare your Hub project', 'Choose a project you own or can edit and have a working demo link ready.'],
   ['Propose your milestones', 'Explain why your project is a good fit for a Mini Grant, how much funding you are requesting, and what you plan to deliver.'],
-  ['Check your application', 'Open My applications to follow the review and see any next steps. Your submission uses a saved version of your project, so later project edits do not change it.'],
+  ['Check your application', 'Open Your applications from the account menu to follow the review and see any next steps. Your submission uses a saved version of your project, so later project edits do not change it.'],
   ['Show what you delivered', 'If your application is approved, submit a link to the completed work for each milestone. Reviewers verify each milestone separately and can ask you for updated evidence.'],
 ]
 
