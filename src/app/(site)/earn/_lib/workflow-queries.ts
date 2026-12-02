@@ -117,7 +117,7 @@ export async function getOwnReceipt(bountyId: string, id: string, page: number) 
         } },
       } },
       revisions: { select: evidenceFields, orderBy: { number: 'desc' }, skip: (page - 1) * EARN_PAGE_SIZE, take: EARN_PAGE_SIZE + 1 },
-      award: { select: { reward: true, rewardedAt: true } },
+      award: { select: { reward: true, rewardedAt: true, payoutWalletRequestedAt: true, payoutWalletAddress: true, payoutWalletVerifiedAt: true } },
     },
   })
   if (!row) return null
@@ -312,7 +312,7 @@ export async function getResultsForPublishing(bountyId: string, page: number) {
     prisma.earnSubmission.count({ where: { stage: { bountyId } } }),
     prisma.earnAward.findMany({
       where: { bountyId },
-      select: { id: true, reward: true, rewardedAt: true, rewardNote: true, submission: { select: { id: true, contributor: { select: { name: true } } } } },
+      select: { id: true, reward: true, rewardedAt: true, rewardNote: true, payoutWalletRequestedAt: true, payoutWalletAddress: true, payoutWalletVerifiedAt: true, submission: { select: { id: true, contributor: { select: { name: true } } } } },
       orderBy: { id: 'asc' },
       skip: (page - 1) * EARN_PAGE_SIZE, take: EARN_PAGE_SIZE,
     }),

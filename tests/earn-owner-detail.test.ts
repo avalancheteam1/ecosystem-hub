@@ -7,6 +7,7 @@ type ReceiptStatus = NonNullable<Awaited<ReturnType<GetOwnReceipt>>>['status']
 const getOwnReceipt = vi.hoisted(() => vi.fn<GetOwnReceipt>())
 vi.mock('@/app/(site)/earn/_lib/workflow-queries', () => ({ getOwnReceipt }))
 vi.mock('@/app/(site)/earn/_lib/workflow-actions', () => ({ reviseStage: vi.fn(), submitStage: vi.fn(), withdrawStage: vi.fn() }))
+vi.mock('@/app/(site)/earn/_lib/payout-actions', () => ({ beginEarnPayoutWallet: vi.fn(), verifyEarnPayoutWallet: vi.fn() }))
 vi.mock('next/navigation', async (original) => ({
   ...await original<typeof import('next/navigation')>(),
   useRouter: () => ({ refresh: vi.fn() }),
@@ -22,11 +23,12 @@ const revision = {
   termsVersion: 3, acceptedAt: new Date('2026-11-24T12:00Z'), withdrawnAt: null, withdrawalReason: null,
 }
 
-async function detail(status: ReceiptStatus, version: number) {
+async function detail(status: ReceiptStatus, version: number, walletRequested?: boolean) {
   const stage = { id: '4f1a1aff-0e83-47df-b238-58c04948beac', position: 2, title: 'Synthetic final' }
   const createdAt = new Date('2026-11-23T12:00Z')
   getOwnReceipt.mockResolvedValueOnce({
-    id: entryId, status, version, revision: 2, final: true, stageApproved: false, award: null, hasMore: false,
+    id: entryId, status, version, revision: 2, final: true, stageApproved: false, hasMore: false,
+    award: walletRequested === undefined ? null : { reward: 'Synthetic reward', rewardedAt: null, payoutWalletRequestedAt: walletRequested ? createdAt : null, payoutWalletAddress: null, payoutWalletVerifiedAt: null },
     createdAt, lineage: [{ id: entryId, revision: 2, createdAt, stage }],
     canRevise: status !== 'rejected', canWithdraw: true,
     previousSubmissionId: null, revisions: [revision], reviews: [],
@@ -35,13 +37,19 @@ async function detail(status: ReceiptStatus, version: number) {
       requiresPullRequest: false,
       bounty: {
         title: 'Synthetic bounty', terms: 'Synthetic additional terms', termsVersion: 3, githubIssueUrl: null,
-        deadline: new Date(Date.now() + 60_000), cancelledAt: null, resultsAnnouncedAt: null,
+        deadline: new Date(Date.now() + 60_000), cancelledAt: null, resultsAnnouncedAt: walletRequested === undefined ? null : createdAt,
         _count: { stages: 2 },
       },
     },
   })
   return renderToStaticMarkup(await ReceiptPage({ params: Promise.resolve({ id, entryId }), searchParams: Promise.resolve({}) }))
 }
+
+it('shows wallet verification only for a requested award on an announced winning receipt', async () => {
+  expect(await detail('approved', 4, true)).toContain('Connect and verify wallet')
+  expect(await detail('approved', 4, false)).not.toContain('Connect and verify wallet')
+  expect(await detail('approved', 4)).not.toContain('Connect and verify wallet')
+})
 
 it('US-04 offers Edit and Withdraw for changes requested while keeping the owner detail read-only', async () => {
   const html = await detail('changes_requested', 4)

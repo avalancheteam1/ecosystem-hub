@@ -28,13 +28,13 @@ This wording also fits older submissions without assuming they assigned rights t
 
 ## Result email notices (#25)
 
-Send to the email address on the contributor’s Hub account. Confirm the official payout verification channel before enabling delivery. Replace `[approved verification instructions]` with that channel; do not ask winners to send private keys, recovery phrases, passwords or tax documents by email.
+Send to the email address on the contributor’s Hub account. For payouts that need a wallet, the verification channel is the winner’s submission page in the signed-in Hub. Earn staff request verification on the award before the owner can verify a wallet. Do not ask winners to send wallet details, private keys, recovery phrases, passwords or tax documents by email.
 
 **Selected** · Subject: `team1 Earn: Your bounty submission was selected`
 
 > Your submission was selected for an award. Sign in to the team1 Ecosystem Hub and open My submissions to view the result.
 >
-> Your award is subject to team1’s eligibility, verification, sanctions and tax requirements. To continue, confirm your payout wallet address and the network it uses: [approved verification instructions]. team1 will never ask for your private key or recovery phrase.
+> Your award is subject to team1’s eligibility, verification, sanctions and tax requirements. If your award needs a payout wallet, open the award on your submission page and follow the instructions to verify your wallet address on Avalanche C-Chain. team1 will never ask for your private key or recovery phrase.
 
 **Not selected** · Subject: `team1 Earn: Bounty results are available`
 
