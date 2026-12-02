@@ -8,7 +8,8 @@ type ResultNoticeCopy = { winner: NoticeCopy; other: NoticeCopy }
 type Recipient = { to: string; winner: boolean }
 
 export function approvedNoticeCopy(): ResultNoticeCopy | null {
-  // Enable delivery only after team1 supplies the approved result notices.
+  // Enable delivery only with team1-approved copy and payout verification instructions.
+  // The drafts in docs/earn-copy-review.md are not production notices.
   return null
 }
 

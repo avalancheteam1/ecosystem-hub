@@ -14,6 +14,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { useActionToast } from '@/hooks/use-action-toast'
 import { utcToZoned } from '@/lib/timezones'
 import { DEFAULT_EARN_ORGANIZATION_ID } from '@/app/(site)/earn/_lib/organizations'
+import { hasBountyTerms } from '@/app/(site)/earn/_lib/bounty-terms'
 import { createBountyDraft, saveBountyDraft } from '@/app/(site)/earn/_lib/actions'
 import { blankStage, StageFields, type DraftStage } from './stage-fields'
 import { earnCategories, isEarnDeadlineSet, type EarnStageInput } from '@/app/(site)/earn/_lib/schemas'
@@ -86,7 +87,7 @@ export function BountyForm({ id: preallocatedId, initial, organizations, publish
       event.preventDefault()
       const form = event.currentTarget
       const terms = native ? markdown.terms.trim() || null : null
-      if (published && native && !terms) {
+      if (published && native && !hasBountyTerms(terms)) {
         setTermsMissing(true)
         requestAnimationFrame(() => (form.querySelector<HTMLElement>('#earn-terms') ?? form.querySelector<HTMLElement>('#earn-terms-error'))?.focus())
         return
