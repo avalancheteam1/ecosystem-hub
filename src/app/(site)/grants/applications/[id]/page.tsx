@@ -50,7 +50,7 @@ export default async function ApplicantGrantPage({ params }: { params: Promise<{
         <GrantStatusPill status={grant.status} />
         <p className="mt-3 text-fg-muted">{nextStep(grant)}</p>
       </SectionCard>
-      <div className="mb-5 max-w-3xl space-y-5 empty:hidden">
+      <div className="mb-5 space-y-5 empty:hidden">
         <GrantDecisionHistory grant={grant} />
         {submittedProject && (
           <SectionCard title="Submitted Hub project" description={`Version ${submittedProject.number}. Later project edits are not shown here.`}>
@@ -66,7 +66,7 @@ export default async function ApplicantGrantPage({ params }: { params: Promise<{
           milestones: grant.milestones.map(({ title, description }) => ({ title, description })),
           resubmit: grant.status === 'CHANGES_REQUESTED' || grant.status === 'WITHDRAWN',
         }} />
-      ) : <div className="max-w-3xl"><GrantCaseDetails grant={grant} canAct /></div>}
+      ) : <div className="space-y-5"><GrantCaseDetails grant={grant} canAct /></div>}
     </div>
   )
 }
