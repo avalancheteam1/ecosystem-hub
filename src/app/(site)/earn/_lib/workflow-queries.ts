@@ -2,6 +2,7 @@ import 'server-only'
 import type { EarnSubmissionStatus, Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { requirePermission, requireUser } from '@/lib/guards'
+import { hasBountyTerms } from './bounty-terms'
 import { EARN_PAGE_SIZE, escapeSearchTerm } from './rules'
 import { bountyIdSchema } from './schemas'
 import { activeContinuationStatuses, ownerSubmissionStatus, revisionAllowed } from './stage-rules'
@@ -183,7 +184,7 @@ export async function getOwnReceipt(bountyId: string, id: string, page: number) 
   const status = ownerSubmissionStatus(row.status, pendingAnnouncement)
   const bounty = row.stage.bounty
   const open = !bounty.cancelledAt && !bounty.resultsAnnouncedAt && bounty.deadline > new Date()
-  let canRevise = page === 1 && open && !!bounty.terms && !stageApproved && revisionAllowed(row.stage.submissionPolicy, status)
+  let canRevise = page === 1 && open && hasBountyTerms(bounty.terms) && !stageApproved && revisionAllowed(row.stage.submissionPolicy, status)
   if (canRevise && previousSubmissionId && (status === 'rejected' || status === 'withdrawn')) {
     canRevise = lineage.length > 1 && !await prisma.earnSubmission.count({
       where: { previousSubmissionId, stageId: row.stage.id, contributorId: user.id, status: { in: [...activeContinuationStatuses] }, id: { not: id } },

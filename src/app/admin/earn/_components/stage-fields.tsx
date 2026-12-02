@@ -10,6 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import type { EarnStageInput } from '@/app/(site)/earn/_lib/schemas'
+import { approvedDefaultBountyTerms } from '@/app/(site)/earn/_lib/bounty-terms'
 
 export type DraftStage = EarnStageInput & { key: string; id?: string }
 
@@ -24,6 +25,7 @@ export function StageFields({ enabled, onEnabled, onConfirmExternal, stages, onS
   published: boolean; locked: boolean
 }) {
   const prStage = stages.find((stage) => stage.requiresPullRequest)?.key ?? stages.at(-1)?.key
+  const hasDefaultTerms = approvedDefaultBountyTerms() !== null
   function edit(key: string, change: Partial<EarnStageInput>) {
     onStages(stages.map((stage) => stage.key === key ? { ...stage, ...change } : stage))
   }
@@ -52,7 +54,7 @@ export function StageFields({ enabled, onEnabled, onConfirmExternal, stages, onS
       {locked && <p className="text-sm text-fg-muted">After a submission, you can edit stage titles, deliverables, limits and submission policies. Stage order and requirements stay fixed.</p>}
       {enabled && (
         <div className="mt-4 space-y-5">
-          <MarkdownField id="earn-terms" label="Additional terms" hint="Use approved terms for Hub submissions." value={terms} onChange={onTermsChange} maxLength={6000} rows={4} required={published} requiredForPublication={!published} />
+          <MarkdownField id="earn-terms" label={hasDefaultTerms ? 'Additional terms (optional)' : 'Additional terms'} hint={hasDefaultTerms ? 'Contributors always accept the default team1 bounty terms.' : 'Use approved terms for Hub submissions.'} value={terms} onChange={onTermsChange} maxLength={6000} rows={4} required={published && !hasDefaultTerms} requiredForPublication={!published && !hasDefaultTerms} />
           {termsMissing && <p id="earn-terms-error" tabIndex={-1} role="alert" className="text-sm text-destructive">Add the approved terms before saving a live bounty that accepts submissions in the Hub.</p>}
           {feature && <Field id="earn-pr-stage" label="Stage that collects the GitHub pull request" required>
             <NativeSelect id="earn-pr-stage" value={prStage} required disabled={locked} onChange={(event) => onStages(stages.map((stage) => ({ ...stage, requiresPullRequest: stage.key === event.target.value })))}>

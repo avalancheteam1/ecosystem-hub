@@ -16,6 +16,7 @@ import { formatUtc } from '@/lib/dates'
 import { canonical, plainText } from '@/lib/metadata'
 import { getPublicBounty } from '../_lib/queries'
 import { earnIntakeStatus } from '../_lib/intake-rules'
+import { hasBountyTerms } from '../_lib/bounty-terms'
 
 const getBounty = cache(getPublicBounty)
 
@@ -60,7 +61,7 @@ export default async function BountyPage({ params, searchParams }: {
             <p className="mt-2 text-sm text-fg-muted">Contributors can check their own submissions for award details.</p>
           </SectionCard>}
           {intake === 'paused' && <p className="text-sm text-fg-body">New submissions are paused.{bounty.stages.length > 0 && ' Eligible revisions can still be submitted from your receipts.'}</p>}
-          {bounty.stages.length > 0 && bounty.terms ? (
+          {bounty.stages.length > 0 && hasBountyTerms(bounty.terms) ? (
             <BountyStages instructions={bounty.participation} githubIssueUrl={bounty.githubIssueUrl} id={bounty.id} stages={bounty.stages} active={textParam(stage, 36)} page={pageParam(page)} from={catalogQuery || undefined} open={open} resultsAnnounced={!!bounty.resultsAnnouncedAt} terms={bounty.terms} termsVersion={bounty.termsVersion} />
           ) : <SectionCard title="How to participate">
             {open ? (

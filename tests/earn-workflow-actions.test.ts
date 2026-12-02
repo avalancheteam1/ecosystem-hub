@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   audit: vi.fn(), update: vi.fn(), review: vi.fn(), award: vi.fn(), complete: vi.fn(), submissions: vi.fn(),
   findApproved: vi.fn(), createSubmission: vi.fn(), createRevision: vi.fn(), updateRevision: vi.fn(), updateReward: vi.fn(),
   requireFlag: vi.fn(),
+  defaultTerms: vi.fn<() => { version: string } | null>(),
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/session', () => ({ getCurrentUser: async () => mocks.user }))
@@ -15,6 +16,10 @@ vi.mock('next/headers', () => ({ headers: async () => new Headers() }))
 vi.mock('@/lib/db', () => ({ prisma: { $transaction: mocks.tx } }))
 vi.mock('@/lib/flag-store', () => ({ requireFlag: mocks.requireFlag }))
 vi.mock('@/lib/mailer', () => ({ sendMail: vi.fn() }))
+vi.mock('@/app/(site)/earn/_lib/bounty-terms', () => ({
+  approvedDefaultBountyTerms: mocks.defaultTerms,
+  hasBountyTerms: (terms: string | null) => !!terms?.trim() || !!mocks.defaultTerms(),
+}))
 
 import { announceAwards, cancelEarnBounty, recordEarnReward, reviewStage, reviseStage, submitStage, withdrawStage } from '@/app/(site)/earn/_lib/workflow-actions'
 import { setBountyIntake } from '@/app/(site)/earn/_lib/intake-actions'
@@ -22,6 +27,7 @@ import { earnIntakeStatus } from '@/app/(site)/earn/_lib/intake-rules'
 import { ActionError } from '@/lib/action-error'
 import { rateLimit } from '@/lib/rate-limit'
 import { securityEvent } from '@/lib/security-events'
+import { sendMail } from '@/lib/mailer'
 
 const bountyId = '83a2f90c-8226-400c-8df0-19fe4827db49'
 const id = '17f149fa-6932-4c27-85f5-096379ba4db6'
@@ -56,6 +62,7 @@ const stagedBounty = {
 describe('Earn action boundaries', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    mocks.defaultTerms.mockReturnValue(null)
     mocks.user = reviewer
     mocks.requireFlag.mockResolvedValue(undefined)
     mocks.tx.mockImplementation(async (execute) => execute({
@@ -541,10 +548,23 @@ describe('Earn action boundaries', () => {
         data: expect.objectContaining({ resultsAnnouncedAt: expect.any(Date), revision: { increment: 1 } }),
       })
       expect(mocks.audit).toHaveBeenCalledOnce()
+      expect(sendMail).not.toHaveBeenCalled()
     })
 
-    // Restore the RED assertion from 7abf292421df04037febaf717f1b54f6be3cd37f once team1 approves the default copy.
-    it.todo('US-09 accepts current default terms without additional bounty terms (pending official team1 copy)')
+    it('US-09 accepts default-only terms once approved and rejects missing or stale default acceptance', async () => {
+      mocks.defaultTerms.mockReturnValue({ version: 'test-default-v2' })
+      mocks.bounty.mockResolvedValue({ ...openFinal(), terms: null })
+      const stale = { ...submit, evidence: { ...evidence, defaultTermsVersion: 'test-default-v1' } }
+      const denied = { ok: false, error: 'Reload and accept the current bounty terms before submitting.' }
+      expect(await submitStage(submit)).toEqual(denied)
+      expect(await submitStage(stale)).toEqual(denied)
+      expect(mocks.createRevision).not.toHaveBeenCalled()
+
+      const current = { ...submit, evidence: { ...evidence, defaultTermsVersion: 'test-default-v2' } }
+      expect(await submitStage(current)).toEqual({ ok: true, data: { id } })
+      expect(mocks.createRevision).toHaveBeenCalledWith({ data: expect.objectContaining({ termsVersion: bounty.termsVersion, number: 1 }) })
+      expect(mocks.audit).toHaveBeenCalledWith({ data: expect.objectContaining({ after: expect.objectContaining({ defaultTermsVersion: 'test-default-v2' }) }) })
+    })
 
     it('US-09 denies submission without effective terms despite current acceptance', async () => {
       mocks.bounty.mockResolvedValue({ ...openFinal(), terms: null })

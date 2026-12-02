@@ -14,7 +14,7 @@ import { SubmissionStatusPill } from './submission-status-pill'
 type Stage = StageGate & { deliverables: string; requiresPullRequest: boolean }
 
 export async function BountyStages({ id, stages, active, page, from, open, resultsAnnounced, instructions, githubIssueUrl, terms, termsVersion }: {
-  id: string; stages: Stage[]; active?: string; page: number; from?: string; open: boolean; resultsAnnounced: boolean; instructions: string; githubIssueUrl: string | null; terms: string; termsVersion: number
+  id: string; stages: Stage[]; active?: string; page: number; from?: string; open: boolean; resultsAnnounced: boolean; instructions: string; githubIssueUrl: string | null; terms: string | null; termsVersion: number
 }) {
   const user = await getCurrentUser()
   const stage = stages.find((item) => item.id === active) ?? stages[0]

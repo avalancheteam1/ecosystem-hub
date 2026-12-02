@@ -11,6 +11,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { useActionToast } from '@/hooks/use-action-toast'
 import { formatUtc } from '@/lib/dates'
+import { approvedDefaultBountyTerms } from '../_lib/bounty-terms'
 import { githubReference } from '../_lib/github'
 import { requiredNote, revisionEvidenceSchema } from '../_lib/schemas'
 import { stageEvidenceError } from '../_lib/stage-rules'
@@ -31,20 +32,22 @@ const chooseParent = 'Choose an approved submission from the previous stage.'
 const chooseParentAgain = 'That submission is no longer eligible. Choose another approved submission to continue.'
 
 export function SubmissionForm({ bountyId, stageId, requiresPullRequest, githubIssueUrl, terms, termsVersion, revision, eligibleParents }: {
-  bountyId: string; stageId: string; requiresPullRequest: boolean; githubIssueUrl: string | null; terms: string; termsVersion: number
+  bountyId: string; stageId: string; requiresPullRequest: boolean; githubIssueUrl: string | null; terms: string | null; termsVersion: number
   revision?: { id: string; version: number; notes: string; links: string[]; pullRequests: string[] }
   eligibleParents?: EligibleParent[]
 }) {
   const router = useRouter()
   const { run, pending } = useActionToast()
-  const [consent, setConsent] = useState({ termsVersion, checked: false })
+  const defaultTerms = approvedDefaultBountyTerms()
+  const consentKey = `${termsVersion}:${defaultTerms?.version ?? ''}`
+  const [consent, setConsent] = useState({ key: consentKey, checked: false })
   const [parentId, setParentId] = useState(() => eligibleParents?.length === 1 ? eligibleParents[0].id : '')
   const [errors, setErrors] = useState<Partial<Record<SubmissionField, string>>>({})
   const [validationError, setValidationError] = useState('')
   const id = useRef<string | null>(null)
-  const currentTerms = consent.termsVersion === termsVersion
+  const currentTerms = consent.key === consentKey
   const accepted = currentTerms && consent.checked
-  if (!currentTerms) setConsent({ termsVersion, checked: false })
+  if (!currentTerms) setConsent({ key: consentKey, checked: false })
   const repository = githubIssueUrl ? githubReference(githubIssueUrl, 'issues')?.repository : undefined
   const selectedParent = eligibleParents?.some((parent) => parent.id === parentId) ? parentId : ''
   const unavailableParent = !!parentId && !selectedParent
@@ -70,7 +73,7 @@ export function SubmissionForm({ bountyId, stageId, requiresPullRequest, githubI
       const lines = (field: string) => String(data.get(field) ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
       const evidence = {
         notes: String(data.get('notes') ?? ''), links: lines('links'), pullRequests: lines('pullRequests'),
-        accepted, termsVersion,
+        accepted, termsVersion, ...(defaultTerms ? { defaultTermsVersion: defaultTerms.version } : {}),
       }
       const changeNote = String(data.get('changeNote') ?? '')
       const parsed = revisionEvidenceSchema.safeParse(evidence)
@@ -150,18 +153,25 @@ export function SubmissionForm({ bountyId, stageId, requiresPullRequest, githubI
           {fieldError('changeNote')}
         </Field>
       )}
-      <details key={termsVersion} open className="rounded-lg border border-line p-4">
-        <summary className="flex min-h-11 cursor-pointer items-center">Bounty terms · version {termsVersion}</summary>
-        <Markdown className="wrap-anywhere">{terms}</Markdown>
-      </details>
+      <div className="space-y-4 rounded-lg border border-line p-4">
+        {defaultTerms && <section aria-labelledby="earn-default-terms-heading">
+          <h3 id="earn-default-terms-heading" className="mb-2 font-medium text-fg-heading">Default team1 bounty terms</h3>
+          <Markdown className="wrap-anywhere">{defaultTerms.markdown}</Markdown>
+        </section>}
+        {terms && <section aria-labelledby="earn-bounty-terms-heading">
+          <h3 id="earn-bounty-terms-heading" className="mb-2 font-medium text-fg-heading">{defaultTerms ? 'Additional bounty terms' : 'Bounty terms'} · version {termsVersion}</h3>
+          <Markdown className="wrap-anywhere">{terms}</Markdown>
+        </section>}
+      </div>
       <div>
         <label htmlFor={fieldIds.accepted} className="flex min-h-11 items-center gap-3">
-          <Checkbox id={fieldIds.accepted} required checked={accepted} onCheckedChange={(value) => setConsent({ termsVersion, checked: value === true })} {...feedbackProps('accepted')} />
-          <span>I accept the bounty terms for this work. <RequiredMark /></span>
+          <Checkbox id={fieldIds.accepted} required checked={accepted} onCheckedChange={(value) => setConsent({ key: consentKey, checked: value === true })} {...feedbackProps('accepted')} />
+          <span>{defaultTerms && terms ? 'I accept the default team1 bounty terms and the additional bounty terms.' : 'I accept the bounty terms for this work.'} <RequiredMark /></span>
         </label>
         {fieldError('accepted')}
       </div>
       {validationError && <p role="alert" className="text-destructive">{validationError}</p>}
+      {defaultTerms && <p className="text-sm text-fg-body">{defaultTerms.submitNotice}</p>}
       <Button type="submit" disabled={pending || noParents}>{pending ? 'Saving…' : revision ? 'Save revision' : 'Submit work'}</Button>
     </form>
   )

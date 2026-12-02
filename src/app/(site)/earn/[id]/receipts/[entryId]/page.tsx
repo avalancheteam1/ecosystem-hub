@@ -13,6 +13,7 @@ import { SubmissionForm } from '../../../_components/submission-form'
 import { SubmissionLineage } from '../../../_components/submission-lineage'
 import { SubmissionStatusPill } from '../../../_components/submission-status-pill'
 import { WithdrawButton } from '../../../_components/withdraw-button'
+import { hasBountyTerms } from '../../../_lib/bounty-terms'
 import { contributorStatus, submissionLabels } from '../../../_lib/stage-rules'
 import { getOwnReceipt } from '../../../_lib/workflow-queries'
 import { ReceiptFocus } from './receipt-focus'
@@ -31,7 +32,7 @@ export default async function ReceiptPage({ params, searchParams }: {
   const { stage } = entry
   const bounty = stage.bounty
   const latest = page === 1 && entry.revisions[0]?.number === entry.revision ? entry.revisions[0] : undefined
-  const revisionForm = latest && bounty.terms && entry.canRevise
+  const revisionForm = latest && hasBountyTerms(bounty.terms) && entry.canRevise
     ? { terms: bounty.terms, revision: { ...latest, id: entry.id, version: entry.version } }
     : null
   const editing = edit === '1' ? revisionForm : null
