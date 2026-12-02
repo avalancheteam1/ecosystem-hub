@@ -27,6 +27,20 @@ describe('continuous Mini Grants intake', () => {
     expect(submitDeliverySchema.safeParse({ id: 'case', milestoneId: 'milestone', evidence: 'data:text/html,test' }).success).toBe(false)
     expect(decideGrantSchema.safeParse({ id: 'case', outcome: 'REJECTED', note: ' ', submittedAt: new Date().toISOString() }).success).toBe(false)
   })
+
+  it('rejects URL credentials in draft saves, completed applications and milestone evidence', () => {
+    for (const url of ['https://test-user@example.test/demo', 'https://:test-password@example.test/demo', 'https://test-user:test-password@example.test/demo']) {
+      for (const field of ['demoUrl', 'extraUrl'] as const) {
+        const input = { projectId: 'project', answers: { ...answers, [field]: url }, milestones: [milestone] }
+        expect(saveGrantDraftSchema.safeParse(input).success).toBe(false)
+        expect(completeGrantSchema.safeParse(input).success).toBe(false)
+        expect(completeGrantSchema.shape.answers.shape[field].safeParse(url).success).toBe(false)
+      }
+      expect(submitDeliverySchema.safeParse({ id: 'case', milestoneId: 'milestone', evidence: url }).success).toBe(false)
+    }
+    expect(saveGrantDraftSchema.safeParse({ projectId: 'project', answers: { ...draft, demoUrl: 'https://', telegram: '@builder' }, milestones: [] }).success).toBe(true)
+    expect(submitDeliverySchema.safeParse({ id: 'case', milestoneId: 'milestone', evidence: ' https://example.test/work ' }).success).toBe(true)
+  })
 })
 
 it('allows edits, review, withdrawals and evidence only in the intended states', () => {

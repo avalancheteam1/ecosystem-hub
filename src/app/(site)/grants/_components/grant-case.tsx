@@ -2,7 +2,8 @@ import { CopyButton } from '@/components/copy-button'
 import { SectionCard } from '@/components/section-card'
 import { StatusPill } from '@/components/status-pill'
 import type { GrantCase } from '../_lib/queries'
-import { grantExternalHref, grantUtcTime, grantXHref } from '../_lib/review'
+import { grantExternalHref, grantUrlHasCredentials } from '../_lib/links'
+import { grantUtcTime, grantXHref } from '../_lib/review'
 import { canReviewGrant, canSubmitDelivery, grantStatusLabels } from '../_lib/rules'
 import { GrantReviewForm, SubmitDeliveryForm } from './case-actions'
 
@@ -12,9 +13,9 @@ function MilestoneStatus({ status }: { status: keyof typeof milestoneLabels }) {
   return <StatusPill tone={status === 'VERIFIED' ? 'success' : status === 'RETURNED' ? 'warning' : status === 'SUBMITTED' ? 'info' : 'neutral'}>{milestoneLabels[status]}</StatusPill>
 }
 
-function LinkValue({ value, label, x = false }: { value: string; label: string; x?: boolean }) {
+function LinkValue({ value, label, x = false, allowHandle = false }: { value: string; label: string; x?: boolean; allowHandle?: boolean }) {
   const href = x ? grantXHref(value) : grantExternalHref(value)
-  if (!href) return value || '-'
+  if (!href) return !value ? '-' : allowHandle && !grantUrlHasCredentials(value) ? value : 'Link unavailable'
   const text = x ? href : value
   return (
     <span className="flex items-center gap-2">
@@ -73,7 +74,7 @@ export function GrantCaseDetails({ grant, staff = false, canAct }: { grant: Gran
               {caseFields.map(([key, title, link]) => (grant.answers[key] || key !== 'telegram' && key !== 'extraUrl') && (
                 <div key={key} className="min-w-0">
                   <dt className="text-sm text-fg-muted">{title}</dt>
-                  <dd className="mt-1 whitespace-pre-wrap break-words text-fg-body">{link ? <LinkValue value={grant.answers[key]} label={title} x={link === 'x'} /> : grant.answers[key] || '-'}</dd>
+                  <dd className="mt-1 whitespace-pre-wrap break-words text-fg-body">{link ? <LinkValue value={grant.answers[key]} label={title} x={link === 'x'} allowHandle={key === 'telegram'} /> : grant.answers[key] || '-'}</dd>
                 </div>
               ))}
             </dl>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { grantExternalHref, grantReviewParams, grantUtcTime, grantXHref } from '@/app/(site)/grants/_lib/review'
+import { grantExternalHref } from '@/app/(site)/grants/_lib/links'
+import { grantReviewParams, grantUtcTime, grantXHref } from '@/app/(site)/grants/_lib/review'
 
 describe('grant review display rules', () => {
   it('only links parsed HTTP(S) URLs without credentials', () => {
