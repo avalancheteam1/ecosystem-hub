@@ -26,6 +26,8 @@ const nextConfig: NextConfig = {
   // Standalone build: minimal Node server for the Railway Docker image.
   output: 'standalone',
   poweredByHeader: false,
+  // The action wrapper emits structured outcomes. Do not dump raw arguments such as payout wallet proofs.
+  logging: { serverFunctions: false },
   // Image uploads go through a server action (FormData); covers are up to 2 MB.
   experimental: { serverActions: { bodySizeLimit: '3mb' } },
   serverExternalPackages: ['@prisma/client', 'pg-boss'],
