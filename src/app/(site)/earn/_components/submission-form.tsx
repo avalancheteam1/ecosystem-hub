@@ -52,8 +52,7 @@ export function SubmissionForm({ bountyId, stageId, requiresPullRequest, githubI
 
   function feedbackProps(field: SubmissionField, hint = false, message = errors[field]) {
     const fieldId = fieldIds[field]
-    const evidence = !requiresPullRequest && (field === 'links' || field === 'notes')
-    const description = [evidence && 'earn-evidence-requirement', hint && `${fieldId}-hint`, message && `${fieldId}-error`].filter(Boolean).join(' ')
+    const description = [hint && `${fieldId}-hint`, message && `${fieldId}-error`].filter(Boolean).join(' ')
     return { 'aria-invalid': !!message || undefined, 'aria-describedby': description || undefined }
   }
 
@@ -136,14 +135,13 @@ export function SubmissionForm({ bountyId, stageId, requiresPullRequest, githubI
         </div>
         {fieldError('pullRequests')}
       </Field>}
-      {!requiresPullRequest && <p id="earn-evidence-requirement" className="text-sm text-fg-body">Provide a work link, notes for reviewers, or both.</p>}
-      <Field id={fieldIds.links} label={requiresPullRequest ? 'Work links (optional)' : 'Work links'}>
-        <Textarea id={fieldIds.links} name="links" defaultValue={revision?.links.join('\n')} maxLength={20010} rows={3} {...feedbackProps('links', true)} />
-        <p id="earn-links-hint" className="text-sm text-fg-muted">One HTTPS link per line, up to 10.</p>
+      <Field id={fieldIds.links} label="Work links" required>
+        <Textarea id={fieldIds.links} name="links" defaultValue={revision?.links.join('\n')} required maxLength={20010} rows={3} {...feedbackProps('links', true)} />
+        <p id="earn-links-hint" className="text-sm text-fg-muted">Enter at least one HTTPS link, one per line, up to 10.</p>
         {fieldError('links')}
       </Field>
-      <Field id={fieldIds.notes} label={requiresPullRequest ? 'Notes for reviewers (optional)' : 'Notes for reviewers'}>
-        <Textarea id={fieldIds.notes} name="notes" defaultValue={revision?.notes} maxLength={6000} rows={4} {...feedbackProps('notes')} />
+      <Field id={fieldIds.notes} label="Notes for reviewers" required>
+        <Textarea id={fieldIds.notes} name="notes" defaultValue={revision?.notes} required maxLength={6000} rows={4} {...feedbackProps('notes')} />
         {fieldError('notes')}
       </Field>
       {revision && (

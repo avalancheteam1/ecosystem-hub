@@ -42,6 +42,8 @@ type FixtureEvent = { preventDefault: () => void; currentTarget: object }
 type FixtureProps = {
   id?: string
   checked?: boolean
+  label?: string
+  required?: boolean
   value?: string
   role?: string
   children?: ReactNode
@@ -62,13 +64,13 @@ function findElement(node: ReactNode, matches: (element: ReactElement<FixturePro
 
 // Call the real component's checkbox and form handlers with persistent hook slots.
 // Only DOM inputs, navigation, and the server-action boundary are synthetic.
-function visibleForm(termsVersion: number, eligibleParents?: Parameters<typeof SubmissionForm>[0]['eligibleParents']) {
+function visibleForm(termsVersion: number, eligibleParents?: Parameters<typeof SubmissionForm>[0]['eligibleParents'], requiresPullRequest = false) {
   hooks.cursor = 0
   const form = SubmissionForm({
     bountyId: '83a2f90c-8226-400c-8df0-19fe4827db49',
     stageId: '4f1a1aff-0e83-47df-b238-58c04948beac',
-    requiresPullRequest: false,
-    githubIssueUrl: null,
+    requiresPullRequest,
+    githubIssueUrl: requiresPullRequest ? 'https://github.com/example/hub/issues/4' : null,
     terms: `Synthetic existing additional terms, version ${termsVersion}`,
     termsVersion,
     eligibleParents,
@@ -79,6 +81,7 @@ function visibleForm(termsVersion: number, eligibleParents?: Parameters<typeof S
   if (!checkbox?.props.onCheckedChange || !label || !submit) throw new Error('Submission form consent controls are unavailable')
   expect(Children.toArray(label.props.children).join('')).toContain(`version ${termsVersion}`)
   return {
+    form,
     checked: checkbox.props.checked,
     selectedParent: findElement(form, (element) => element.props.id === 'earn-previous-submission' && element.props.value !== undefined)?.props.value,
     alert: findElement(form, (element) => element.props.role === 'alert')?.props.children,
@@ -92,6 +95,7 @@ beforeEach(() => {
   hooks.slots.length = 0
   const fields = new FormData()
   fields.set('notes', 'Synthetic contributor work')
+  fields.set('links', 'https://work.example.test/outline')
   vi.stubGlobal('FormData', class {
     get(name: string) { return fields.get(name) }
   })
@@ -100,6 +104,15 @@ beforeEach(() => {
 })
 
 afterEach(() => vi.unstubAllGlobals())
+
+it.each([false, true])('marks work links and reviewer notes required when PRs are required: %s', (requiresPullRequest) => {
+  const { form } = visibleForm(3, undefined, requiresPullRequest)
+  for (const id of ['earn-links', 'earn-notes', ...(requiresPullRequest ? ['earn-prs'] : [])]) {
+    expect(findElement(form, (element) => element.props.id === id && !!element.props.label)?.props.required).toBe(true)
+    expect(findElement(form, (element) => element.props.id === id && !element.props.label)?.props.required).toBe(true)
+  }
+  if (!requiresPullRequest) expect(findElement(form, (element) => element.props.id === 'earn-prs')).toBeUndefined()
+})
 
 it('US-09 submits a checked consent on the same visible terms version', async () => {
   visibleForm(3).check()
