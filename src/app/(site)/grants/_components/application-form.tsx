@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, type FormEvent } from 'react'
+import { Plus } from 'lucide-react'
 import { Field } from '@/components/field'
 import { SectionCard } from '@/components/section-card'
 import { Button } from '@/components/ui/button'
@@ -13,6 +14,7 @@ import { useActionToast } from '@/hooks/use-action-toast'
 import { saveGrantDraft, submitGrant } from '../_lib/actions'
 import type { GrantProjectDefaults } from '../_lib/project-defaults'
 import { completeGrantSchema, type GrantAnswers } from '../_lib/schemas'
+import { ApplicationChecklist } from './application-checklist'
 
 type Milestone = { title: string; description: string }
 type GrantProjectOption = { id: string; name: string; defaults: GrantProjectDefaults }
@@ -46,8 +48,9 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
   const router = useRouter()
   const { pending, run } = useActionToast()
   const [projectId, setProjectId] = useState(application?.projectId ?? selectedProject ?? (projects.length === 1 ? projects[0].id : ''))
-  const [projectFieldEdits, setProjectFieldEdits] = useState<Partial<GrantProjectDefaults>>({})
+  const [answerEdits, setAnswerEdits] = useState<Partial<GrantAnswers>>({})
   const projectDefaults = projects.find(({ id }) => id === projectId)?.defaults
+  const answers = Object.fromEntries(fields.map(({ key }) => [key, answerEdits[key] ?? application?.answers[key] ?? (key === 'demoUrl' || key === 'xContact' ? projectDefaults?.[key] : undefined) ?? ''])) as GrantAnswers
   const [milestones, setMilestones] = useState(application?.milestones.length ? application.milestones : [emptyMilestone])
   const [error, setError] = useState('')
 
@@ -87,31 +90,32 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
   }
 
   return (
-    <form method="post" className="space-y-5" onSubmit={handleSubmit}>
-      <fieldset disabled={pending} className="space-y-5">
+    <form method="post" className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-8 xl:grid-cols-[minmax(0,1fr)_21rem]" onSubmit={handleSubmit}>
+      <ApplicationChecklist projectChosen={Boolean(projectId)} projectLocked={Boolean(application)} answers={answers} milestones={milestones} />
+      <fieldset disabled={pending} className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-1 [&_:is(input,textarea,select)]:scroll-mt-24">
         <SectionCard title="Project and application details" className="space-y-5">
           {application ? null : (
             <Field id="grant-project" label="Hub project" required>
-              <NativeSelect id="grant-project" required value={projectId} onChange={(event) => setProjectId(event.target.value)}>
-                <option value="">Choose a project</option>
-                {projects.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-              </NativeSelect>
-              {createProjectHref && <Link href={createProjectHref} className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">Create a project</Link>}
+              <div className="flex items-center gap-2 sm:gap-3">
+                <NativeSelect id="grant-project" className="min-w-0 flex-1" required value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+                  <option value="">Choose a project</option>
+                  {projects.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                </NativeSelect>
+                {createProjectHref && <Button asChild variant="outline" className="px-2.5 sm:px-4"><Link href={createProjectHref}><Plus aria-hidden /> New project</Link></Button>}
+              </div>
             </Field>
           )}
           {fields.map(({ key, label, type, max, ...options }) => {
-            const inputValue = key === 'demoUrl' || key === 'xContact'
-              ? {
-                value: projectFieldEdits[key] ?? application?.answers[key] ?? projectDefaults?.[key] ?? '',
-                onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-                  const value = event.target.value
-                  setProjectFieldEdits((edits) => ({ ...edits, [key]: value }))
-                },
-              }
-              : { defaultValue: application?.answers[key] }
+            const inputValue = {
+              value: answers[key],
+              onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+                const value = event.target.value
+                setAnswerEdits((edits) => ({ ...edits, [key]: value }))
+              },
+            }
             return <Field key={key} id={key} label={label} required={'required' in options}>
               {type === 'textarea' ? (
-                <Textarea id={key} name={key} maxLength={max} required placeholder={placeholders[key]} defaultValue={application?.answers[key]} />
+                <Textarea id={key} name={key} maxLength={max} required placeholder={placeholders[key]} {...inputValue} />
               ) : (
                 <Input
                   id={key}

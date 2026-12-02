@@ -50,23 +50,23 @@ export default async function ApplicantGrantPage({ params }: { params: Promise<{
         <GrantStatusPill status={grant.status} />
         <p className="mt-3 text-fg-muted">{nextStep(grant)}</p>
       </SectionCard>
-      <div className="max-w-3xl space-y-5">
+      <div className="mb-5 max-w-3xl space-y-5 empty:hidden">
         <GrantDecisionHistory grant={grant} />
         {submittedProject && (
           <SectionCard title="Submitted Hub project" description={`Version ${submittedProject.number}. Later project edits are not shown here.`}>
             <ProjectVersionView version={submittedProject} />
           </SectionCard>
         )}
-        {canEditGrant(grant.status) ? (
-          <GrantApplicationForm projects={[]} application={{
-            id: grant.id,
-            projectId: grant.projectId,
-            answers: grant.answers,
-            milestones: grant.milestones.map(({ title, description }) => ({ title, description })),
-            resubmit: grant.status === 'CHANGES_REQUESTED' || grant.status === 'WITHDRAWN',
-          }} />
-        ) : <GrantCaseDetails grant={grant} canAct />}
       </div>
+      {canEditGrant(grant.status) ? (
+        <GrantApplicationForm projects={[]} application={{
+          id: grant.id,
+          projectId: grant.projectId,
+          answers: grant.answers,
+          milestones: grant.milestones.map(({ title, description }) => ({ title, description })),
+          resubmit: grant.status === 'CHANGES_REQUESTED' || grant.status === 'WITHDRAWN',
+        }} />
+      ) : <div className="max-w-3xl"><GrantCaseDetails grant={grant} canAct /></div>}
     </div>
   )
 }
