@@ -21,30 +21,40 @@ const steps = [
   ['Show what you delivered', 'If your application is approved, submit a link to the completed work for each milestone. Reviewers verify each milestone separately and can ask you for updated evidence.'],
 ]
 
+function ProgramArtwork({ src, status, open = false }: { src: string; status: string; open?: boolean }) {
+  return (
+    <div className="relative aspect-[2/1] overflow-hidden bg-surface-1">
+      <Image src={src} alt="" fill sizes="(min-width: 1280px) 605px, (min-width: 768px) 50vw, 100vw" className="object-cover" />
+      <StatusPill className={`absolute top-3 left-3 bg-neutral-950 px-2.5 py-1 ${open ? 'text-green-300' : 'text-white'}`}>{status}</StatusPill>
+    </div>
+  )
+}
+
+function ProgramHeading({ title, cap }: { title: string; cap: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-2 min-[384px]:gap-4">
+      <h2 className="min-w-0 text-lg min-[384px]:text-xl lg:text-2xl">{title}</h2>
+      <p className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-sm min-[384px]:text-base"><Layers className="hidden size-4 min-[384px]:block" aria-hidden /> Up to {cap}</p>
+    </div>
+  )
+}
+
 export default function GrantsPage() {
   return (
     <>
       <section id="grant-programs" aria-label="Grant programs" className="grid scroll-mt-24 gap-6 md:grid-cols-2">
         <Card className="overflow-hidden border-line bg-surface-2 pt-0">
-          <div className="relative aspect-[2/1] overflow-hidden bg-surface-1">
-            <Image src="/grants/mini.jpg" alt="" fill sizes="(min-width: 1280px) 605px, (min-width: 768px) 50vw, 100vw" className="object-cover" />
-          </div>
-          <CardContent>
-            <h2 className="text-2xl">Mini Grants</h2>
-            <p className="mt-4 flex items-center gap-3"><Layers className="size-5" aria-hidden /> Up to $10,000</p>
-            <div className="mt-3"><StatusPill tone="success">Open for applications</StatusPill></div>
+          <ProgramArtwork src="/grants/mini.jpg" status="Open for applications" open />
+          <CardContent className="px-4 lg:px-6">
+            <ProgramHeading title="Mini Grants" cap="$10,000" />
             <p className="mt-6 max-w-prose text-fg-muted">For builders with a working project or prototype and a concrete Avalanche outcome. Apply anytime.</p>
             <div className="mt-6"><Button asChild><Link href="/grants/mini-grants/apply">Apply for a Mini Grant</Link></Button></div>
           </CardContent>
         </Card>
         <Card className="overflow-hidden border-line bg-surface-2 pt-0">
-          <div className="relative aspect-[2/1] overflow-hidden bg-surface-1">
-            <Image src="/grants/builder.jpg" alt="" fill sizes="(min-width: 1280px) 605px, (min-width: 768px) 50vw, 100vw" className="object-cover" />
-          </div>
-          <CardContent>
-            <h2 className="text-2xl">Accelerator Grants</h2>
-            <p className="mt-4 flex items-center gap-3"><Layers className="size-5" aria-hidden /> Up to $30,000</p>
-            <div className="mt-3"><StatusPill tone="neutral">Committee selected</StatusPill></div>
+          <ProgramArtwork src="/grants/builder.jpg" status="Committee selected" />
+          <CardContent className="px-4 lg:px-6">
+            <ProgramHeading title="Accelerator Grants" cap="$30,000" />
             <p className="mt-6 max-w-prose text-fg-muted">For startups and established projects building on Avalanche. A committee of Avalanche team members and community representatives nominates projects and votes on funding. There’s no public application, and strong projects can be fast-tracked without a Mini Grant.</p>
           </CardContent>
         </Card>
@@ -60,7 +70,6 @@ export default function GrantsPage() {
             </li>
           ))}
         </ol>
-        <Button asChild className="mt-8"><Link href="/grants/mini-grants/apply">Apply for a Mini Grant</Link></Button>
       </section>
     </>
   )
