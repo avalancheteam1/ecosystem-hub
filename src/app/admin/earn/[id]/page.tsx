@@ -13,6 +13,7 @@ import { can } from '@/lib/permissions'
 import { requirePermission } from '@/lib/guards'
 import { isFlagOn } from '@/lib/flag-store'
 import { approvedNoticeCopy } from '@/app/(site)/earn/_lib/result-notices'
+import { earnIntakeStatus } from '@/app/(site)/earn/_lib/intake-rules'
 import { EARN_PAGE_SIZE } from '@/app/(site)/earn/_lib/rules'
 import { getResultsForPublishing, listPrivateSelections } from '@/app/(site)/earn/_lib/workflow-queries'
 import { ResultsAction } from '../_components/results-action'
@@ -21,6 +22,7 @@ import { formatUtc } from '@/lib/dates'
 import { getBountyForPublishing, listEarnOrganizationOptions } from '@/app/(site)/earn/_lib/queries'
 import { BountyForm } from '../_components/bounty-form'
 import { PublicationButton } from '../_components/publication-button'
+import { IntakeButton } from '../_components/intake-button'
 
 export const metadata: Metadata = { title: 'Manage bounty' }
 
@@ -38,7 +40,9 @@ export default async function ManageBountyPage({ params, searchParams }: { param
   const result = (published || editable) && bounty.stages.length ? await getResultsForPublishing(id, page) : null
   const organizations = editable ? await listEarnOrganizationOptions() : []
   const activity = !!resultsAnnouncedAt || !!result?.submitted
-  const early = bounty.deadline > new Date()
+  const now = new Date()
+  const early = bounty.deadline > now
+  const intake = earnIntakeStatus(bounty, now)
   const final = bounty.stages.at(-1)
   const canReview = can(user, 'earn.review')
   const selections = published && editable && final && canReview && can(user, 'earn.finalize') ? await listPrivateSelections(id, page) : null
@@ -58,6 +62,12 @@ export default async function ManageBountyPage({ params, searchParams }: { param
             </div>
           )}
         </SectionCard>
+        {published && !cancelledAt && <SectionCard title="Submission intake" description="Pausing intake keeps the bounty public and does not block eligible revisions. External submission links are not controlled by the Hub.">
+          <div className="flex flex-wrap items-center gap-3">
+            <p>{intake === 'open' ? 'Accepting new submissions' : intake === 'paused' ? 'New submissions paused' : 'Submissions closed'}</p>
+            {(intake === 'open' || intake === 'paused') && <IntakeButton id={id} revision={bounty.revision} paused={intake === 'paused'} />}
+          </div>
+        </SectionCard>}
         {!editable && bounty.stages.length > 0 && <SectionCard title="Stages">
           <ol className="space-y-3">{bounty.stages.map((stage) => <li key={stage.id} className="break-words">
             <p>{stage.position}. {stage.title}{stage.requiresPullRequest ? ' · GitHub PR' : ''}</p>
