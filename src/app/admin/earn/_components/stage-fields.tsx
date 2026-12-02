@@ -52,11 +52,10 @@ export function StageFields({ enabled, onEnabled, onConfirmExternal, stages, onS
       {locked && <p className="text-sm text-fg-muted">After a submission, you can edit stage titles, deliverables, limits and submission policies. Stage order and requirements stay fixed.</p>}
       {enabled && (
         <div className="mt-4 space-y-5">
-          {!published && <p className="text-sm text-fg-muted">To publish with Hub submissions, add approved terms, a title, deliverables and a submission policy for every stage, and the maximum number of awards for the final stage.</p>}
-          <MarkdownField id="earn-terms" label="Additional terms" value={terms} onChange={onTermsChange} maxLength={6000} rows={4} required={published} />
+          <MarkdownField id="earn-terms" label="Additional terms" hint="Use approved terms for Hub submissions." value={terms} onChange={onTermsChange} maxLength={6000} rows={4} required={published} requiredForPublication={!published} />
           {termsMissing && <p id="earn-terms-error" tabIndex={-1} role="alert" className="text-sm text-destructive">Add the approved terms before saving a live bounty that accepts submissions in the Hub.</p>}
-          {feature && <Field id="earn-pr-stage" label="Stage that collects the GitHub pull request">
-            <NativeSelect id="earn-pr-stage" value={prStage} disabled={locked} onChange={(event) => onStages(stages.map((stage) => ({ ...stage, requiresPullRequest: stage.key === event.target.value })))}>
+          {feature && <Field id="earn-pr-stage" label="Stage that collects the GitHub pull request" required>
+            <NativeSelect id="earn-pr-stage" value={prStage} required disabled={locked} onChange={(event) => onStages(stages.map((stage) => ({ ...stage, requiresPullRequest: stage.key === event.target.value })))}>
               {stages.map((stage, index) => <option key={stage.key} value={stage.key}>{index + 1}. {stage.title || 'Untitled stage'}</option>)}
             </NativeSelect>
           </Field>}
@@ -79,19 +78,19 @@ export function StageFields({ enabled, onEnabled, onConfirmExternal, stages, onS
                     ) : <Button type="button" size="icon" variant="outline" aria-label={`Remove stage ${index + 1}`} onClick={() => onRemove(stage)}><Trash2 /></Button>}
                   </div>}
                 </div>
-                <Field id={`${field}-title`} label="Stage title" required={published}>
+                <Field id={`${field}-title`} label="Stage title" required={published} requiredForPublication={!published}>
                   <Input id={`${field}-title`} className="h-11" value={stage.title} maxLength={160} required={published} onChange={(event) => edit(stage.key, { title: event.target.value })} />
                 </Field>
-                <MarkdownField id={`${field}-deliverables`} label="Stage deliverables" value={stage.deliverables} onChange={(value) => edit(stage.key, { deliverables: value })} maxLength={6000} rows={2} required={published} />
+                <MarkdownField id={`${field}-deliverables`} label="Stage deliverables" value={stage.deliverables} onChange={(value) => edit(stage.key, { deliverables: value })} maxLength={6000} rows={2} required={published} requiredForPublication={!published} />
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Field id={`${field}-policy`} label="Submission policy">
-                    <NativeSelect id={`${field}-policy`} value={stage.submissionPolicy} onChange={(event) => edit(stage.key, { submissionPolicy: event.target.value as EarnStageInput['submissionPolicy'] })}>
+                  <Field id={`${field}-policy`} label="Submission policy" required>
+                    <NativeSelect id={`${field}-policy`} value={stage.submissionPolicy} required onChange={(event) => edit(stage.key, { submissionPolicy: event.target.value as EarnStageInput['submissionPolicy'] })}>
                       <option value="single">One entry</option>
                       <option value="resubmit">Retry after a decision or withdrawal</option>
                       <option value="multiple">Multiple entries</option>
                     </NativeSelect>
                   </Field>
-                  <Field id={`${field}-limit`} label={final ? 'Maximum awards' : 'Maximum approvals (optional)'} required={capRequired}>
+                  <Field id={`${field}-limit`} label={final ? 'Maximum awards' : 'Maximum approvals (optional)'} required={capRequired} requiredForPublication={final && !published}>
                     <Input id={`${field}-limit`} className="h-11" type="number" min={1} max={1000} step={1} required={capRequired} value={stage.approvalLimit ?? ''}
                       aria-describedby={final ? `${field}-limit-hint` : undefined}
                       onChange={(event) => edit(stage.key, { approvalLimit: event.target.value ? Number(event.target.value) : null })} />
