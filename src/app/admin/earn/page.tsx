@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { EARN_PUBLISH_FILTERS, EARN_PUBLISH_SORTS, listBountiesForPublishing } from '@/app/(site)/earn/_lib/queries'
 import { EARN_PAGE_SIZE } from '@/app/(site)/earn/_lib/rules'
+import { isEarnDeadlineSet } from '@/app/(site)/earn/_lib/schemas'
 import { DataTable } from '@/components/data-table'
 import { FilterChip } from '@/components/filter-chip'
 import { PageHeader } from '@/components/layout/page-header'
@@ -59,9 +60,9 @@ export default async function EarnAdminPage({ searchParams }: { searchParams: Pr
         rows={rows.map((row) => ({
           id: row.id,
           cells: {
-            title: <Link href={withFrom(`${path}/${row.id}`, { ...params, page: page > 1 ? String(page) : undefined })} className="inline-flex min-h-11 items-center text-fg-heading hover:underline">{row.title}</Link>,
+            title: <Link href={withFrom(`${path}/${row.id}`, { ...params, page: page > 1 ? String(page) : undefined })} className="inline-flex min-h-11 items-center text-fg-heading hover:underline">{row.title || 'Untitled draft'}</Link>,
             status: <StatusPill tone={row.publishedAt && !row.cancelledAt ? 'success' : 'neutral'}>{row.cancelledAt ? 'Cancelled' : row.publishedAt ? 'Public' : 'Draft'}</StatusPill>,
-            deadline: formatUtc(row.deadline),
+            deadline: isEarnDeadlineSet(row.deadline) ? formatUtc(row.deadline) : 'Not set',
             updated: formatUtc(row.updatedAt),
           },
         }))}

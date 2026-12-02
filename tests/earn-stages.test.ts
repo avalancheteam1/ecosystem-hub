@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bountyDraftSchema, revisionEvidenceSchema, reviewSchema, type EarnStageInput } from '@/app/(site)/earn/_lib/schemas'
+import { bountyDraftSchema, bountyPublicationSchema, revisionEvidenceSchema, reviewSchema, type EarnStageInput } from '@/app/(site)/earn/_lib/schemas'
 import { contributorStatus, newSubmissionError, revisionAllowed, reviewError, stageEvidenceError, type StageGate } from '@/app/(site)/earn/_lib/stage-rules'
 
 const stage: EarnStageInput = {
@@ -47,12 +47,15 @@ describe('native Earn stage rules', () => {
     expect(contributorStatus('withdrawn', { ...final, cancelled: true })).toBe('Withdrawn')
   })
 
-  it('validates stage descriptions, versioned terms, and accepts exactly one PR stage for a native feature', () => {
+  it('validates stage descriptions, terms and exactly one PR stage for a published native feature', () => {
     const code = { ...stage, requiresPullRequest: true, approvalLimit: 2 }
-    const data = { ...base, stages: [stage, code], terms: 'Example terms.' }
-    expect(bountyDraftSchema.safeParse(data).success).toBe(true)
-    expect(bountyDraftSchema.safeParse({ ...data, stages: [stage, stage] }).success).toBe(false)
-    expect(bountyDraftSchema.safeParse({ ...data, stages: [{ ...stage, deliverables: '' }, code] }).success).toBe(false)
+    const data = { ...base, stages: [stage, code], terms: 'Example terms.', organizationId: 'team1-central' }
+    const publish = { ...data, deadline: new Date(data.deadline) }
+    expect(bountyPublicationSchema.safeParse(publish).success).toBe(true)
+    expect(bountyPublicationSchema.safeParse({ ...publish, stages: [stage, stage] }).success).toBe(false)
+    expect(bountyPublicationSchema.safeParse({ ...publish, stages: [{ ...stage, deliverables: '' }, code] }).success).toBe(false)
+    expect(bountyDraftSchema.safeParse({ ...data, stages: [code, code] }).success).toBe(false)
+    expect(bountyDraftSchema.safeParse({ ...data, stages: [{ ...stage, deliverables: '' }, code] }).success).toBe(true)
     expect(bountyDraftSchema.safeParse({ ...data, stages: Array(21).fill(code) }).success).toBe(false)
   })
 
@@ -65,10 +68,10 @@ describe('native Earn stage rules', () => {
   })
 
   it.each([
-    { cap: null, valid: false },
+    { cap: null, valid: true },
     { cap: 0, valid: false },
     { cap: 2, valid: true },
-  ])('US-26 validates a new final stage with cap $cap', ({ cap, valid }) => {
+  ])('allows an unset final cap on drafts, but validates any supplied number ($cap)', ({ cap, valid }) => {
     const parsed = bountyDraftSchema.safeParse({
       ...base,
       terms: 'Synthetic additional terms',

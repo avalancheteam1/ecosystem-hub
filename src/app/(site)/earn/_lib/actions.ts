@@ -9,7 +9,7 @@ import { EARN_ORG_TYPES } from '@/lib/campus'
 import { prisma } from '@/lib/db'
 import { IMAGE_KINDS } from '@/lib/image-kinds'
 import { isOwnUpload } from '@/lib/storage'
-import { bountyDraftSchema, bountyIdSchema, bountyRevisionSchema, bountySaveSchema } from './schemas'
+import { bountyDraftSchema, bountyIdSchema, bountyPublicationSchema, bountyRevisionSchema, bountySaveSchema, isEarnDeadlineSet } from './schemas'
 import { DEFAULT_EARN_ORGANIZATION_ID } from './organizations'
 import { publicationError } from './rules'
 import { lockBounty } from './write-lock'
@@ -21,18 +21,22 @@ const publisherAuditFields = {
 
 type PublisherAuditFields = Prisma.EarnBountyGetPayload<{ select: typeof publisherAuditFields }>
 
+const publisherStageFields = {
+  id: true, position: true, title: true, deliverables: true, requiresPrevApproval: true,
+  requiresPullRequest: true, submissionPolicy: true, approvalLimit: true,
+} satisfies Prisma.EarnStageSelect
+
 function publisherAuditSnapshot({ title, category, reward, deadline, hubModule, organizationId, logoUrl, coverUrl, githubIssueUrl, publishedAt, termsVersion }: PublisherAuditFields, revision: number, stages: Array<{ title: string; approvalLimit: number | null }>) {
   return {
-    title, category, reward, deadline: deadline.toISOString(), hubModule, organizationId, logoUrl, coverUrl, githubIssueUrl,
+    title, category, reward, deadline: isEarnDeadlineSet(deadline) ? deadline.toISOString() : null, hubModule, organizationId, logoUrl, coverUrl, githubIssueUrl,
     publishedAt: publishedAt?.toISOString() ?? null, termsVersion, revision,
     stages: stages.map(({ title, approvalLimit }) => ({ title, approvalLimit })),
   }
 }
 
-function requireNativeTerms(stageCount: number, terms: string | null | undefined) {
-  if (stageCount > 0 && !terms?.trim()) {
-    throw new ActionError('Native bounties need approved terms before publishing or saving live.')
-  }
+function requirePublicationFields(bounty: unknown) {
+  const parsed = bountyPublicationSchema.safeParse(bounty)
+  if (!parsed.success) throw new ActionError(parsed.error.issues[0]?.message ?? 'Complete the bounty brief before publishing or saving live.')
 }
 
 async function validateAttribution(tx: Prisma.TransactionClient, bountyId: string, draft: { organizationId?: string; logoUrl?: string | null; coverUrl?: string | null }) {
@@ -93,7 +97,7 @@ export const saveBountyDraft = action(
         select: {
           ...publisherAuditFields,
           terms: true, resultsAnnouncedAt: true, cancelledAt: true,
-          stages: { orderBy: { position: 'asc' }, select: { id: true, position: true, title: true, requiresPrevApproval: true, requiresPullRequest: true, approvalLimit: true } },
+          stages: { orderBy: { position: 'asc' }, select: publisherStageFields },
         },
       })
       if (!before || before.cancelledAt || before.resultsAnnouncedAt) throw new ActionError('This bounty changed or is closed for editing. Reload it before continuing.')
@@ -104,8 +108,7 @@ export const saveBountyDraft = action(
         return stage.id !== saved.id || stage.requiresPrevApproval !== saved.requiresPrevApproval || stage.requiresPullRequest !== saved.requiresPullRequest
       }))) throw new ActionError('Stages and their order must stay fixed after a submission.')
 
-      if (stages === undefined && before.stages.length &&
-          before.stages.filter((stage) => stage.requiresPullRequest).length !== Number(!!draft.hubModule)) {
+      if (stages === undefined && draft.hubModule === null && before.stages.some((stage) => stage.requiresPullRequest)) {
         throw new ActionError('Update the bounty stages to match its GitHub requirements.')
       }
       const savedById = new Map(before.stages.map((stage) => [stage.id, stage]))
@@ -114,10 +117,6 @@ export const saveBountyDraft = action(
         const saved = stageId ? savedById.get(stageId) : undefined
         if ((stageId && !saved) || (saved && retainedIds.has(saved.id))) throw new ActionError('Use each saved stage at most once and only on its own bounty.')
         if (saved) retainedIds.add(saved.id)
-        if (index === stages.length - 1 && data.approvalLimit === null &&
-            (!saved || saved.id !== before.stages.at(-1)?.id || saved.approvalLimit !== null)) {
-          throw new ActionError('Set an approval limit for the final stage.')
-        }
         return { saved, data, position: index + 1 }
       })
       const removed = plan ? before.stages.filter((stage) => !retainedIds.has(stage.id)).map((stage) => stage.id) : []
@@ -125,7 +124,12 @@ export const saveBountyDraft = action(
         throw new ActionError('Confirm stage removals by listing exactly the saved stages omitted from the new stage list.')
       }
       if (before.publishedAt) {
-        requireNativeTerms(stages?.length ?? before.stages.length, draft.terms === undefined ? before.terms : draft.terms)
+        requirePublicationFields({
+          ...draft,
+          organizationId: draft.organizationId ?? before.organizationId,
+          terms: draft.terms === undefined ? before.terms : draft.terms,
+          stages: stages ?? before.stages,
+        })
       }
       const changedCaps = activity ? (plan ?? []).flatMap(({ saved, data: { approvalLimit } }) =>
         saved && approvalLimit !== null && approvalLimit !== saved.approvalLimit ? [{ id: saved.id, approvalLimit }] : [],
@@ -198,13 +202,17 @@ export const setBountyPublication = action(
       await lockBounty(tx, id)
       const row = await tx.earnBounty.findUnique({
         where: { id, revision, cancelledAt: null },
-        select: { publishedAt: true, deadline: true, resultsAnnouncedAt: true, terms: true, _count: { select: { stages: true } } },
+        select: {
+          ...publisherAuditFields, resultsAnnouncedAt: true, description: true, deliverables: true,
+          participation: true, participationUrl: true, terms: true,
+          stages: { orderBy: { position: 'asc' }, select: publisherStageFields },
+        },
       })
       if (!row) throw new ActionError('This bounty changed. Reload it before continuing.')
       const now = new Date()
       const error = publicationError(row.publishedAt, row.deadline, publish, now)
       if (error) throw new ActionError(error)
-      if (publish) requireNativeTerms(row._count.stages, row.terms)
+      if (publish) requirePublicationFields(row)
       if (!publish && (row.resultsAnnouncedAt || await tx.earnSubmission.findFirst({ where: { stage: { bountyId: id } }, select: { id: true } }))) {
         throw new ActionError('This bounty has recorded activity and must stay published.')
       }
