@@ -76,7 +76,7 @@ function visibleForm(termsVersion: number, eligibleParents?: Parameters<typeof S
     eligibleParents,
   })
   const checkbox = findElement(form, (element) => element.props.id === 'earn-terms')
-  const label = findElement(form, (element) => element.type === 'summary')
+  const label = findElement(form, (element) => element.props.id === 'earn-bounty-terms-heading')
   const submit = findElement(form, (element) => element.type === 'form')?.props.onSubmit
   if (!checkbox?.props.onCheckedChange || !label || !submit) throw new Error('Submission form consent controls are unavailable')
   expect(Children.toArray(label.props.children).join('')).toContain(`version ${termsVersion}`)
