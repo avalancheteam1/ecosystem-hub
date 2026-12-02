@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ClipboardCheck, FolderGit2, LayoutDashboard, LogOut, Shield, Trophy, UserRound } from 'lucide-react'
@@ -15,8 +16,9 @@ import {
 } from '@/components/ui/dropdown-menu'
 
 export type UserMenuUser = { name: string; email: string; image: string | null; showAdmin: boolean; showJudging: boolean; showManage: boolean }
+export type AccountLink = { href: string; label: string; icon: ReactNode }
 
-export function UserMenu({ user }: { user: UserMenuUser }) {
+export function UserMenu({ user, extraLinks }: { user: UserMenuUser; extraLinks: AccountLink[] }) {
   const router = useRouter()
   return (
     <DropdownMenu>
@@ -41,6 +43,11 @@ export function UserMenu({ user }: { user: UserMenuUser }) {
         <DropdownMenuItem asChild>
           <Link href="/projects"><FolderGit2 aria-hidden /> Your projects</Link>
         </DropdownMenuItem>
+        {extraLinks.map(({ href, label, icon }) => (
+          <DropdownMenuItem key={href} asChild className="min-h-11">
+            <Link href={href}>{icon} {label}</Link>
+          </DropdownMenuItem>
+        ))}
         {user.showJudging && (
           <DropdownMenuItem asChild>
             <Link href="/judge"><ClipboardCheck aria-hidden /> Judging</Link>

@@ -7,9 +7,9 @@ export function EarnCatalogViews({ filters, view, page }: { filters: EarnFilters
   return (
     <nav aria-label="Bounty display" className="flex gap-1">
       {([{ value: 'grid', label: 'Grid', Icon: LayoutGrid }, { value: 'list', label: 'List', Icon: List }] as const).map(({ value, label, Icon }) => (
-        <Button key={value} asChild variant={view === value ? 'secondary' : 'outline'} className="min-h-11">
-          <Link href={earnFilterHref(filters, {}, value, page)} aria-current={view === value ? 'true' : undefined} scroll={false}>
-            <Icon aria-hidden /> {label}
+        <Button key={value} asChild variant={view === value ? 'secondary' : 'outline'} className="h-11 w-11 sm:w-auto">
+          <Link href={earnFilterHref(filters, {}, value, page)} aria-label={label} aria-current={view === value ? 'true' : undefined} scroll={false}>
+            <Icon aria-hidden /> <span className="hidden sm:inline">{label}</span>
           </Link>
         </Button>
       ))}
