@@ -5,7 +5,7 @@ type WorkflowQueries = typeof import('@/app/(site)/earn/_lib/workflow-queries')
 const { listReviewQueue } = vi.hoisted(() => ({ listReviewQueue: vi.fn<WorkflowQueries['listReviewQueue']>() }))
 vi.mock('@/app/(site)/earn/_lib/workflow-queries', () => ({
   EARN_REVIEW_SORTS: ['contributor', 'bounty', 'stage', 'revision', 'status', 'updated'],
-  getResultsForPublishing: vi.fn(async () => ({ submitted: 8, rows: [], total: 0, hasMore: false })),
+  getResultsForPublishing: vi.fn(async () => ({ submitted: 8, selected: 0, rows: [], total: 0, hasMore: false })),
   listPrivateSelections: vi.fn(async () => ({ rows: [], total: 42, hasMore: false })),
   listReviewQueue,
 }))
@@ -22,7 +22,8 @@ vi.mock('@/app/(site)/earn/_lib/result-notices', () => ({ approvedNoticeCopy: ()
 vi.mock('@/app/admin/earn/_components/bounty-form', () => ({ BountyForm: () => null }))
 vi.mock('@/app/admin/earn/_components/publication-button', () => ({ PublicationButton: () => null }))
 vi.mock('@/app/admin/earn/_components/intake-button', () => ({ IntakeButton: () => null }))
-vi.mock('@/app/admin/earn/_components/results-action', () => ({ ResultsAction: () => null }))
+vi.mock('@/app/admin/earn/_components/results-action', () => ({ ResultsAction: vi.fn(() => null) }))
+vi.mock('@/app/admin/earn/_components/request-payout-wallet-button', () => ({ RequestPayoutWalletButton: vi.fn(() => null) }))
 vi.mock('@/app/admin/earn/_components/review-form', () => ({ RemoveSelection: () => null }))
 vi.mock('@/app/admin/earn/review/status-filter', async (original) => ({
   ReviewStatusFilter: vi.fn((await original<typeof import('@/app/admin/earn/review/status-filter')>()).ReviewStatusFilter),
@@ -38,7 +39,10 @@ vi.mock('next/navigation', async (original) => ({
 import ReviewQueue from '@/app/admin/earn/review/page'
 import { ReviewStatusFilter } from '@/app/admin/earn/review/status-filter'
 import ManageBountyPage from '@/app/admin/earn/[id]/page'
-import { listPrivateSelections } from '@/app/(site)/earn/_lib/workflow-queries'
+import { getResultsForPublishing, listPrivateSelections } from '@/app/(site)/earn/_lib/workflow-queries'
+import { getBountyForPublishing } from '@/app/(site)/earn/_lib/queries'
+import { ResultsAction } from '@/app/admin/earn/_components/results-action'
+import { RequestPayoutWalletButton } from '@/app/admin/earn/_components/request-payout-wallet-button'
 import { requirePermission } from '@/lib/guards'
 import type { Permission } from '@/lib/permissions'
 
@@ -101,4 +105,35 @@ it('only reads and renders the private selection count for publishers with revie
   const finalizerHtml = renderToStaticMarkup(await ManageBountyPage(props))
   expect(finalizerHtml).toContain('42 privately selected')
   expect(listPrivateSelections).toHaveBeenCalledWith(bounty, 1)
+})
+
+it('requests a wallet only for an eligible award and holds reward recording while verification is pending', async () => {
+  const announced = new Date('2026-10-12T13:00Z')
+  const address = '0x0000000000000000000000000000000000000001'
+  const award = {
+    reward: 'Test reward', rewardNote: null, rewardedAt: null,
+    payoutWalletRequestedAt: null, payoutWalletVerifiedAt: null, payoutWalletAddress: null,
+    submission: { id: entry.id, contributor: entry.contributor },
+  }
+  vi.mocked(requirePermission).mockResolvedValueOnce(staff('earn.publish'))
+  const draft = (await getBountyForPublishing(bounty))!
+  vi.mocked(getBountyForPublishing).mockResolvedValueOnce({ ...draft, resultsAnnouncedAt: announced })
+  vi.mocked(getResultsForPublishing).mockResolvedValueOnce({ submitted: 5, selected: 5, total: 5, hasMore: false, rows: [
+    { ...award, id: 'unrequested' },
+    { ...award, id: 'pending', payoutWalletRequestedAt: announced },
+    { ...award, id: 'verified', payoutWalletRequestedAt: announced, payoutWalletVerifiedAt: announced, payoutWalletAddress: address },
+    { ...award, id: 'former', submission: null },
+    { ...award, id: 'recorded', rewardedAt: announced },
+  ] })
+
+  const html = renderToStaticMarkup(await ManageBountyPage({ params: Promise.resolve({ id: bounty }), searchParams: Promise.resolve({}) }))
+  expect(requirePermission).toHaveBeenCalledWith('earn.publish')
+  for (const status of ['Not requested', 'Requested', 'Verified']) expect(html).toContain(`>${status}<`)
+  expect(html).toContain('Avalanche C-Chain')
+  expect(html).toContain(address)
+  expect(html).toContain('aria-label="Copy verified wallet address"')
+  expect(vi.mocked(RequestPayoutWalletButton).mock.calls.map(([props]) => props)).toEqual([{ id: 'unrequested', bountyId: bounty }])
+  expect(vi.mocked(ResultsAction).mock.calls.map(([props]) => props)).toEqual(
+    ['unrequested', 'verified', 'former'].map((id) => ({ action: 'reward', id, bountyId: bounty })),
+  )
 })
