@@ -17,11 +17,11 @@ export function blankStage(key: string, title = ''): DraftStage {
   return { key, title, deliverables: '', requiresPrevApproval: true, requiresPullRequest: false, submissionPolicy: 'resubmit', approvalLimit: null }
 }
 
-export function StageFields({ enabled, onEnabled, onConfirmExternal, stages, onStages, onRemove, feature, terms, onTermsChange, termsMissing, published, locked, finalCapRequired }: {
+export function StageFields({ enabled, onEnabled, onConfirmExternal, stages, onStages, onRemove, feature, terms, onTermsChange, termsMissing, published, locked }: {
   enabled: boolean; onEnabled: (value: boolean) => void; onConfirmExternal?: () => void
   stages: DraftStage[]; onStages: (stages: DraftStage[]) => void; onRemove: (stage: DraftStage) => void
   feature: boolean; terms: string; onTermsChange: (value: string) => void; termsMissing: boolean
-  published: boolean; locked: boolean; finalCapRequired: boolean
+  published: boolean; locked: boolean
 }) {
   const prStage = stages.find((stage) => stage.requiresPullRequest)?.key ?? stages.at(-1)?.key
   function edit(key: string, change: Partial<EarnStageInput>) {
@@ -52,7 +52,8 @@ export function StageFields({ enabled, onEnabled, onConfirmExternal, stages, onS
       {locked && <p className="text-sm text-fg-muted">After a submission, you can edit stage titles, deliverables, limits and submission policies. Stage order and requirements stay fixed.</p>}
       {enabled && (
         <div className="mt-4 space-y-5">
-          <MarkdownField id="earn-terms" label={published ? 'Additional terms' : 'Additional terms (optional)'} value={terms} onChange={onTermsChange} maxLength={6000} rows={4} required={published} />
+          {!published && <p className="text-sm text-fg-muted">To publish with Hub submissions, add approved terms, a title, deliverables and a submission policy for every stage, and the maximum number of awards for the final stage.</p>}
+          <MarkdownField id="earn-terms" label="Additional terms" value={terms} onChange={onTermsChange} maxLength={6000} rows={4} required={published} />
           {termsMissing && <p id="earn-terms-error" tabIndex={-1} role="alert" className="text-sm text-destructive">Add the approved terms before saving a live bounty that accepts submissions in the Hub.</p>}
           {feature && <Field id="earn-pr-stage" label="Stage that collects the GitHub pull request">
             <NativeSelect id="earn-pr-stage" value={prStage} disabled={locked} onChange={(event) => onStages(stages.map((stage) => ({ ...stage, requiresPullRequest: stage.key === event.target.value })))}>
@@ -63,7 +64,7 @@ export function StageFields({ enabled, onEnabled, onConfirmExternal, stages, onS
             {stages.map((stage, index) => {
               const field = `earn-stage-${stage.key}`
               const final = index === stages.length - 1
-              const capRequired = final && finalCapRequired
+              const capRequired = final && published
               return <li key={stage.key} className="space-y-4 rounded-lg border border-line bg-surface-1 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3>Stage {index + 1}{final ? ' · Final' : ''}</h3>
@@ -78,10 +79,10 @@ export function StageFields({ enabled, onEnabled, onConfirmExternal, stages, onS
                     ) : <Button type="button" size="icon" variant="outline" aria-label={`Remove stage ${index + 1}`} onClick={() => onRemove(stage)}><Trash2 /></Button>}
                   </div>}
                 </div>
-                <Field id={`${field}-title`} label="Stage title" required>
-                  <Input id={`${field}-title`} className="h-11" value={stage.title} maxLength={160} required onChange={(event) => edit(stage.key, { title: event.target.value })} />
+                <Field id={`${field}-title`} label="Stage title" required={published}>
+                  <Input id={`${field}-title`} className="h-11" value={stage.title} maxLength={160} required={published} onChange={(event) => edit(stage.key, { title: event.target.value })} />
                 </Field>
-                <MarkdownField id={`${field}-deliverables`} label="Stage deliverables" value={stage.deliverables} onChange={(value) => edit(stage.key, { deliverables: value })} maxLength={6000} rows={2} required={stages.length > 1} />
+                <MarkdownField id={`${field}-deliverables`} label="Stage deliverables" value={stage.deliverables} onChange={(value) => edit(stage.key, { deliverables: value })} maxLength={6000} rows={2} required={published} />
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field id={`${field}-policy`} label="Submission policy">
                     <NativeSelect id={`${field}-policy`} value={stage.submissionPolicy} onChange={(event) => edit(stage.key, { submissionPolicy: event.target.value as EarnStageInput['submissionPolicy'] })}>
@@ -94,7 +95,7 @@ export function StageFields({ enabled, onEnabled, onConfirmExternal, stages, onS
                     <Input id={`${field}-limit`} className="h-11" type="number" min={1} max={1000} step={1} required={capRequired} value={stage.approvalLimit ?? ''}
                       aria-describedby={final ? `${field}-limit-hint` : undefined}
                       onChange={(event) => edit(stage.key, { approvalLimit: event.target.value ? Number(event.target.value) : null })} />
-                    {final && <p id={`${field}-limit-hint`} className="text-sm text-fg-muted">{capRequired ? 'Enter a whole number from 1 to 1,000.' : 'Existing limit may stay blank. To set one, enter a whole number from 1 to 1,000.'}</p>}
+                    {final && <p id={`${field}-limit-hint`} className="text-sm text-fg-muted">Enter a whole number from 1 to 1,000 before publishing.</p>}
                   </Field>
                 </div>
                 {index > 0 && <p className="text-sm text-fg-muted">
