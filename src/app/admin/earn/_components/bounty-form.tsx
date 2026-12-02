@@ -16,7 +16,7 @@ import { utcToZoned } from '@/lib/timezones'
 import { DEFAULT_EARN_ORGANIZATION_ID } from '@/app/(site)/earn/_lib/organizations'
 import { createBountyDraft, saveBountyDraft } from '@/app/(site)/earn/_lib/actions'
 import { blankStage, StageFields, type DraftStage } from './stage-fields'
-import { earnCategories, type EarnStageInput } from '@/app/(site)/earn/_lib/schemas'
+import { earnCategories, isEarnDeadlineSet, type EarnStageInput } from '@/app/(site)/earn/_lib/schemas'
 
 type Draft = {
   revision: number
@@ -43,7 +43,7 @@ export function BountyForm({ id: preallocatedId, initial, organizations, publish
   const router = useRouter()
   const { pending, run } = useActionToast()
   const [id] = useState(preallocatedId)
-  const [deadline, setDeadline] = useState(utcToZoned(initial?.deadline, 'UTC'))
+  const [deadline, setDeadline] = useState(() => utcToZoned(initial && isEarnDeadlineSet(initial.deadline) ? initial.deadline : undefined, 'UTC'))
   const savedStages = initial?.stages
   const [submissions, setSubmissions] = useState<'hub' | 'external' | 'confirmed-external'>(!initial || initial.stages.length > 0 ? 'hub' : 'external')
   const native = submissions === 'hub'
@@ -53,7 +53,7 @@ export function BountyForm({ id: preallocatedId, initial, organizations, publish
   const [stages, setStages] = useState<DraftStage[]>(() => initial?.stages.length
     ? initial.stages.map((stage) => ({ ...stage, key: stage.id }))
     : [blankStage('first', 'Submission')])
-  const [feature, setFeature] = useState(Boolean(initial?.hubModule))
+  const [feature, setFeature] = useState(initial ? initial.hubModule !== null : false)
   const [coverUrl, setCoverUrl] = useState(initial?.coverUrl ?? null)
   const [markdown, setMarkdown] = useState({
     description: initial?.description ?? '',
@@ -78,8 +78,6 @@ export function BountyForm({ id: preallocatedId, initial, organizations, publish
     if (stageId) setRemovedStageIds((current) => current.includes(stageId) ? current : [...current, stageId])
   }
 
-  const savedFinal = initial?.stages.at(-1)
-  const finalCapRequired = !savedFinal || savedFinal.approvalLimit !== null || stages.at(-1)?.id !== savedFinal.id
   const defaultOrganization = organizations.find((org) => org.id === DEFAULT_EARN_ORGANIZATION_ID)
   const savedOrganizationUnavailable = initial && !organizations.some((org) => org.id === initial.organizationId)
 
@@ -105,9 +103,9 @@ export function BountyForm({ id: preallocatedId, initial, organizations, publish
         participationUrl: text('participationUrl') || null,
         reward: text('reward'),
         category: text('category') as typeof earnCategories[number],
-        deadline: toUtcIso(deadline, 'UTC'),
+        deadline: deadline ? toUtcIso(deadline, 'UTC') || deadline : null,
         hubModule: feature ? text('hubModule') : null,
-        githubIssueUrl: feature ? text('githubIssueUrl') : null,
+        githubIssueUrl: feature ? text('githubIssueUrl') || null : null,
         terms,
         organizationId: organizationId && organizationId !== initial?.organizationId ? organizationId : undefined,
         coverUrl: initial && coverUrl === initial.coverUrl ? undefined : coverUrl,
@@ -136,26 +134,28 @@ export function BountyForm({ id: preallocatedId, initial, organizations, publish
     }}>
       <SectionCard title="Bounty brief">
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field id="title" label="Title" required className="sm:col-span-2"><Input id="title" name="title" defaultValue={initial?.title} maxLength={160} required className="h-11" /></Field>
+          {!published && <p className="text-sm text-fg-muted sm:col-span-2">You can save an incomplete draft. Before publishing, complete the brief, choose an issuer and work type, set a future UTC deadline, and provide details for the selected submission mode.</p>}
+          <Field id="title" label="Title" required={published} className="sm:col-span-2"><Input id="title" name="title" defaultValue={initial?.title} maxLength={160} required={published} className="h-11" /></Field>
           <Field id="earn-organization" label="Organization" className="sm:col-span-2">
             <NativeSelect id="earn-organization" name="organizationId" defaultValue={initial?.organizationId ?? defaultOrganization?.id ?? ''}>
               {!initial && !defaultOrganization && <option value="">team1 (default)</option>}
               {savedOrganizationUnavailable && <option value={initial.organizationId}>{initial.organization.name} (current)</option>}
               {organizations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
             </NativeSelect>
-            <p className="text-sm text-fg-muted">The issuer’s logo is shared by its bounties. <Link href="/admin/earn/organizations" className="underline underline-offset-4">Manage organization logos</Link></p>
+            <p className="text-sm text-fg-muted">The optional issuer logo is shared by its bounties. <Link href="/admin/earn/organizations" className="underline underline-offset-4">Manage organization logos</Link></p>
           </Field>
           <ImageUploadField kind="earn-cover" ownerId={id} value={coverUrl} onChange={setCoverUrl} label="Bounty cover (optional)" className="sm:col-span-2" />
           <div className="space-y-5 sm:col-span-2">
-            <MarkdownField id="description" label="Description" value={markdown.description} onChange={(value) => editMarkdown('description', value)} maxLength={6000} rows={4} required />
-            <MarkdownField id="deliverables" label="Deliverables" value={markdown.deliverables} onChange={(value) => editMarkdown('deliverables', value)} maxLength={6000} rows={3} required />
-            <MarkdownField id="participation" label="How to participate" hint="Explain where contributors should send their work and include any applicable terms." value={markdown.participation} onChange={(value) => editMarkdown('participation', value)} maxLength={4000} rows={3} required />
+            <MarkdownField id="description" label="Description" value={markdown.description} onChange={(value) => editMarkdown('description', value)} maxLength={6000} rows={4} required={published} />
+            <MarkdownField id="deliverables" label="Deliverables" value={markdown.deliverables} onChange={(value) => editMarkdown('deliverables', value)} maxLength={6000} rows={3} required={published} />
+            <MarkdownField id="participation" label="How to participate" hint="Explain where contributors should send their work and include any applicable terms." value={markdown.participation} onChange={(value) => editMarkdown('participation', value)} maxLength={4000} rows={3} required={published} />
           </div>
-          <Field id="participation-url" label="Participation link (optional)" className="sm:col-span-2">
-            <Input id="participation-url" name="participationUrl" type="url" defaultValue={initial?.participationUrl ?? ''} maxLength={2000} className="h-11" />
+          <Field id="participation-url" label={native ? 'Participation link (optional)' : 'External participation link'} required={published && !native} className="sm:col-span-2">
+            <Input id="participation-url" name="participationUrl" type="url" defaultValue={initial?.participationUrl ?? ''} maxLength={2000} required={published && !native} className="h-11" />
+            {!native && <p className="text-sm text-fg-muted">An HTTPS link is required to publish an external bounty.</p>}
           </Field>
-          <Field id="reward" label="Reward" required><Input id="reward" name="reward" defaultValue={initial?.reward} maxLength={160} required className="h-11" /></Field>
-          <Field id="deadline" label="Deadline" required><DateTimeInput id="deadline" value={deadline} onChange={setDeadline} timeZone="UTC" required /></Field>
+          <Field id="reward" label="Reward" required={published}><Input id="reward" name="reward" defaultValue={initial?.reward} maxLength={160} required={published} className="h-11" /></Field>
+          <Field id="deadline" label="Deadline" required={published}><DateTimeInput id="deadline" value={deadline} onChange={setDeadline} timeZone="UTC" required={published} /></Field>
           <Field id="category" label="Work type">
             <NativeSelect id="category" name="category" defaultValue={initial?.category ?? 'Development'}>{earnCategories.map((category) => <option key={category}>{category}</option>)}</NativeSelect>
           </Field>
@@ -167,12 +167,12 @@ export function BountyForm({ id: preallocatedId, initial, organizations, publish
           </Field>
           {feature && (
             <>
-              <Field id="hub-module" label="Hub module" required>
-                <Input id="hub-module" name="hubModule" defaultValue={initial?.hubModule ?? ''} maxLength={160} required className="h-11" />
+              <Field id="hub-module" label="Hub module" required={published}>
+                <Input id="hub-module" name="hubModule" defaultValue={initial?.hubModule ?? ''} maxLength={160} required={published} className="h-11" />
               </Field>
-              <Field id="github-issue" label="Public GitHub issue" required>
-                <Input id="github-issue" name="githubIssueUrl" type="url" defaultValue={initial?.githubIssueUrl ?? ''} maxLength={500} required className="h-11" />
-                <p className="text-sm text-fg-muted">Verify the issue is accessible while signed out and approved for public sharing.</p>
+              <Field id="github-issue" label="Public GitHub issue" required={published}>
+                <Input id="github-issue" name="githubIssueUrl" type="url" defaultValue={initial?.githubIssueUrl ?? ''} maxLength={500} required={published} className="h-11" />
+                <p className="text-sm text-fg-muted">Hub features need both a module and an issue to publish. Verify the issue is accessible while signed out and approved for public sharing.</p>
               </Field>
             </>
           )}
@@ -184,7 +184,7 @@ export function BountyForm({ id: preallocatedId, initial, organizations, publish
         terms={markdown.terms} termsMissing={termsMissing} onTermsChange={(value) => {
           editMarkdown('terms', value)
           setTermsMissing(false)
-        }} published={published} locked={stagesLocked} finalCapRequired={finalCapRequired} />
+        }} published={published} locked={stagesLocked} />
       <Button type="submit" disabled={pending}>{pending ? 'Saving…' : published ? 'Save changes' : 'Save draft'}</Button>
     </form>
   )
