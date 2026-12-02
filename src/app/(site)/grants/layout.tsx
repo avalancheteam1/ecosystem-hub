@@ -1,10 +1,7 @@
 import type { ReactNode } from 'react'
 import Image from 'next/image'
-import { getCurrentUser } from '@/lib/session'
-import { DiscoveryNav } from './_components/discovery-nav'
 
-export default async function GrantsLayout({ children }: { children: ReactNode }) {
-  const signedIn = Boolean(await getCurrentUser())
+export default function GrantsLayout({ children }: { children: ReactNode }) {
   return (
     <div className="relative isolate">
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[clamp(31rem,56vw,47rem)] overflow-hidden">
@@ -18,7 +15,6 @@ export default async function GrantsLayout({ children }: { children: ReactNode }
           </h1>
           <p className="max-w-[34ch] text-lg text-fg-heading sm:text-2xl">Funding for your next milestone on Avalanche.</p>
         </header>
-        <DiscoveryNav signedIn={signedIn} />
         {children}
       </div>
     </div>
