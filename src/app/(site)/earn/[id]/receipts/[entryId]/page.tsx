@@ -8,6 +8,7 @@ import { SectionCard } from '@/components/section-card'
 import { Button } from '@/components/ui/button'
 import { pageParam } from '@/lib/params'
 import { cn } from '@/lib/utils'
+import { PayoutWallet } from '../../../_components/payout-wallet'
 import { RevisionEvidence } from '../../../_components/revision-evidence'
 import { SubmissionForm } from '../../../_components/submission-form'
 import { SubmissionLineage } from '../../../_components/submission-lineage'
@@ -50,7 +51,23 @@ export default async function ReceiptPage({ params, searchParams }: {
       <PageHeader title="Your submission" description={`${stage.title} · revision ${entry.revision}`}><SubmissionStatusPill label={status} /></PageHeader>
       <div className="space-y-6">
         {bounty.cancelledAt && <SectionCard title="Bounty cancelled"><p>{bounty.title} is closed. Your submission and its history are still available.</p></SectionCard>}
-        {entry.award && <SectionCard title="Your award"><p className="break-words">{entry.award.reward}</p><p className="mt-2 text-sm">{entry.award.rewardedAt ? 'External reward recorded' : 'Awaiting external reward'}</p></SectionCard>}
+        {entry.award && (
+          <SectionCard title="Your award">
+            <p className="break-words">{entry.award.reward}</p>
+            <p className="mt-2 text-sm">{entry.award.rewardedAt ? 'External reward recorded' : 'Awaiting external reward'}</p>
+            {bounty.resultsAnnouncedAt && status === 'Awarded' && entry.award.payoutWalletRequestedAt && (
+              <PayoutWallet
+                key={entry.id}
+                bountyId={id}
+                submissionId={entry.id}
+                payoutWalletRequestedAt={entry.award.payoutWalletRequestedAt}
+                payoutWalletAddress={entry.award.payoutWalletAddress}
+                payoutWalletVerifiedAt={entry.award.payoutWalletVerifiedAt}
+                rewardedAt={entry.award.rewardedAt}
+              />
+            )}
+          </SectionCard>
+        )}
         <SubmissionLineage entries={entry.lineage} hrefPrefix={`/earn/${id}/receipts`} />
         <div className={cn('grid gap-6', editing && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start')}>
           <div id="submission-history" role="region" aria-label="Revision history" tabIndex={-1} className="min-w-0 scroll-mt-20">
