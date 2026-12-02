@@ -18,9 +18,9 @@ function LinkValue({ value, label, x = false, allowHandle = false }: { value: st
   if (!href) return !value ? '-' : allowHandle && !grantUrlHasCredentials(value) ? value : 'Link unavailable'
   const text = x ? href : value
   return (
-    <span className="flex items-center gap-2">
+    <span className="flex items-start gap-1 leading-6">
       <a href={href} className="min-w-0 wrap-anywhere underline underline-offset-4" target="_blank" rel="noopener noreferrer nofollow">{text}</a>
-      <CopyButton size="icon" value={text} label={`Copy ${label}`} />
+      <CopyButton size="icon" className="-my-2.5" value={text} label={`Copy ${label}`} />
     </span>
   )
 }
@@ -69,12 +69,12 @@ export function GrantCaseDetails({ grant, staff = false, canAct }: { grant: Gran
         </SectionCard>
       ) : (
         <>
-          <SectionCard title="Application details">
-            <dl className="grid gap-4 sm:grid-cols-2">
+          <SectionCard title="Application details" className="@container">
+            <dl className="grid gap-x-6 gap-y-4 @sm:grid-cols-2 @2xl:grid-cols-3">
               {caseFields.map(([key, title, link]) => (grant.answers[key] || key !== 'telegram' && key !== 'extraUrl') && (
                 <div key={key} className="min-w-0">
                   <dt className="text-sm text-fg-muted">{title}</dt>
-                  <dd className="mt-1 whitespace-pre-wrap break-words text-fg-body">{link ? <LinkValue value={grant.answers[key]} label={title} x={link === 'x'} allowHandle={key === 'telegram'} /> : grant.answers[key] || '-'}</dd>
+                  <dd className="mt-1 whitespace-pre-wrap break-words leading-6 text-fg-body">{link ? <LinkValue value={grant.answers[key]} label={title} x={link === 'x'} allowHandle={key === 'telegram'} /> : grant.answers[key] || '-'}</dd>
                 </div>
               ))}
             </dl>
