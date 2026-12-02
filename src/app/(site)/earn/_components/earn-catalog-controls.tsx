@@ -1,13 +1,16 @@
 import Link from 'next/link'
 import { LayoutGrid, List } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { earnFilterHref, earnStatusLabels, earnTypeLabels, type EarnFilters, type EarnView } from '../_lib/rules'
 
 export function EarnCatalogViews({ filters, view, page }: { filters: EarnFilters; view: EarnView; page: number }) {
   return (
     <nav aria-label="Bounty display" className="flex gap-1">
       {([{ value: 'grid', label: 'Grid', Icon: LayoutGrid }, { value: 'list', label: 'List', Icon: List }] as const).map(({ value, label, Icon }) => (
-        <Button key={value} asChild variant={view === value ? 'secondary' : 'outline'} className="h-11 w-11 sm:w-auto">
+        <Button key={value} asChild variant={view === value ? 'default' : 'outline'} className={cn(
+          'h-11 w-11 sm:w-auto', view === value ? 'font-medium' : 'text-fg-muted hover:border-fg-faint',
+        )}>
           <Link href={earnFilterHref(filters, {}, value, page)} aria-label={label} aria-current={view === value ? 'true' : undefined} scroll={false}>
             <Icon aria-hidden /> <span className="hidden sm:inline">{label}</span>
           </Link>
