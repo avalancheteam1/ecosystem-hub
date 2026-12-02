@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { RequiredMark } from '@/components/field'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -8,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 
 /** Markdown textarea with Write / Preview - use for every Markdown field. */
-export function MarkdownField({ id, label, hint, value, onChange, rows = 8, maxLength, placeholder, required }: {
+export function MarkdownField({ id, label, hint, value, onChange, rows = 8, maxLength, placeholder, required, requiredForPublication }: {
   id: string
   label: string
   hint?: string
@@ -18,6 +19,7 @@ export function MarkdownField({ id, label, hint, value, onChange, rows = 8, maxL
   maxLength?: number
   placeholder?: string
   required?: boolean
+  requiredForPublication?: boolean
 }) {
   // Keep failed preview downloads local so the stale-deploy handler cannot reload the form.
   const [md, setMd] = useState<typeof import('@/components/markdown') | null>(null)
@@ -32,7 +34,7 @@ export function MarkdownField({ id, label, hint, value, onChange, rows = 8, maxL
   return (
     <Tabs defaultValue="write" onValueChange={(tab) => { if (tab === 'preview') load() }}>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <Label htmlFor={id}>{label}</Label>
+        <Label htmlFor={id}>{label}{(required || requiredForPublication) && <RequiredMark forPublication={requiredForPublication} />}</Label>
         <TabsList aria-label={`${label} editor`} className="shrink-0 border border-line group-data-[orientation=horizontal]/tabs:h-auto">
           <TabsTrigger value="write" className="h-auto min-h-11 min-w-11 shrink-0">Write</TabsTrigger>
           <TabsTrigger value="preview" className="h-auto min-h-11 min-w-11 shrink-0" onPointerEnter={load} onFocus={load}>Preview</TabsTrigger>
