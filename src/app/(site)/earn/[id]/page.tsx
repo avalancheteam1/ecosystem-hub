@@ -43,20 +43,20 @@ export default async function BountyPage({ params, searchParams }: {
   const status = intake === 'announced' ? 'Results announced' : open ? 'Accepting submissions' : intake === 'paused' ? 'New submissions paused' : 'Submissions closed'
 
   return (
-    <div className="container-page max-w-4xl py-10 sm:py-14 [&_h1]:wrap-anywhere">
+    <div className="container-page py-10 sm:py-14 [&_h1]:wrap-anywhere">
       <BackLink href={`/earn${catalogQuery}`}>{catalogQuery ? 'Back to bounties' : 'All bounties'}</BackLink>
       <div className="mb-3"><BountyAttribution bounty={bounty} /></div>
       <PageHeader title={bounty.title}>
         <StatusPill tone={open ? 'success' : 'neutral'}>{status}</StatusPill>
       </PageHeader>
-      {bounty.coverUrl && <BountyCover src={bounty.coverUrl} sizes="(min-width: 896px) 848px, 100vw" className="mb-6 rounded-xl border border-line" />}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
-          <SectionCard title="The bounty"><Markdown className="wrap-anywhere">{bounty.description}</Markdown></SectionCard>
-          <SectionCard title="What to deliver"><Markdown className="wrap-anywhere">{bounty.deliverables}</Markdown></SectionCard>
+          {bounty.coverUrl && <BountyCover src={bounty.coverUrl} sizes="(min-width: 1280px) 888px, (min-width: 1024px) calc(100vw - 392px), (min-width: 640px) calc(100vw - 48px), calc(100vw - 32px)" className="rounded-xl border border-line" />}
+          <SectionCard title="The bounty"><Markdown className="max-w-[70ch] wrap-anywhere">{bounty.description}</Markdown></SectionCard>
+          <SectionCard title="What to deliver"><Markdown className="max-w-[70ch] wrap-anywhere">{bounty.deliverables}</Markdown></SectionCard>
           {bounty.resultsAnnouncedAt && <SectionCard title="Results announced">
             <p>{awardCount ? `${awardCount} ${awardCount === 1 ? 'award' : 'awards'}` : 'No awards were selected.'}</p>
-            {bounty.resultsNote && <Markdown className="mt-2 wrap-anywhere">{bounty.resultsNote}</Markdown>}
+            {bounty.resultsNote && <Markdown className="mt-2 max-w-[70ch] wrap-anywhere">{bounty.resultsNote}</Markdown>}
             <p className="mt-2 text-sm text-fg-muted">Contributors can check their own submissions for award details.</p>
           </SectionCard>}
           {intake === 'paused' && <p className="text-sm text-fg-body">New submissions are paused.{bounty.stages.length > 0 && ' Eligible revisions can still be submitted from your receipts.'}</p>}
@@ -65,7 +65,7 @@ export default async function BountyPage({ params, searchParams }: {
           ) : <SectionCard title="How to participate">
             {open ? (
               <>
-                <Markdown className="wrap-anywhere">{bounty.participation}</Markdown>
+                <Markdown className="max-w-[70ch] wrap-anywhere">{bounty.participation}</Markdown>
                 {bounty.participationUrl && (
                   <a href={bounty.participationUrl} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex min-h-11 items-center gap-2 underline underline-offset-4">
                     Open participation link <ExternalLink className="size-4" aria-hidden /><span className="sr-only"> (opens in a new tab)</span>

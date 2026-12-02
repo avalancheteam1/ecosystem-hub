@@ -19,5 +19,5 @@ export function ReceiptFocus({ editing, children }: { editing: boolean; children
     destination?.focus()
   }, [editing])
 
-  return <div ref={root} className="container-page max-w-4xl py-10">{children}</div>
+  return <div ref={root} className="container-page py-10 sm:py-14">{children}</div>
 }
