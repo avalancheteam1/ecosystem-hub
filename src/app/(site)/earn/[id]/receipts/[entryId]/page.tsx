@@ -7,6 +7,7 @@ import { Pager } from '@/components/layout/pager'
 import { SectionCard } from '@/components/section-card'
 import { Button } from '@/components/ui/button'
 import { pageParam } from '@/lib/params'
+import { cn } from '@/lib/utils'
 import { RevisionEvidence } from '../../../_components/revision-evidence'
 import { SubmissionForm } from '../../../_components/submission-form'
 import { SubmissionLineage } from '../../../_components/submission-lineage'
@@ -50,35 +51,39 @@ export default async function ReceiptPage({ params, searchParams }: {
         {bounty.cancelledAt && <SectionCard title="Bounty cancelled"><p>{bounty.title} is closed. Your submission and its history are still available.</p></SectionCard>}
         {entry.award && <SectionCard title="Your award"><p className="break-words">{entry.award.reward}</p><p className="mt-2 text-sm">{entry.award.rewardedAt ? 'External reward recorded' : 'Awaiting external reward'}</p></SectionCard>}
         <SubmissionLineage entries={entry.lineage} hrefPrefix={`/earn/${id}/receipts`} />
-        <div id="submission-history" role="region" aria-label="Revision history" tabIndex={-1} className="scroll-mt-20">
-          <SectionCard title="Revision history" actions={editAction || entry.canWithdraw ? (
-            <>
-              {editAction}
-              {entry.canWithdraw && <WithdrawButton key={entry.version} bountyId={id} id={entry.id} version={entry.version} />}
-            </>
-          ) : undefined}>
-            {entry.revisions.length === 0 && <p>No revisions on this page.</p>}
-            <ol className="space-y-4">{entry.revisions.map((item) => (
-              <li key={item.number} className="rounded-lg border border-line p-4">
-                <h3 className="mb-2">Revision {item.number}</h3>
-                <RevisionEvidence revision={item} />
-                {entry.reviews.filter((review) => review.revision === item.number && review.feedback).map((review) => (
-                  <p key={review.id} className="mt-2 whitespace-pre-wrap break-words">{submissionLabels[review.decision]} · {review.feedback}</p>
-                ))}
-              </li>
-            ))}</ol>
-            <div className="[&_a]:min-h-11 [&_a]:min-w-11"><Pager page={page} hasMore={entry.hasMore} params={{}} /></div>
-          </SectionCard>
-        </div>
-        {editing && (
-          <div id="edit-submission" tabIndex={-1} className="scroll-mt-20 [&_textarea]:scroll-mt-20">
-            <SectionCard title="Revise your submission" actions={
-              <Button asChild variant="outline"><Link href={`${receiptPage}#edit-submission-link`}>Cancel</Link></Button>
-            }>
-              <SubmissionForm key={entry.version} bountyId={id} stageId={stage.id} requiresPullRequest={stage.requiresPullRequest} githubIssueUrl={bounty.githubIssueUrl} termsVersion={bounty.termsVersion} {...editing} />
+        <div className={cn('grid gap-6', editing && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start')}>
+          <div id="submission-history" role="region" aria-label="Revision history" tabIndex={-1} className="min-w-0 scroll-mt-20">
+            <SectionCard title="Revision history" actions={editAction || entry.canWithdraw ? (
+              <>
+                {editAction}
+                {entry.canWithdraw && <WithdrawButton key={entry.version} bountyId={id} id={entry.id} version={entry.version} />}
+              </>
+            ) : undefined}>
+              {entry.revisions.length === 0 && <p>No revisions on this page.</p>}
+              <ol className="space-y-4">{entry.revisions.map((item) => (
+                <li key={item.number} className="rounded-lg border border-line p-4">
+                  <h3 className="mb-2">Revision {item.number}</h3>
+                  <div className="max-w-[70ch]">
+                    <RevisionEvidence revision={item} />
+                    {entry.reviews.filter((review) => review.revision === item.number && review.feedback).map((review) => (
+                      <p key={review.id} className="mt-2 whitespace-pre-wrap wrap-anywhere">{submissionLabels[review.decision]} · {review.feedback}</p>
+                    ))}
+                  </div>
+                </li>
+              ))}</ol>
+              <div className="[&_a]:min-h-11 [&_a]:min-w-11"><Pager page={page} hasMore={entry.hasMore} params={{}} /></div>
             </SectionCard>
           </div>
-        )}
+          {editing && (
+            <div id="edit-submission" tabIndex={-1} className="min-w-0 scroll-mt-20 [&_textarea]:scroll-mt-20">
+              <SectionCard title="Revise your submission" actions={
+                <Button asChild variant="outline"><Link href={`${receiptPage}#edit-submission-link`}>Cancel</Link></Button>
+              }>
+                <SubmissionForm key={entry.version} bountyId={id} stageId={stage.id} requiresPullRequest={stage.requiresPullRequest} githubIssueUrl={bounty.githubIssueUrl} termsVersion={bounty.termsVersion} {...editing} />
+              </SectionCard>
+            </div>
+          )}
+        </div>
       </div>
     </ReceiptFocus>
   )
