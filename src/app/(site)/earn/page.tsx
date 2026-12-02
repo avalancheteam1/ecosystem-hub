@@ -2,7 +2,6 @@ import type { Metadata } from 'next'
 import { EmptyState } from '@/components/empty-state'
 import { Pager } from '@/components/layout/pager'
 import { SearchForm } from '@/components/layout/search-form'
-import { getCurrentUser } from '@/lib/session'
 import { canonical } from '@/lib/metadata'
 import { withFrom } from '@/lib/params'
 import { cn } from '@/lib/utils'
@@ -28,14 +27,14 @@ export default async function EarnPage({ searchParams }: { searchParams: Promise
   const viewParams: Record<string, string> = list ? { view } : {}
   const catalogParams = { ...filters, ...viewParams }
   const now = new Date()
-  const [{ rows, hasMore }, user] = await Promise.all([listPublicBounties({ ...filters, page }, now), getCurrentUser()])
+  const { rows, hasMore } = await listPublicBounties({ ...filters, page }, now)
 
   return (
-    <EarnDirectory signedIn={!!user}>
-      <SearchForm q={q} placeholder="Search bounties" keep={{ type, status, ...viewParams }} className="w-full max-w-none" />
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 lg:justify-end">
-        <div className="lg:hidden"><EarnFilterMenu filters={filters} view={view} /></div>
+    <EarnDirectory>
+      <div className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] lg:grid-cols-[minmax(0,1fr)_auto]">
+        <SearchForm q={q} placeholder="Search bounties" keep={{ type, status, ...viewParams }} className="mb-0 w-full max-w-none" />
         <EarnCatalogViews filters={filters} view={view} page={page} />
+        <div className="col-span-2 sm:col-span-1 lg:hidden"><EarnFilterMenu filters={filters} view={view} /></div>
       </div>
       <div className="grid gap-4 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-6">
         <EarnCatalogFilters filters={filters} view={view} />
