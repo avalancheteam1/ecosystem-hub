@@ -12,17 +12,18 @@ const stageFields = {
   requiresPullRequest: true, submissionPolicy: true, approvalLimit: true,
 } satisfies Prisma.EarnStageSelect
 const cardFields = {
-  id: true, title: true, category: true, deadline: true, reward: true, hubModule: true, resultsAnnouncedAt: true,
+  id: true, title: true, category: true, deadline: true, reward: true, hubModule: true, pausedAt: true, resultsAnnouncedAt: true,
   coverUrl: true, logoUrl: true, organization: { select: { name: true, logoUrl: true } },
 } satisfies Prisma.EarnBountySelect
 
 export async function listPublicBounties(filters: ReturnType<typeof earnCatalogFilters>, now: Date) {
   const search = filters.q ? { contains: escapeSearchTerm(filters.q), mode: 'insensitive' as const } : null
+  const accepting = { deadline: { gt: now }, pausedAt: null } satisfies Prisma.EarnBountyWhereInput
   const rows = await prisma.earnBounty.findMany({
     where: {
       ...published,
-      ...(filters.status === 'open' ? { deadline: { gt: now }, resultsAnnouncedAt: null } : {}),
-      ...(filters.status === 'closed' ? { deadline: { lte: now }, resultsAnnouncedAt: null } : {}),
+      ...(filters.status === 'open' ? { ...accepting, resultsAnnouncedAt: null } : {}),
+      ...(filters.status === 'closed' ? { NOT: accepting, resultsAnnouncedAt: null } : {}),
       ...(filters.status === 'announced' ? { resultsAnnouncedAt: { not: null } } : {}),
       ...(filters.type === 'all' ? {} : { hubModule: filters.type === 'standard' ? null : { not: null } }),
       ...(search ? { OR: [{ title: search }, { hubModule: search }] } : {}),

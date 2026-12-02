@@ -17,6 +17,8 @@ vi.mock('@/lib/flag-store', () => ({ requireFlag: mocks.requireFlag }))
 vi.mock('@/lib/mailer', () => ({ sendMail: vi.fn() }))
 
 import { announceAwards, cancelEarnBounty, recordEarnReward, reviewStage, reviseStage, submitStage, withdrawStage } from '@/app/(site)/earn/_lib/workflow-actions'
+import { setBountyIntake } from '@/app/(site)/earn/_lib/intake-actions'
+import { earnIntakeStatus } from '@/app/(site)/earn/_lib/intake-rules'
 import { ActionError } from '@/lib/action-error'
 import { rateLimit } from '@/lib/rate-limit'
 import { securityEvent } from '@/lib/security-events'
@@ -27,6 +29,7 @@ const stageId = '4f1a1aff-0e83-47df-b238-58c04948beac'
 const selectedReviewId = 'synthetic-review-1'
 const reviewer = { id: 'staff', isSuperAdmin: false, permissions: new Set(['earn.review']) }
 const contributor = { id: 'contributor', isSuperAdmin: false, permissions: new Set() }
+const publisher = { id: 'publisher', isSuperAdmin: false, permissions: new Set(['earn.publish']) }
 const entry = {
   status: 'pending', revision: 2, version: 4, ownerVersion: 4, stageId, contributorId: 'contributor',
   updatedAt: new Date('2026-11-23T12:00:00Z'),
@@ -34,7 +37,7 @@ const entry = {
 const review = { id, bountyId, version: 4, decision: 'approved' as const, feedback: 'Visible later', internalNote: 'Staff only' }
 const bounty = {
   deadline: new Date(0), terms: 'Current terms', termsVersion: 3, reward: 'Mentorship', resultsAnnouncedAt: null, revision: 5,
-  publishedAt: new Date('2026-11-21T12:00:00Z'),
+  publishedAt: new Date('2026-11-21T12:00:00Z'), pausedAt: null,
   updatedAt: new Date('2026-11-22T12:00:00Z'),
   stages: [{ id: stageId, position: 1, title: 'Final work', approvalLimit: 1, submissionPolicy: 'resubmit', requiresPullRequest: false }],
 }
@@ -81,6 +84,80 @@ describe('Earn action boundaries', () => {
     expect(await withdrawStage({ ...ref, reason: 'Withdraw' })).toEqual(expected)
     expect(mocks.requireFlag.mock.calls).toEqual([['earn'], ['earn'], ['earn']])
     expect(mocks.tx).not.toHaveBeenCalled()
+  })
+
+  it('audits a publisher pausing and resuming a public bounty under the bounty lock', async () => {
+    const deadline = new Date(Date.now() + 60_000)
+    mocks.user = publisher
+    mocks.bounty.mockResolvedValue({ ...bounty, deadline })
+    const input = { id: bountyId, revision: 5, pause: true }
+    expect(await setBountyIntake(input)).toMatchObject({ ok: true })
+    expect(mocks.lock.mock.invocationCallOrder[0]).toBeLessThan(mocks.bounty.mock.invocationCallOrder[0])
+    expect(mocks.bounty).toHaveBeenCalledWith(expect.objectContaining({ where: { id: bountyId, publishedAt: { not: null }, cancelledAt: null } }))
+    const pausedAt = mocks.complete.mock.calls[0][0].data.pausedAt as Date
+    expect(mocks.complete).toHaveBeenNthCalledWith(1, { where: { id: bountyId }, data: { pausedAt, revision: { increment: 1 } } })
+    expect(mocks.audit).toHaveBeenNthCalledWith(1, { data: expect.objectContaining({ actorId: publisher.id, action: 'earn.intake.pause', before: { pausedAt: null, revision: 5 }, after: { pausedAt: pausedAt.toISOString(), revision: 6 } }) })
+    mocks.bounty.mockResolvedValue({ ...bounty, deadline, pausedAt, revision: 6 })
+    expect(await setBountyIntake({ ...input, pause: false })).toEqual({ ok: false, error: 'This bounty changed. Reload and try again.' })
+    expect(await setBountyIntake({ ...input, revision: 6 })).toMatchObject({ ok: true })
+    expect(mocks.complete).toHaveBeenCalledTimes(1)
+    expect(await setBountyIntake({ ...input, pause: false, revision: 6 })).toMatchObject({ ok: true })
+    expect(mocks.complete).toHaveBeenNthCalledWith(2, { where: { id: bountyId }, data: { pausedAt: null, revision: { increment: 1 } } })
+    expect(mocks.audit).toHaveBeenNthCalledWith(2, { data: expect.objectContaining({ action: 'earn.intake.resume' }) })
+  })
+
+  it('cannot change intake without publishing permission or reopen an expired, unavailable, or announced bounty', async () => {
+    const input = { id: bountyId, revision: 5, pause: false }
+    expect(await setBountyIntake(input)).toMatchObject({ ok: false })
+    expect(mocks.tx).not.toHaveBeenCalled()
+    mocks.user = publisher
+    mocks.bounty.mockResolvedValueOnce(null)
+    expect(await setBountyIntake(input)).toEqual({ ok: false, error: 'This bounty is unavailable.' })
+    const pausedAt = new Date()
+    const closed = { ok: false, error: 'Intake can only change before the deadline and announcement.' }
+    mocks.bounty.mockResolvedValueOnce({ ...bounty, pausedAt })
+    expect(await setBountyIntake(input)).toEqual(closed)
+    mocks.bounty.mockResolvedValueOnce({ ...bounty, pausedAt, resultsAnnouncedAt: pausedAt, deadline: new Date(Date.now() + 60_000) })
+    expect(await setBountyIntake(input)).toEqual(closed)
+    expect(mocks.complete).not.toHaveBeenCalled()
+    expect(mocks.audit).not.toHaveBeenCalled()
+  })
+
+  it('blocks new entries and continuations but keeps eligible revisions available while paused', async () => {
+    const intakeContributor = { ...contributor, id: 'intake-contributor' }
+    mocks.user = intakeContributor
+    const live = { ...stagedBounty, deadline: new Date(Date.now() + 60_000) }
+    mocks.bounty.mockResolvedValue({ ...live, pausedAt: new Date() })
+    mocks.entry.mockResolvedValue({ ...entry, stageId: ideaStageId, contributorId: intakeContributor.id })
+    const evidence = { notes: 'Work', links: [], pullRequests: [], termsVersion: 3, accepted: true as const }
+    const fresh = { id, bountyId, stageId: ideaStageId, evidence }
+    const revise = { id, bountyId, version: 4, evidence, changeNote: 'Updated' }
+    const paused = { ok: false, error: 'New submissions are paused.' }
+    expect(await submitStage(fresh)).toEqual(paused)
+    expect(await submitStage({ ...fresh, stageId, previousSubmissionId: id })).toEqual(paused)
+    expect(mocks.entry).not.toHaveBeenCalled()
+    expect(mocks.createSubmission).not.toHaveBeenCalled()
+    expect(await reviseStage(revise)).toMatchObject({ ok: true })
+    expect(mocks.createRevision).toHaveBeenCalledWith({ data: expect.objectContaining({ submissionId: id, number: 3 }) })
+    mocks.bounty.mockResolvedValue({ ...live, pausedAt: null })
+    mocks.submissions.mockResolvedValue([])
+    mocks.createSubmission.mockResolvedValue({ count: 1 })
+    expect(await submitStage(fresh)).toMatchObject({ ok: true })
+    const closed = { ok: false, error: 'Submissions are closed.' }
+    mocks.bounty.mockResolvedValue({ ...live, deadline: new Date(0) })
+    expect(await reviseStage(revise)).toEqual(closed)
+    mocks.bounty.mockResolvedValue({ ...live, resultsAnnouncedAt: new Date() })
+    expect(await submitStage(fresh)).toEqual(closed)
+    expect(await reviseStage(revise)).toEqual(closed)
+  })
+
+  it('prioritizes announcement over deadline and deadline over pause in public status', () => {
+    const now = new Date(10)
+    const open = { pausedAt: null, deadline: new Date(11), resultsAnnouncedAt: null }
+    expect(earnIntakeStatus(open, now)).toBe('open')
+    expect(earnIntakeStatus({ ...open, pausedAt: now }, now)).toBe('paused')
+    expect(earnIntakeStatus({ ...open, pausedAt: now, deadline: now }, now)).toBe('closed')
+    expect(earnIntakeStatus({ pausedAt: now, deadline: now, resultsAnnouncedAt: now }, now)).toBe('announced')
   })
 
   it('requires finalize permission in addition to review, and grants neither through ordinary membership', async () => {
