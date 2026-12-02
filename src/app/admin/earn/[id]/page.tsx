@@ -2,10 +2,12 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { BackLink } from '@/components/back-link'
+import { CopyButton } from '@/components/copy-button'
 import { DataTable } from '@/components/data-table'
 import { PageHeader } from '@/components/layout/page-header'
 import { Markdown } from '@/components/markdown'
 import { SectionCard } from '@/components/section-card'
+import { StatusPill } from '@/components/status-pill'
 import { Button } from '@/components/ui/button'
 import { Pager } from '@/components/layout/pager'
 import { fromParam, pageParam, withFrom } from '@/lib/params'
@@ -23,6 +25,7 @@ import { getBountyForPublishing, listEarnOrganizationOptions } from '@/app/(site
 import { BountyForm } from '../_components/bounty-form'
 import { PublicationButton } from '../_components/publication-button'
 import { IntakeButton } from '../_components/intake-button'
+import { RequestPayoutWalletButton } from '../_components/request-payout-wallet-button'
 
 export const metadata: Metadata = { title: 'Manage bounty' }
 
@@ -116,16 +119,34 @@ export default async function ManageBountyPage({ params, searchParams }: { param
                 { key: 'name', label: 'Contributor', hideable: false },
                 { key: 'reward', label: 'Reward' },
                 { key: 'status', label: 'Reward status' },
+                { key: 'wallet', label: 'Wallet verification' },
                 { key: 'note', label: 'Staff note' },
                 { key: 'actions', label: 'Actions' },
               ]}
-              rows={result.rows.map((award) => ({ id: award.id, cells: {
-                name: award.submission?.contributor.name ?? 'Former contributor',
-                reward: award.reward,
-                status: award.rewardedAt ? `Recorded ${formatUtc(award.rewardedAt)}` : 'Awaiting external reward',
-                note: award.rewardNote && <p className="whitespace-pre-wrap wrap-anywhere">{award.rewardNote}</p>,
-                actions: !award.rewardedAt && <ResultsAction action="reward" id={award.id} bountyId={id} />,
-              } }))}
+              rows={result.rows.map((award) => {
+                const requested = !!award.payoutWalletRequestedAt
+                const verified = !!award.payoutWalletVerifiedAt
+                return { id: award.id, cells: {
+                  name: award.submission?.contributor.name ?? 'Former contributor',
+                  reward: award.reward,
+                  status: award.rewardedAt ? `Recorded ${formatUtc(award.rewardedAt)}` : 'Awaiting external reward',
+                  wallet: <div className="space-y-1">
+                    <StatusPill tone={verified ? 'success' : requested ? 'info' : 'neutral'}>
+                      {verified ? 'Verified' : requested ? 'Requested' : 'Not requested'}
+                    </StatusPill>
+                    <p className="text-sm text-fg-muted">Avalanche C-Chain</p>
+                    {verified && award.payoutWalletAddress && <div className="flex items-center gap-2">
+                      <code className="wrap-anywhere text-xs">{award.payoutWalletAddress}</code>
+                      <CopyButton value={award.payoutWalletAddress} label="Copy verified wallet address" size="icon" />
+                    </div>}
+                  </div>,
+                  note: award.rewardNote && <p className="whitespace-pre-wrap wrap-anywhere">{award.rewardNote}</p>,
+                  actions: !award.rewardedAt && <div className="flex flex-wrap gap-2">
+                    {!requested && award.submission?.id && <RequestPayoutWalletButton id={award.id} bountyId={id} />}
+                    {(!requested || verified) && <ResultsAction action="reward" id={award.id} bountyId={id} />}
+                  </div>,
+                } }
+              })}
             />
           </div>}
           {resultsAnnouncedAt && <div className="[&_a]:min-h-11"><Pager page={page} hasMore={result.hasMore} params={{ from }} total={result.total} pageSize={EARN_PAGE_SIZE} empty={!result.rows.length} /></div>}
