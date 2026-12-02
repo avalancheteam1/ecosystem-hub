@@ -1,7 +1,8 @@
 import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
-import { Layers } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { ArrowUpRight, Layers } from 'lucide-react'
 import { SectionHeading } from '@/components/section-heading'
 import { StatusPill } from '@/components/status-pill'
 import { Button } from '@/components/ui/button'
@@ -21,11 +22,12 @@ const steps = [
   ['Show what you delivered', 'If your application is approved, submit a link to the completed work for each milestone. Reviewers verify each milestone separately and can ask you for updated evidence.'],
 ]
 
-function ProgramArtwork({ src, status, open = false }: { src: string; status: string; open?: boolean }) {
+function ProgramArtwork({ src, status, open = false, action }: { src: string; status: string; open?: boolean; action?: ReactNode }) {
   return (
     <div className="relative aspect-[2/1] overflow-hidden bg-surface-1">
       <Image src={src} alt="" fill sizes="(min-width: 1280px) 605px, (min-width: 768px) 50vw, 100vw" className="object-cover" />
       <StatusPill className={`absolute top-3 left-3 bg-neutral-950 px-2.5 py-1 ${open ? 'text-green-300' : 'text-white'}`}>{status}</StatusPill>
+      {action && <div className="absolute right-3 bottom-3 sm:right-4 sm:bottom-4">{action}</div>}
     </div>
   )
 }
@@ -44,11 +46,24 @@ export default function GrantsPage() {
     <>
       <section id="grant-programs" aria-label="Grant programs" className="grid scroll-mt-24 gap-6 md:grid-cols-2">
         <Card className="overflow-hidden border-line bg-surface-2 pt-0">
-          <ProgramArtwork src="/grants/mini.jpg" status="Open for applications" open />
+          <ProgramArtwork
+            src="/grants/mini.jpg"
+            status="Open for applications"
+            open
+            action={
+              <Button asChild className="gap-3 rounded-full bg-white pr-1.5 pl-4 font-medium text-neutral-950 shadow-lg shadow-black/30 hover:bg-neutral-100 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-950">
+                <Link href="/grants/mini-grants/apply">
+                  Apply for a Mini Grant
+                  <span className="grid size-8 place-items-center rounded-full bg-neutral-950 text-white">
+                    <ArrowUpRight aria-hidden />
+                  </span>
+                </Link>
+              </Button>
+            }
+          />
           <CardContent className="px-4 lg:px-6">
             <ProgramHeading title="Mini Grants" cap="$10,000" />
             <p className="mt-6 max-w-prose text-fg-muted">For builders with a working project or prototype and a concrete Avalanche outcome. Apply anytime.</p>
-            <div className="mt-6"><Button asChild><Link href="/grants/mini-grants/apply">Apply for a Mini Grant</Link></Button></div>
           </CardContent>
         </Card>
         <Card className="overflow-hidden border-line bg-surface-2 pt-0">
