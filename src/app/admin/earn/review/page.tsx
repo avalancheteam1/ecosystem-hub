@@ -13,10 +13,16 @@ import { EARN_PAGE_SIZE } from '@/app/(site)/earn/_lib/rules'
 import { bountyIdSchema } from '@/app/(site)/earn/_lib/schemas'
 import { submissionLabels } from '@/app/(site)/earn/_lib/stage-rules'
 import { EARN_REVIEW_SORTS, listReviewQueue } from '@/app/(site)/earn/_lib/workflow-queries'
+import { ReviewStatusFilter } from './status-filter'
 
 export const metadata: Metadata = { title: 'Earn review queue' }
 
-const filters = ['open', 'changes_requested', 'approved', 'rejected', 'withdrawn'] as const
+const filters = {
+  open: 'Open reviews', pending: 'Pending review', needs_review: 'Needs review',
+  changes_requested: submissionLabels.changes_requested, approved: submissionLabels.approved,
+  rejected: submissionLabels.rejected, withdrawn: submissionLabels.withdrawn,
+} as const
+const filterKeys = Object.keys(filters) as (keyof typeof filters)[]
 
 export default async function ReviewQueue({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requirePermission('earn.review')
@@ -26,7 +32,7 @@ export default async function ReviewQueue({ searchParams }: { searchParams: Prom
   const bounty = id.success ? id.data : undefined
   const q = textParam(input.q)
   const requestedStatus = textParam(input.status)
-  const filter = filters.find((item) => item === requestedStatus) ?? 'open'
+  const filter = filterKeys.find((item) => item === requestedStatus) ?? 'open'
   const status = filter === 'open' ? undefined : filter
   const sort = sortParams(input, EARN_REVIEW_SORTS, { key: 'updated', dir: 'asc' })
   const { rows, total, hasMore } = await listReviewQueue({ page, status, bountyId: bounty, q, sort })
@@ -46,9 +52,9 @@ export default async function ReviewQueue({ searchParams }: { searchParams: Prom
       <PageHeader title="Earn review queue" description="Review work for a specific submission revision." />
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <SearchForm q={q} placeholder="Search contributor, bounty or stage" keep={keep} className="mb-0 flex-1 basis-56" />
-        <nav aria-label="Filter by status" className="flex flex-wrap gap-2">
-          {filters.map((item) => <FilterChip key={item} href={href({ status: item === 'open' ? undefined : item })} active={item === filter}>{item === 'open' ? 'Open reviews' : submissionLabels[item]}</FilterChip>)}
-        </nav>
+        <ReviewStatusFilter active={filter} options={filterKeys.map((item) => ({
+          value: item, label: filters[item], href: href({ status: item === 'open' ? undefined : item }),
+        }))} />
         {bounty && <FilterChip href={href({ bounty: undefined })} active={false}>Clear bounty filter</FilterChip>}
       </div>
       <DataTable
