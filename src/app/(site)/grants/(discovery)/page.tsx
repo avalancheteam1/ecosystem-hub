@@ -76,11 +76,14 @@ export default function GrantsPage() {
       </section>
       <section id="how-it-works" aria-labelledby="how-grants-work-heading" className="mt-12 scroll-mt-24">
         <SectionHeading id="how-grants-work-heading" title="How it works" />
-        <ol className="max-w-3xl list-decimal space-y-6 pl-6">
-          {steps.map(([title, detail]) => (
-            <li key={title} className="pl-2">
-              <h3 className="text-lg">{title}</h3>
-              <p className="mt-1 text-fg-muted">{detail}</p>
+        <ol role="list" className="grid list-none gap-6 md:grid-cols-2 lg:grid-cols-4">
+          {steps.map(([title, detail], index) => (
+            <li key={title} className="relative grid grid-cols-[auto_1fr] items-start gap-x-4 lg:block lg:not-last:after:absolute lg:not-last:after:inset-s-10 lg:not-last:after:-inset-e-6 lg:not-last:after:top-5 lg:not-last:after:border-t lg:not-last:after:border-line">
+              <span aria-hidden="true" className="grid size-10 place-items-center rounded-full border border-line bg-surface-2 font-medium text-fg-heading">{index + 1}</span>
+              <div className="lg:mt-4">
+                <h3 className="text-lg">{title}</h3>
+                <p className="mt-1 text-fg-muted">{detail}</p>
+              </div>
             </li>
           ))}
         </ol>
