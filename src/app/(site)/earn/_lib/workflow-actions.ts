@@ -9,6 +9,7 @@ import { prisma } from '@/lib/db'
 import { requireFlag } from '@/lib/flag-store'
 import { can } from '@/lib/permissions'
 import { rateLimit } from '@/lib/rate-limit'
+import { earnIntakeStatus } from './intake-rules'
 import { bountyIdSchema, bountyRevisionSchema, requiredNote, reviewSchema, revisionEvidenceSchema, submissionRefSchema } from './schemas'
 import { activeContinuationStatuses, newSubmissionError, ownerSubmissionStatus, revisionAllowed, reviewError, stageEvidenceError } from './stage-rules'
 import { approvedNoticeCopy, snapshotResultNotices, sendResultNotices } from './result-notices'
@@ -19,7 +20,7 @@ async function workflow(tx: Prisma.TransactionClient, bountyId: string) {
   const bounty = await tx.earnBounty.findUnique({
     where: { id: bountyId, publishedAt: { not: null }, cancelledAt: null },
     select: {
-      deadline: true, publishedAt: true, resultsAnnouncedAt: true, terms: true, termsVersion: true, githubIssueUrl: true, reward: true, revision: true, updatedAt: true,
+      deadline: true, publishedAt: true, pausedAt: true, resultsAnnouncedAt: true, terms: true, termsVersion: true, githubIssueUrl: true, reward: true, revision: true, updatedAt: true,
       stages: {
         orderBy: { position: 'asc' },
         select: { id: true, position: true, title: true, requiresPrevApproval: true, requiresPullRequest: true, submissionPolicy: true, approvalLimit: true },
@@ -106,7 +107,9 @@ export const submitStage = action({
   limitContributorWrite(user.id)
   await prisma.$transaction(async (tx) => {
     const bounty = await workflow(tx, bountyId)
-    checkSubmissionWindow(bounty)
+    const status = earnIntakeStatus(bounty, new Date())
+    if (status === 'paused') throw new ActionError('New submissions are paused.')
+    if (status !== 'open') throw new ActionError('Submissions are closed.')
     const index = bounty.stages.findIndex((item) => item.id === stageId)
     const stage = bounty.stages[index]
     if (!stage) throw new ActionError('This stage is unavailable.')

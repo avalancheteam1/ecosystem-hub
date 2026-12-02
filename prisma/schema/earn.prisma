@@ -15,6 +15,7 @@ model EarnBounty {
   hubModule         String?
   githubIssueUrl    String?
   publishedAt       DateTime?
+  pausedAt          DateTime?
   revision          Int       @default(1)
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt

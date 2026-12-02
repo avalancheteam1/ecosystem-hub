@@ -15,6 +15,7 @@ import { getAwardSummary } from '../_lib/workflow-queries'
 import { formatUtc } from '@/lib/dates'
 import { canonical, plainText } from '@/lib/metadata'
 import { getPublicBounty } from '../_lib/queries'
+import { earnIntakeStatus } from '../_lib/intake-rules'
 
 const getBounty = cache(getPublicBounty)
 
@@ -34,11 +35,12 @@ export default async function BountyPage({ params, searchParams }: {
 }) {
   const bounty = await getBounty((await params).id)
   if (!bounty) notFound()
-  const open = !bounty.resultsAnnouncedAt && bounty.deadline > new Date()
+  const intake = earnIntakeStatus(bounty, new Date())
+  const open = intake === 'open'
   const { stage, page, from } = await searchParams
   const catalogQuery = fromParam(from)
   const awardCount = bounty.resultsAnnouncedAt ? await getAwardSummary(bounty.id) : 0
-  const status = bounty.resultsAnnouncedAt ? 'Results announced' : open ? 'Accepting submissions' : 'Submissions closed'
+  const status = intake === 'announced' ? 'Results announced' : open ? 'Accepting submissions' : intake === 'paused' ? 'New submissions paused' : 'Submissions closed'
 
   return (
     <div className="container-page max-w-4xl py-10 sm:py-14 [&_h1]:wrap-anywhere">
@@ -57,6 +59,7 @@ export default async function BountyPage({ params, searchParams }: {
             {bounty.resultsNote && <Markdown className="mt-2 wrap-anywhere">{bounty.resultsNote}</Markdown>}
             <p className="mt-2 text-sm text-fg-muted">Contributors can check their own submissions for award details.</p>
           </SectionCard>}
+          {intake === 'paused' && <p className="text-sm text-fg-body">New submissions are paused.{bounty.stages.length > 0 && ' Eligible revisions can still be submitted from your receipts.'}</p>}
           {bounty.stages.length > 0 && bounty.terms ? (
             <BountyStages instructions={bounty.participation} githubIssueUrl={bounty.githubIssueUrl} id={bounty.id} stages={bounty.stages} active={textParam(stage, 36)} page={pageParam(page)} from={catalogQuery || undefined} open={open} resultsAnnounced={!!bounty.resultsAnnouncedAt} terms={bounty.terms} termsVersion={bounty.termsVersion} />
           ) : <SectionCard title="How to participate">
@@ -69,7 +72,7 @@ export default async function BountyPage({ params, searchParams }: {
                   </a>
                 )}
               </>
-            ) : <p>This bounty’s deadline has passed.</p>}
+            ) : <p>{intake === 'closed' ? 'This bounty’s deadline has passed.' : intake === 'paused' ? 'The participation link is unavailable while intake is paused.' : 'Results have been announced.'}</p>}
           </SectionCard>}
         </div>
         <aside className="min-w-0 space-y-6" aria-label="Bounty details">
@@ -80,7 +83,7 @@ export default async function BountyPage({ params, searchParams }: {
                 <dd className="text-fg-heading"><Deadline dateTime={bounty.deadline.toISOString()} /></dd>
                 {bounty.resultsAnnouncedAt ? (
                   <dd className="mt-1 text-sm">Announced <time dateTime={bounty.resultsAnnouncedAt.toISOString()}>{formatUtc(bounty.resultsAnnouncedAt)}</time>.</dd>
-                ) : !open && bounty.stages.length > 0 && (
+                ) : intake === 'closed' && bounty.stages.length > 0 && (
                   <dd className="mt-1 text-sm">Review is underway. Results will appear here when announced.</dd>
                 )}
               </div>
