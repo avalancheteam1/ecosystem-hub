@@ -74,9 +74,8 @@ export default function GrantsPage() {
           </CardContent>
         </Card>
       </section>
-      <p className="mt-6 text-sm text-fg-muted">Applying does not guarantee funding.</p>
       <section id="how-it-works" aria-labelledby="how-grants-work-heading" className="mt-12 scroll-mt-24">
-        <SectionHeading id="how-grants-work-heading" title="How it works">Mini Grant applications are open year-round.</SectionHeading>
+        <SectionHeading id="how-grants-work-heading" title="How it works" />
         <ol className="max-w-3xl list-decimal space-y-6 pl-6">
           {steps.map(([title, detail]) => (
             <li key={title} className="pl-2">
@@ -85,6 +84,7 @@ export default function GrantsPage() {
             </li>
           ))}
         </ol>
+        <p className="mt-8 text-sm text-fg-muted">Applying does not guarantee funding.</p>
       </section>
     </>
   )
