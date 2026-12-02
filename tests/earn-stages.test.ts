@@ -82,18 +82,32 @@ describe('native Earn stage rules', () => {
   })
 
   it('validates evidence without throwing and binds a feature PR to the linked repository', () => {
-    const evidence = { notes: '', links: ['malformed'], pullRequests: [], accepted: true, termsVersion: 1 }
-    expect(revisionEvidenceSchema.safeParse(evidence).success).toBe(false)
-    expect(revisionEvidenceSchema.safeParse({ ...evidence, links: [], notes: 'Work evidence', accepted: false }).success).toBe(false)
+    const evidence = { notes: 'Work evidence', links: ['https://example.com/work'], pullRequests: [], accepted: true, termsVersion: 1 }
+    expect(revisionEvidenceSchema.safeParse({ ...evidence, links: ['malformed'] }).success).toBe(false)
+    expect(revisionEvidenceSchema.safeParse({ ...evidence, accepted: false }).success).toBe(false)
+    expect(stageEvidenceError(true, base.githubIssueUrl, [])).toMatch(/Add a pull request/)
     expect(stageEvidenceError(true, base.githubIssueUrl, ['https://github.com/example/other/pull/1'])).toMatch(/repository/)
     expect(stageEvidenceError(true, base.githubIssueUrl, ['https://github.com/example/hub/pull/1'])).toBeNull()
+  })
+
+  it.each([
+    { missing: { links: [] }, field: 'links' },
+    { missing: { notes: ' \n ' }, field: 'notes' },
+  ])('requires $field even when a GitHub pull request is supplied', ({ missing, field }) => {
+    const evidence = {
+      notes: '  Work evidence  ', links: ['https://example.com/work'],
+      pullRequests: ['https://github.com/example/hub/pull/1'], accepted: true, termsVersion: 1,
+    }
+    expect(revisionEvidenceSchema.safeParse(evidence).data?.notes).toBe('Work evidence')
+    const invalid = revisionEvidenceSchema.safeParse({ ...evidence, ...missing })
+    expect(invalid.error?.issues.map((issue) => issue.path)).toEqual([[field]])
   })
 
   it('reports duplicate normalized evidence under the field that supplied it', () => {
     const link = 'https://example.com/work'
     const pull = 'https://github.com/example/hub/pull/1'
     const result = revisionEvidenceSchema.safeParse({
-      notes: '', links: [link, link], pullRequests: [pull, pull + '/'], accepted: true, termsVersion: 1,
+      notes: 'Work evidence', links: [link, link], pullRequests: [pull, pull + '/'], accepted: true, termsVersion: 1,
     })
     expect(result.error?.issues.map((issue) => issue.path)).toEqual([['links'], ['pullRequests']])
   })
