@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { RequiredMark } from '@/components/field'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -13,7 +14,7 @@ import { cn } from '@/lib/utils'
  * is validated by the browser even while Preview is open (the textarea stays mounted, only hidden).
  * `rows`: lines shown while empty; the textarea grows with its content and Preview keeps the same height.
  */
-export function MarkdownField({ id, name, label, hint, value, defaultValue, onChange, rows = 8, maxLength, placeholder, required }: {
+export function MarkdownField({ id, name, label, hint, value, defaultValue, onChange, rows = 8, maxLength, placeholder, required, requiredForPublication }: {
   id: string
   name?: string
   label: string
@@ -25,6 +26,7 @@ export function MarkdownField({ id, name, label, hint, value, defaultValue, onCh
   maxLength?: number
   placeholder?: string
   required?: boolean
+  requiredForPublication?: boolean
 }) {
   const [own, setOwn] = useState(defaultValue ?? '')
   const text = value ?? own
@@ -43,7 +45,7 @@ export function MarkdownField({ id, name, label, hint, value, defaultValue, onCh
   return (
     <Tabs value={tab} onValueChange={(next) => { setTab(next); if (next === 'preview') load() }}>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <Label htmlFor={id}>{label}{required && <span aria-hidden className="text-destructive">*</span>}</Label>
+        <Label htmlFor={id}>{label}{(required || requiredForPublication) && <RequiredMark forPublication={requiredForPublication} />}</Label>
         <TabsList aria-label={`${label} editor`} className="shrink-0 border border-line group-data-[orientation=horizontal]/tabs:h-auto">
           <TabsTrigger value="write" className="h-auto min-h-11 min-w-11 shrink-0">Write</TabsTrigger>
           <TabsTrigger value="preview" className="h-auto min-h-11 min-w-11 shrink-0" onPointerEnter={load} onFocus={load}>Preview</TabsTrigger>

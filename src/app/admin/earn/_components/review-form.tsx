@@ -24,15 +24,16 @@ export function ReviewForm({ bountyId, id, version, alreadyInReview, afterDeadli
   const decisions = reviewDecisions.filter((item) => (!final || item !== 'approved') && (!alreadyInReview || item !== 'needs_review') && (!afterDeadline || item !== 'changes_requested'))
   return (
     <FormDialog title="Review submission" description="Save a decision for the current revision. The contributor can see feedback. Internal notes stay with the review team." trigger={<Button>Review submission</Button>} submitLabel="Save decision" pending={pending} onSubmit={() => run(() => reviewStage({ bountyId, id, version, decision, feedback, internalNote }), 'Review saved')}>
-      <Field id="earn-review-decision" label="Decision">
-        <NativeSelect id="earn-review-decision" value={decision} onChange={(event) => setDecision(event.target.value as Decision)}>
+      <p className="text-sm text-fg-muted">Fields marked * are required.</p>
+      <Field id="earn-review-decision" label="Decision" required>
+        <NativeSelect id="earn-review-decision" value={decision} required onChange={(event) => setDecision(event.target.value as Decision)}>
           {decisions.map((item) => <option key={item} value={item}>{labels[item]}</option>)}
         </NativeSelect>
       </Field>
-      <Field id="earn-review-feedback" label="Contributor feedback" required={needsFeedback}>
+      <Field id="earn-review-feedback" label={needsFeedback ? 'Contributor feedback' : 'Contributor feedback (optional)'} required={needsFeedback}>
         <Textarea id="earn-review-feedback" maxLength={6000} required={needsFeedback} rows={3} value={feedback} onChange={(event) => setFeedback(event.target.value)} />
       </Field>
-      <Field id="earn-review-note" label="Internal note">
+      <Field id="earn-review-note" label="Internal note (optional)">
         <Textarea id="earn-review-note" maxLength={6000} rows={3} value={internalNote} onChange={(event) => setInternalNote(event.target.value)} />
       </Field>
     </FormDialog>
@@ -77,6 +78,7 @@ export function RemoveSelection({ id, bountyId, version, entryLabel }: { id: str
     <FormDialog title="Remove selection" formId={`${dialogId}-form`} description="Return this revision to review and release the award slot. The reason is visible to reviewers."
       trigger={<Button id={entryLabel ? undefined : 'remove-selection'} aria-label={entryLabel ? `Remove selection for ${entryLabel}` : undefined} className="min-h-11 scroll-mt-20" variant="outline">Remove selection</Button>}
       submitLabel="Remove selection" pending={pending} onSubmit={remove}>
+      <p className="text-sm text-fg-muted">Fields marked * are required.</p>
       <Field id={reasonId} label="Private reason" required>
         <Textarea id={reasonId} maxLength={6000} required rows={3} value={reason}
           aria-invalid={missingReason || undefined} aria-describedby={missingReason ? `${reasonId}-error` : undefined}

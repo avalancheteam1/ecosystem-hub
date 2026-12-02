@@ -47,11 +47,12 @@ export function OrganizationDialog({ organization }: { organization?: { id: stri
         : run(() => createEarnOrganization({ name, type }), 'Organization added')}
     >
       {!isDefault && <>
+        <p className="text-sm text-fg-muted">Fields marked * are required.</p>
         <Field id={`${id}-name`} label="Name" required>
           <Input id={`${id}-name`} value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={160} required className="h-11" />
         </Field>
         <Field id={`${id}-type`} label="Type" required>
-          <NativeSelect id={`${id}-type`} value={type} onChange={(event) => setType(event.target.value as EarnOrganizationType)}>
+          <NativeSelect id={`${id}-type`} value={type} required onChange={(event) => setType(event.target.value as EarnOrganizationType)}>
             {EARN_ORG_TYPES.map((value) => <option key={value} value={value}>{EARN_ORGANIZATION_LABELS[value]}</option>)}
           </NativeSelect>
         </Field>
@@ -59,7 +60,7 @@ export function OrganizationDialog({ organization }: { organization?: { id: stri
           <Checkbox checked={hidden} onCheckedChange={(checked) => setHidden(checked === true)} /> Hide from the picker (existing attribution stays)
         </label>}
       </>}
-      {organization && <ImageUploadField kind="earn-organization-logo" ownerId={organization.id} value={logoUrl} onChange={setLogoUrl} label="Organization logo" />}
+      {organization && <ImageUploadField kind="earn-organization-logo" ownerId={organization.id} value={logoUrl} onChange={setLogoUrl} label="Organization logo (optional)" />}
     </FormDialog>
   )
 }
