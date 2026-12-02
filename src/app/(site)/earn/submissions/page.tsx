@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { BackLink } from '@/components/back-link'
 import { EmptyState } from '@/components/empty-state'
 import { PageHeader } from '@/components/layout/page-header'
 import { Pager } from '@/components/layout/pager'
@@ -7,7 +8,6 @@ import { SectionCard } from '@/components/section-card'
 import { Button } from '@/components/ui/button'
 import { pageParam } from '@/lib/params'
 import { formatUtc } from '@/lib/dates'
-import { EarnViewNav } from '../_components/earn-directory'
 import { SubmissionStatusPill } from '../_components/submission-status-pill'
 import { contributorStatus } from '../_lib/stage-rules'
 import { listMySubmissions } from '../_lib/workflow-queries'
@@ -20,7 +20,7 @@ export default async function MySubmissionsPage({ searchParams }: { searchParams
   return (
     <div className="container-page py-10 sm:py-14">
       <PageHeader title="My submissions" description="Open a submission to view its evidence, feedback and revision history." />
-      <EarnViewNav current="/earn/submissions" />
+      <BackLink href="/earn">Back to bounties</BackLink>
       {rows.length > 0 ? <SectionCard title="Your submissions">
         <ul className="divide-y divide-line">{rows.map((entry) => {
           const final = entry.stage.position === entry.stage.bounty._count.stages
