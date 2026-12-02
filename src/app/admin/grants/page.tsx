@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { Check, ChevronDown } from 'lucide-react'
 import { GrantStatusPill } from '@/app/(site)/grants/_components/grant-status'
 import { GRANT_REVIEW_PAGE_SIZE, listReviewGrants } from '@/app/(site)/grants/_lib/queries'
 import { GRANT_REVIEW_STATUSES, grantReviewParams, grantUtcTime } from '@/app/(site)/grants/_lib/review'
@@ -9,6 +10,8 @@ import { FilterChip } from '@/components/filter-chip'
 import { PageHeader } from '@/components/layout/page-header'
 import { Pager } from '@/components/layout/pager'
 import { SearchForm } from '@/components/layout/search-form'
+import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { requirePermission } from '@/lib/guards'
 import { withFrom } from '@/lib/params'
 
@@ -25,16 +28,40 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
     if (filter) query.set('status', filter)
     return query.size ? `/admin/grants?${query}` : '/admin/grants'
   }
+  const filters = [undefined, ...GRANT_REVIEW_STATUSES].map((filter) => ({
+    label: filter ? grantStatusLabels[filter] : 'All',
+    href: filterHref(filter),
+    active: filter === status,
+  }))
 
   return (
     <>
       <PageHeader title="Grants" description="Review submitted Mini Grant applications and evidence for approved milestones." />
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <SearchForm q={q} placeholder="Search project or applicant" keep={status ? { status } : undefined} className="mb-0 flex-1 basis-56" />
-        <nav aria-label="Filter by application status" className="flex flex-wrap items-center gap-2">
-          <FilterChip href={filterHref()} active={!status}>All</FilterChip>
-          {GRANT_REVIEW_STATUSES.map((filter) => <FilterChip key={filter} href={filterHref(filter)} active={filter === status}>{grantStatusLabels[filter]}</FilterChip>)}
-        </nav>
+      <div className="@container mb-4">
+        <div className="flex flex-col gap-3 @min-[56rem]:flex-row @min-[56rem]:items-center">
+          <SearchForm q={q} placeholder="Search project or applicant" keep={status ? { status } : undefined} className="mb-0 w-full max-w-none @min-[56rem]:min-w-0 @min-[56rem]:flex-1" />
+          <nav aria-label="Filter by application status" className="hidden shrink-0 items-center gap-2 whitespace-nowrap @min-[56rem]:flex">
+            {filters.map(({ href, label, active }) => <FilterChip key={href} href={href} active={active}>{label}</FilterChip>)}
+          </nav>
+          <div className="self-start @min-[56rem]:hidden">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" className="min-h-11">
+                  Status: {status ? grantStatusLabels[status] : 'All'} <ChevronDown aria-hidden />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="min-w-44">
+                {filters.map(({ href, label, active }) => (
+                  <DropdownMenuItem key={href} asChild className="min-h-10">
+                    <Link href={href} aria-current={active ? 'true' : undefined}>
+                      <Check aria-hidden className={active ? undefined : 'invisible'} /> {label}
+                    </Link>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
       </div>
       <DataTable
         id="admin-grants"
