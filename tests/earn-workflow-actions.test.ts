@@ -676,20 +676,22 @@ describe('Earn action boundaries', () => {
 
   it('#33 denies recording an existing reward before announcement and accepts it after', async () => {
     mocks.user = { id: 'publisher', isSuperAdmin: false, permissions: new Set(['earn.publish']) }
-    const award = { id: '635a35e1-e8bc-4175-877a-16333d81d46f', bountyId, rewardedAt: null as Date | null, rewardNote: null as string | null }
+    const award = { id: '635a35e1-e8bc-4175-877a-16333d81d46f', bountyId, rewardedAt: null as Date | null, rewardNote: null as string | null, payoutWalletRequestedAt: null as Date | null, payoutWalletVerifiedAt: null as Date | null }
     const input = { bountyId, id: award.id, note: 'Mentorship completed' }
     let resultsAnnouncedAt: Date | null = null
     mocks.updateReward.mockImplementation(async ({ where, data }) => {
       if (where.id !== award.id || where.bountyId !== award.bountyId || where.rewardedAt !== award.rewardedAt) return { count: 0 }
       if (where.bounty?.resultsAnnouncedAt?.not === null && resultsAnnouncedAt === null) return { count: 0 }
+      if (where.OR && award.payoutWalletRequestedAt && !award.payoutWalletVerifiedAt) return { count: 0 }
       award.rewardedAt = data.rewardedAt
       award.rewardNote = data.rewardNote
       return { count: 1 }
     })
 
-    expect(await recordEarnReward(input)).toEqual({ ok: false, error: 'This reward was already recorded or is unavailable.' })
+    const unavailable = { ok: false, error: 'This reward is unavailable, already recorded, or still awaiting wallet verification.' }
+    expect(await recordEarnReward(input)).toEqual(unavailable)
     expect(mocks.updateReward).toHaveBeenCalledExactlyOnceWith({
-      where: { id: award.id, bountyId, rewardedAt: null, bounty: { resultsAnnouncedAt: { not: null } } },
+      where: { id: award.id, bountyId, rewardedAt: null, bounty: { resultsAnnouncedAt: { not: null } }, OR: [{ payoutWalletRequestedAt: null }, { payoutWalletVerifiedAt: { not: null } }] },
       data: { rewardedAt: expect.any(Date), rewardNote: input.note },
     })
     expect(award).toMatchObject({ rewardedAt: null, rewardNote: null })

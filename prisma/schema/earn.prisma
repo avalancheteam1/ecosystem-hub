@@ -148,6 +148,12 @@ model EarnAward {
   reward       String
   rewardedAt   DateTime?
   rewardNote   String?
+  payoutWalletRequestedAt DateTime?
+  payoutWalletAddress String?
+  payoutWalletVerifiedAt DateTime?
+  payoutWalletNonce String? @db.Uuid
+  payoutWalletChallengeAddress String?
+  payoutWalletChallengeAt DateTime?
   bounty       EarnBounty      @relation(fields: [bountyId], references: [id], onDelete: Restrict)
   submission   EarnSubmission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
 

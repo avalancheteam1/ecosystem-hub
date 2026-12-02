@@ -314,10 +314,10 @@ export const recordEarnReward = action({
   await prisma.$transaction(async (tx) => {
     await lockBounty(tx, bountyId)
     const result = await tx.earnAward.updateMany({
-      where: { id, bountyId, rewardedAt: null, bounty: { resultsAnnouncedAt: { not: null } } },
+      where: { id, bountyId, rewardedAt: null, bounty: { resultsAnnouncedAt: { not: null } }, OR: [{ payoutWalletRequestedAt: null }, { payoutWalletVerifiedAt: { not: null } }] },
       data: { rewardedAt: new Date(), rewardNote: note },
     })
-    if (!result.count) throw new ActionError('This reward was already recorded or is unavailable.')
+    if (!result.count) throw new ActionError('This reward is unavailable, already recorded, or still awaiting wallet verification.')
     await recordAudit({ actorId: user.id, action: 'earn.reward.record', entityType: 'EarnAward', entityId: id, after: { bountyId, recorded: true } }, tx)
   })
   refreshWorkflow(bountyId)
