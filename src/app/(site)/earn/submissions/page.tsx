@@ -18,7 +18,7 @@ export default async function MySubmissionsPage({ searchParams }: { searchParams
   const page = pageParam((await searchParams).page)
   const { rows, hasMore } = await listMySubmissions(page)
   return (
-    <div className="container-page max-w-4xl py-10 sm:py-14">
+    <div className="container-page py-10 sm:py-14">
       <PageHeader title="My submissions" description="Open a submission to view its evidence, feedback and revision history." />
       <EarnViewNav current="/earn/submissions" />
       {rows.length > 0 ? <SectionCard title="Your submissions">
@@ -28,13 +28,13 @@ export default async function MySubmissionsPage({ searchParams }: { searchParams
             final, announced: !!entry.stage.bounty.resultsAnnouncedAt, awarded: !!entry.award, cancelled: !!entry.stage.bounty.cancelledAt,
           })
           return (
-            <li key={entry.id} className="flex flex-wrap items-center justify-between gap-4 py-3">
+            <li key={entry.id} className="grid items-center gap-2 py-3 md:grid-cols-[minmax(0,1fr)_auto_auto] md:gap-x-6 lg:grid-cols-[minmax(0,1fr)_14rem_13rem]">
               <div className="min-w-0">
                 <Link href={`/earn/${entry.stage.bounty.id}/receipts/${entry.id}`} className="inline-flex min-h-11 items-center wrap-anywhere text-fg-heading underline underline-offset-4">{entry.stage.bounty.title}</Link>
                 <p className="break-words text-sm text-fg-muted">{entry.stage.title} · revision {entry.revision}</p>
-                <p className="text-sm text-fg-muted">Submitted <time dateTime={entry.createdAt.toISOString()}>{formatUtc(entry.createdAt)}</time></p>
               </div>
-              <SubmissionStatusPill label={label} />
+              <p className="text-sm text-fg-muted">Submitted <time dateTime={entry.createdAt.toISOString()}>{formatUtc(entry.createdAt)}</time></p>
+              <div className="justify-self-start md:justify-self-end"><SubmissionStatusPill label={label} /></div>
             </li>
           )
         })}</ul>
