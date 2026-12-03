@@ -8,11 +8,12 @@ import { COUNTRIES } from '@/lib/countries'
 import { formatEventRange } from '@/lib/dates'
 import { prisma } from '@/lib/db'
 import { requireUser } from '@/lib/guards'
-import { getMySubmissions, getPublicHackathon, getTeamRegistrations } from '../../_lib/hackathons/queries'
+import { getMySubmissions, getPublicHackathon, getTeamRegistrations, listPendingTeamInvites } from '../../_lib/hackathons/queries'
 import { advancedStageIds, pickOpenStage } from '../../_lib/hackathons/rules'
 import { teamIssues } from '../../_lib/hackathons/submissions'
 import { getPublicEvent } from '../../_lib/queries'
 import { SubmitForm } from './submit-form'
+import { TeamRegistration } from './team-registration'
 
 export const metadata: Metadata = { title: 'Submit', robots: { index: false } }
 
@@ -52,9 +53,10 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
   const projectId = projects.find((p) => p.id === picked)?.id ?? projects[0]?.id ?? ''
   const mine = mines.find((m) => m.projectId === projectId)
   const entry = mine?.entries.find((e) => e.stageId === stage.id)
-  const [fields, team] = await Promise.all([
+  const [fields, team, pendingInvites] = await Promise.all([
     prisma.formField.findMany({ where: { stageId: stage.id }, orderBy: { order: 'asc' } }),
     projectId ? getTeamRegistrations(h.id, projectId) : null,
+    projectId ? listPendingTeamInvites(projectId, user.id) : [],
   ])
   // Told up front, with names - not as an error after the whole form is filled in.
   const issues = team ? teamIssues({ ...team, teamSizeMin: h.teamSizeMin, teamSizeMax: h.teamSizeMax }) : { blockers: [], warnings: [] }
@@ -66,6 +68,7 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
       <p className="mt-2 text-fg-muted">Open until {formatEventRange(stage.closesAt, null, h.timezone)}. You can update your submission until then.</p>
       {stage.descriptionMd && <Markdown className="mt-6">{stage.descriptionMd}</Markdown>}
       <div className="mt-10 rounded-xl border border-line bg-surface-2 p-6 sm:p-8">
+        {team && <TeamRegistration {...team} pendingInvites={pendingInvites} />}
         <SubmitForm
           key={projectId}
           submitPath={`/events/${slug}/submit`}
