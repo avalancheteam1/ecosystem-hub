@@ -7,8 +7,9 @@ import { recordAudit } from '@/lib/audit'
 import { prisma } from '@/lib/db'
 import { hackathonTargetName, recordProjectActivity } from '@/lib/project-activity'
 import { buildAnswersSchema, stageState } from './rules'
+import { submissionTeamWhere } from './submission-team'
 import { canSubmitToStage } from './submissions'
-import { canEditProject, missingForSubmission, planSeal, submissionNote, TEAM_ROLES } from '@/app/(app)/projects/_lib/rules'
+import { canEditProject, missingForSubmission, planSeal, submissionNote } from '@/app/(app)/projects/_lib/rules'
 
 /** Submit (or update) a project to a stage: pins the project's CURRENT version and the team. */
 export const submitToStage = action(
@@ -44,7 +45,7 @@ export const submitToStage = action(
     const [submission, participants, clash] = await Promise.all([
       prisma.submission.findUnique({ where: { hackathonId_projectId: { hackathonId, projectId } }, include: { entries: { select: { stageId: true, advancedAt: true } } } }),
       prisma.participant.findMany({ where: { hackathonId, status: { in: ['active', 'rejected'] }, userId: { in: team } }, select: { userId: true, status: true } }),
-      h.allowMultipleSubmissions ? null : prisma.submission.findFirst({ where: { hackathonId, status: 'active', projectId: { not: projectId }, project: { members: { some: { userId: { in: team }, role: { in: TEAM_ROLES } } } } }, select: { id: true } }),
+      h.allowMultipleSubmissions ? null : prisma.submission.findFirst({ where: { hackathonId, status: 'active', projectId: { not: projectId }, ...submissionTeamWhere(team) }, select: { id: true } }),
     ])
     const prev = h.stages[idx - 1]
     const check = canSubmitToStage({
@@ -72,7 +73,7 @@ export const submitToStage = action(
       // Unless multiple submissions are allowed, serialise per hackathon so "one active submission per person" holds under concurrency.
       if (!h.allowMultipleSubmissions) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${hackathonId}))`
-        const clashNow = await tx.submission.findFirst({ where: { hackathonId, status: 'active', projectId: { not: projectId }, project: { members: { some: { userId: { in: team }, role: { in: TEAM_ROLES } } } } }, select: { id: true } })
+        const clashNow = await tx.submission.findFirst({ where: { hackathonId, status: 'active', projectId: { not: projectId }, ...submissionTeamWhere(team) }, select: { id: true } })
         if (clashNow) throw new ActionError('Someone on this team is already part of another submission in this hackathon')
       }
       // Seal the project's draft (or reuse the latest sealed version if nothing changed since).
