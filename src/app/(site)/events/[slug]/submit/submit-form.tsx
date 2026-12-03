@@ -6,8 +6,10 @@ import { useRouter } from 'next/navigation'
 import { Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { ProjectForm } from '@/app/(app)/projects/_components/project-form'
-import { submitToStage } from '@/app/(site)/events/_lib/hackathons/submission-actions'
+import { saveHackathonDraft, submitToStage } from '@/app/(site)/events/_lib/hackathons/submission-actions'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { submissionStatusLabel } from '@/app/(site)/events/_lib/hackathons/submissions'
+import { ConfirmButton } from '@/components/confirm-button'
 import { ChipToggle } from '@/components/chip-toggle'
 import { StatusPill } from '@/components/status-pill'
 import { AnswerFields, type AnswerField, type Answers } from '@/components/answer-fields'
@@ -54,6 +56,9 @@ export function SubmitForm(props: {
   submitPath: string
   hackathonId: string
   stageId: string
+  submissionStatus: string | null
+  submittedAtLabel: string | null
+  draftShared: boolean
   projects: ProjectOption[]
   /** Selected project (`?project=`); the page re-renders with its existing submission. */
   projectId: string
@@ -107,6 +112,10 @@ export function SubmitForm(props: {
         }, props.submittedVersion ? 'Submission updated' : 'Submitted')
       }}
     >
+      {project && <div role="status" className="rounded-lg border border-line p-4 text-sm">
+        <p className="font-medium text-fg-heading">{submissionStatusLabel(props.submissionStatus, props.submittedAtLabel)}</p>
+        {props.draftShared && <p className="mt-1 text-fg-muted">Shared with organisers only. Judges cannot see this draft.</p>}
+      </div>}
       <fieldset>
         <div className="mb-3 flex items-center justify-between gap-3">
           <legend className="text-lg">Project</legend>
@@ -188,7 +197,16 @@ export function SubmitForm(props: {
         </fieldset>
       )}
 
-      <div><Button type="submit" size="lg" disabled={pending || !projectId || !!project?.missing.length}>{props.submittedVersion ? 'Update submission' : 'Submit project'}</Button></div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" size="lg" disabled={pending || !projectId || !!project?.missing.length || props.submissionStatus === 'disqualified'}>{props.submittedVersion ? 'Update submission' : 'Submit project'}</Button>
+        {project && !props.submissionStatus && !props.draftShared && (
+          <ConfirmButton destructive={false} disabled={pending} size="default"
+            message="Share this project's current version and team with the organisers? They can see later edits until you submit. This does not submit the project."
+            onConfirm={() => void run(() => saveHackathonDraft({ hackathonId: props.hackathonId, projectId }), 'Draft shared. Your project is not submitted.')}>
+            Share draft with organisers
+          </ConfirmButton>
+        )}
+      </div>
     </form>
   )
 }
