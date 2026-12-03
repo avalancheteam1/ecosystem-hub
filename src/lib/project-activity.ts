@@ -15,6 +15,7 @@ export type ProjectProgram = keyof typeof PROJECT_PROGRAMS
 
 /** What can happen. Keys are persisted - only add. */
 export const PROJECT_ACTIVITY_EVENTS = {
+  team_corrected: 'Submitted team corrected',
   submitted: 'Submitted',
   approved: 'Approved and live',
   grant_approved: 'Grant approved',
