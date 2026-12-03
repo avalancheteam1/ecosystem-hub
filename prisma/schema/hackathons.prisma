@@ -33,6 +33,8 @@ model Hackathon {
   timezone             String    @default("UTC")
   /// draft | published
   status               String    @default("draft")
+  /// Built-in project fields that do not block submission. Demo video is optional by default.
+  optionalProjectFields String[] @default(["videoUrl"])
   /// Legacy global publication, cleared when the organiser first edits results.
   resultsPublishedAt   DateTime?
   createdAt            DateTime  @default(now())
