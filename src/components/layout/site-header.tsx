@@ -2,6 +2,7 @@ import { Suspense } from 'react'
 import Link from 'next/link'
 import { getCurrentUser, type CurrentUser } from '@/lib/session'
 import { getHackathonRoles } from '@/app/(site)/events/_lib/hackathons/queries'
+import { isFlagOn } from '@/lib/flag-store'
 import { can, holdsAny } from '@/lib/permissions'
 import { Button } from '@/components/ui/button'
 import { Logo } from './logo'
@@ -12,8 +13,8 @@ import { UserMenu, type UserMenuUser } from './user-menu'
 
 /** What the account menu shows for `user`. */
 async function userMenuUser(user: CurrentUser): Promise<UserMenuUser> {
-  const roles = await getHackathonRoles(user.id)
-  return { name: user.name, email: user.email, image: user.image, showAdmin: holdsAny(user), showJudging: !!roles.judge, showManage: !!roles.organizer || can(user, 'hackathons.manage') }
+  const [roles, showApplications] = await Promise.all([getHackathonRoles(user.id), isFlagOn('grants')])
+  return { name: user.name, email: user.email, image: user.image, showAdmin: holdsAny(user), showJudging: !!roles.judge, showManage: !!roles.organizer || can(user, 'hackathons.manage'), showApplications }
 }
 
 /** Signed-in-only desktop links. */
@@ -29,7 +30,18 @@ async function SignedInLinks() {
 }
 
 async function AccountMobileNav() {
-  return <MobileNav signedIn={!!(await getCurrentUser())} />
+  const [user, grantsOn] = await Promise.all([getCurrentUser(), isFlagOn('grants')])
+  return <MobileNav signedIn={!!user} grantsOn={grantsOn} />
+}
+
+const grantsLinkClass = 'text-fg-muted transition-colors hover:text-fg-heading'
+
+function ExternalGrantsLink() {
+  return <a href="https://build.avax.network/grants" target="_blank" rel="noopener noreferrer" className={grantsLinkClass}>Grants</a>
+}
+
+async function GrantsLink() {
+  return await isFlagOn('grants') ? <Link href="/grants" className={grantsLinkClass}>Grants</Link> : <ExternalGrantsLink />
 }
 
 /** Account menu, or sign-in links for guests. */
@@ -54,14 +66,13 @@ function GuestLinks() {
 export function SiteHeader() {
   return (
     <header className="sticky top-0 z-50 h-16 border-b border-line bg-surface-0/80 backdrop-blur-md">
-      <div className="container-page flex h-full items-center justify-between gap-4 md:grid md:grid-cols-[1fr_auto_1fr]">
+      <div className="container-page flex h-full items-center justify-between gap-4 lg:grid lg:grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)]">
         <Logo className="justify-self-start" />
-        <nav aria-label="Main" className="hidden items-center gap-6 text-sm md:flex">
+        <nav aria-label="Main" className="hidden items-center gap-6 whitespace-nowrap text-sm lg:flex">
           <Link href="/events" className="text-fg-muted transition-colors hover:text-fg-heading">Events</Link>
           <Link href="/education" className="text-fg-muted transition-colors hover:text-fg-heading">Education</Link>
           <Link href="/ecosystem" className="text-fg-muted transition-colors hover:text-fg-heading">Ecosystem</Link>
-          {/* ponytail: external until grants live in the hub */}
-          <a href="https://build.avax.network/grants" target="_blank" rel="noopener noreferrer" className="text-fg-muted transition-colors hover:text-fg-heading">Grants</a>
+          <Suspense fallback={<ExternalGrantsLink />}><GrantsLink /></Suspense>
           <Suspense fallback={null}><SignedInLinks /></Suspense>
         </nav>
         <div className="flex items-center gap-1 justify-self-end sm:gap-2">

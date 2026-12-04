@@ -1,0 +1,23 @@
+# Mini Grants
+
+1. Keep one continuous application form. Drafts can be incomplete, but submission needs a demo, the requested amount and purpose, fit, X contact, and one to three milestones.
+2. A project owner or writer can apply. Only the applicant can access the private application on the builder side.
+3. Use one `grants` flag for public routes and actions. With the flag off, navigation links to Avalanche Builder Hub. Authorize admin pages with `grants.review` independently of the flag.
+4. Reviewers approve, reject, or request changes with an applicant-visible note. Approval is the award decision. Reviewers cannot act on their own applications or on older submissions.
+5. Only an approved application takes evidence. Review each milestone independently and retain earlier evidence attempts.
+6. Model application, decision, milestone, and delivery status in tables. Only form answers belong in JSON. Do not retain full-state revisions or expose draft edits to reviewers. A withdrawn application stays withdrawn while the applicant saves draft changes. Resubmission uses the same project and returns the case to review.
+7. On submission, seal the project version in the same transaction. Use project activity for every change to a submitted application, including withdrawal. Keep free text and contact details out of project activity and audit summaries.
+8. Audit every successful mutation in its transaction. Record IDs, outcomes and amounts instead of input text. Route errors use the normal application monitoring.
+9. Keep Grants logic in this area. Use shared components without changing unrelated projects or hackathon behavior. No votes, payout steps, or unapproved follow-up policies in this workflow.
+10. Test pure rules and exercise the real write transactions in isolated PostgreSQL. Do not mount area UI in unit tests.
+
+## PostgreSQL integration tests
+
+Create a separate local database whose name ends in `_test` and set `GRANTS_TEST_DATABASE_URL` to its connection URL. Run:
+
+```sh
+DATABASE_URL="$GRANTS_TEST_DATABASE_URL" pnpm exec prisma migrate deploy
+pnpm test tests/grants-store.test.ts
+```
+
+The default test suite can run without PostgreSQL. The dedicated PR check provisions an isolated database and runs the integration suite explicitly.

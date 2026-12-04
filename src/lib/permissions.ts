@@ -23,6 +23,7 @@ export type PermissionDef = {
 import { eventPermissions } from '@/app/(site)/events/_lib/permissions'
 import { referralPermissions } from '@/app/(app)/referrals/_lib/permissions'
 import { campusPermissions } from '@/app/(app)/campus/_lib/permissions'
+import { grantPermissions } from '@/app/(site)/grants/_lib/permissions'
 import { toolingPermissions } from '@/app/(site)/tooling/_lib/permissions'
 
 const corePermissions = {
@@ -35,6 +36,7 @@ export const PERMISSIONS = {
   ...referralPermissions,
   ...campusPermissions,
   ...toolingPermissions,
+  ...grantPermissions,
 } as const satisfies Record<string, PermissionDef>
 
 export type Permission = keyof typeof PERMISSIONS

@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ClipboardCheck, FolderGit2, LayoutDashboard, LogOut, Shield, Trophy, UserRound } from 'lucide-react'
+import { ClipboardCheck, FileText, FolderGit2, LayoutDashboard, LogOut, Shield, Trophy, UserRound } from 'lucide-react'
 import { initials } from '@/lib/utils'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
@@ -14,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 
-export type UserMenuUser = { name: string; email: string; image: string | null; showAdmin: boolean; showJudging: boolean; showManage: boolean }
+export type UserMenuUser = { name: string; email: string; image: string | null; showAdmin: boolean; showJudging: boolean; showManage: boolean; showApplications: boolean }
 
 export function UserMenu({ user }: { user: UserMenuUser }) {
   const router = useRouter()
@@ -41,6 +41,11 @@ export function UserMenu({ user }: { user: UserMenuUser }) {
         <DropdownMenuItem asChild>
           <Link href="/projects"><FolderGit2 aria-hidden /> Your projects</Link>
         </DropdownMenuItem>
+        {user.showApplications && (
+          <DropdownMenuItem asChild>
+            <Link href="/grants/applications"><FileText aria-hidden /> Your applications</Link>
+          </DropdownMenuItem>
+        )}
         {user.showJudging && (
           <DropdownMenuItem asChild>
             <Link href="/judge"><ClipboardCheck aria-hidden /> Judging</Link>

@@ -13,7 +13,7 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://hub.team1.network'
 export const dynamic = 'force-dynamic'
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const toolsOn = await isFlagOn('tooling')
+  const [toolsOn, grantsOn] = await Promise.all([isFlagOn('tooling'), isFlagOn('grants')])
   const [events, tools] = await Promise.all([prisma.event.findMany({ where: { status: 'published' }, select: { slug: true, updatedAt: true } }), toolsOn ? listPublicToolSlugs() : []])
   return [
     { url: siteUrl, changeFrequency: 'weekly', priority: 1 },
@@ -26,6 +26,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       ...a.courses.map((c) => ({ url: `${siteUrl}${courseHref(a, c)}`, changeFrequency: 'monthly' as const })),
       ...allLessons(a).map((l) => ({ url: `${siteUrl}${l.href}`, changeFrequency: 'yearly' as const })),
     ]),
+    ...(grantsOn ? [{ url: `${siteUrl}/grants`, changeFrequency: 'monthly' as const }] : []),
     ...(toolsOn ? [{ url: `${siteUrl}/tooling`, changeFrequency: 'weekly' as const, priority: 0.8 }] : []),
     ...tools.map((t) => ({ url: `${siteUrl}${toolHref(t)}`, lastModified: t.approvedAt ?? undefined })),
   ]
