@@ -8,11 +8,12 @@ import { COUNTRIES } from '@/lib/countries'
 import { formatEventRange } from '@/lib/dates'
 import { prisma } from '@/lib/db'
 import { requireUser } from '@/lib/guards'
-import { getMySubmissions, getPublicHackathon, getTeamRegistrations } from '../../_lib/hackathons/queries'
+import { getMySubmissions, getPublicHackathon, getTeamRegistrations, listPendingTeamInvites } from '../../_lib/hackathons/queries'
 import { advancedStageIds, pickOpenStage } from '../../_lib/hackathons/rules'
-import { teamIssues } from '../../_lib/hackathons/submissions'
+import { canChooseTracks, teamIssues } from '../../_lib/hackathons/submissions'
 import { getPublicEvent } from '../../_lib/queries'
 import { SubmitForm } from './submit-form'
+import { TeamRegistration } from './team-registration'
 
 export const metadata: Metadata = { title: 'Submit', robots: { index: false } }
 
@@ -53,13 +54,13 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
   const selectedVersion = projects.find((p) => p.id === projectId)?.currentVersion
   const mine = mines.find((m) => m.projectId === projectId)
   const entry = mine?.entries.find((e) => e.stageId === stage.id)
-  const [fields, team] = await Promise.all([
+  const [fields, team, pendingInvites] = await Promise.all([
     prisma.formField.findMany({ where: { stageId: stage.id }, orderBy: { order: 'asc' } }),
     projectId ? getTeamRegistrations(h.id, projectId) : null,
+    projectId ? listPendingTeamInvites(projectId, user.id) : [],
   ])
   // Told up front, with names - not as an error after the whole form is filled in.
   const issues = team ? teamIssues({ ...team, teamSizeMin: h.teamSizeMin, teamSizeMax: h.teamSizeMax }) : { blockers: [], warnings: [] }
-  // Tracks are picked with a team's first submission - usually stage 1, or a later stage open to all.
   return (
     <div className="container-page max-w-3xl py-14">
       <p><Link href={`/events/${slug}`} className="text-fg-muted underline-offset-4 hover:text-fg-heading hover:underline">{event.name}</Link></p>
@@ -67,6 +68,7 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
       <p className="mt-2 text-fg-muted">Open until {formatEventRange(stage.closesAt, null, h.timezone)}. You can update your submission until then.</p>
       {stage.descriptionMd && <Markdown className="mt-6">{stage.descriptionMd}</Markdown>}
       <div className="mt-10 rounded-xl border border-line bg-surface-2 p-6 sm:p-8">
+        {team && <TeamRegistration {...team} pendingInvites={pendingInvites} />}
         <SubmitForm
           key={projectId}
           submitPath={`/events/${slug}/submit`}
@@ -82,7 +84,8 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
           tracks={h.tracks}
           blockers={issues.blockers}
           warnings={issues.warnings}
-          chooseTracks={idx === 0 || !mine || !mine.trackIds.length}
+          chooseTracks={canChooseTracks(idx === 0, mine?.trackIds)}
+          requireTrackSelection={h.requireTrackSelection}
           initialTrackIds={mine?.trackIds ?? []}
           fields={fields}
           initialAnswers={(entry?.answers as Record<string, unknown>) ?? {}}

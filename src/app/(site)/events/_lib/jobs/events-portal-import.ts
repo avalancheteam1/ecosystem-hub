@@ -24,17 +24,21 @@ export const eventsPortalImportJob: Job = {
       cursor = page.nextCursor ?? undefined
     } while (cursor)
 
+    let imported = 0
     const failed: { id: string; error: string }[] = []
     for (const id of missing) {
       try {
         const { event, created } = await upsertEvent(id, 'portal', null, true)
-        if (created) await recordAudit({ actorId: null, action: 'event.import', entityType: 'Event', entityId: event.id, after: { lumaEventId: event.lumaEventId, name: event.name, source: 'portal', status: event.status } })
+        if (created) {
+          imported++
+          await recordAudit({ actorId: null, action: 'event.import', entityType: 'Event', entityId: event.id, after: { lumaEventId: event.lumaEventId, name: event.name, source: 'portal', status: event.status } })
+        }
       } catch (err) {
         if (err instanceof PortalAuthError) throw err // fails the run instead of failing every event
         failed.push({ id, error: err instanceof Error ? err.message : String(err) })
       }
       await new Promise((r) => setTimeout(r, 500)) // be gentle with the portal
     }
-    return { imported: missing.length - failed.length, failed }
+    return { imported, failed }
   },
 }

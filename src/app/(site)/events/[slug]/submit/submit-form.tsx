@@ -9,6 +9,7 @@ import { ProjectForm } from '@/app/(app)/projects/_components/project-form'
 import { buildAnswersSchema } from '@/app/(site)/events/_lib/hackathons/rules'
 import type { SubmissionConfirmation } from '@/app/(site)/events/_lib/hackathons/submission-confirmation'
 import { submitToStage } from '@/app/(site)/events/_lib/hackathons/submission-actions'
+import { checkTrackSelection, MAX_SUBMISSION_TRACKS } from '@/app/(site)/events/_lib/hackathons/submissions'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { ChipToggle } from '@/components/chip-toggle'
 import { StatusPill } from '@/components/status-pill'
@@ -70,6 +71,7 @@ export function SubmitForm(props: {
   warnings: string[]
   tracks: { id: string; name: string }[]
   chooseTracks: boolean
+  requireTrackSelection: boolean
   initialTrackIds: string[]
   fields: AnswerField[]
   initialAnswers: Answers
@@ -108,7 +110,10 @@ export function SubmitForm(props: {
         // events bubble up here through the portal and would submit the selected project too.
         if (e.target !== e.currentTarget) return
         e.preventDefault()
-        if (props.chooseTracks && props.tracks.length > 0 && !trackIds.length) return void toast.error('Pick at least one track')
+        if (props.chooseTracks) {
+          const tracks = checkTrackSelection(trackIds, props.tracks.map((t) => t.id), props.requireTrackSelection)
+          if (!tracks.ok) return void toast.error(tracks.reason)
+        }
         if (!project || !props.confirmation) return
         const parsed = buildAnswersSchema(props.fields).safeParse(answers)
         if (!parsed.success) {
@@ -180,8 +185,8 @@ export function SubmitForm(props: {
 
       {props.chooseTracks && props.tracks.length > 0 && (
         <fieldset>
-          <legend className="text-lg">Tracks<span className="text-brand"> *</span></legend>
-          <p className="mb-3 mt-1 text-sm text-fg-muted">Pick at least one.</p>
+          <legend className="text-lg">Tracks{props.requireTrackSelection ? <span className="text-brand"> *</span> : ' (optional)'}</legend>
+          <p className="mb-3 mt-1 text-sm text-fg-muted">{props.requireTrackSelection ? 'Pick at least one.' : 'You can submit without entering a track.'}{props.tracks.length > MAX_SUBMISSION_TRACKS && ` Pick up to ${MAX_SUBMISSION_TRACKS} tracks.`}</p>
           <ChipToggle label="Tracks" options={props.tracks.map((t) => ({ value: t.id, label: t.name }))} value={trackIds} onChange={setTrackIds} />
         </fieldset>
       )}

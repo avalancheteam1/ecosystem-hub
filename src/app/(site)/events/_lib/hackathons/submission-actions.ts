@@ -8,7 +8,7 @@ import { prisma } from '@/lib/db'
 import { hackathonTargetName, recordProjectActivity } from '@/lib/project-activity'
 import { buildAnswersSchema, stageState } from './rules'
 import { matchesSubmissionConfirmation } from './submission-confirmation'
-import { canSubmitToStage } from './submissions'
+import { canChooseTracks, canSubmitToStage, checkTrackSelection, MAX_SUBMISSION_TRACKS } from './submissions'
 import { canEditProject, missingForSubmission, planSeal, submissionNote, TEAM_ROLES } from '@/app/(app)/projects/_lib/rules'
 
 /** Submit (or update) a project to a stage: pins the project's CURRENT version and the team. */
@@ -19,7 +19,7 @@ export const submitToStage = action(
       stageId: z.string().min(1),
       projectId: z.string().min(1),
       confirmation: z.object({ versionId: z.string().min(1), updatedAt: z.iso.datetime(), teamUserIds: z.array(z.string().min(1)) }),
-      trackIds: z.array(z.string()).max(20).transform((t) => [...new Set(t)]),
+      trackIds: z.array(z.string().min(1)).max(MAX_SUBMISSION_TRACKS, `Pick at most ${MAX_SUBMISSION_TRACKS} tracks`).transform((t) => [...new Set(t)]),
       answers: z.record(z.string(), z.unknown()),
       preexistingIdea: z.boolean(),
       builtDuringEvent: z.string().trim().max(5000).optional().transform((v) => v || null),
@@ -36,12 +36,10 @@ export const submitToStage = action(
     const stage = h.stages[idx]
     if (!stage) throw new ActionError('Stage not found')
 
-    if (h.tracks.length && !trackIds.length) throw new ActionError('Pick at least one track')
-    if (trackIds.some((t) => !h.tracks.some((x) => x.id === t))) throw new ActionError('Unknown track')
     const parsed = buildAnswersSchema(stage.fields).safeParse(answers)
     if (!parsed.success) throw new ActionError(parsed.error.issues[0]?.message ?? 'Check your answers')
 
-    const { entry, reactivated } = await prisma.$transaction(async (tx) => {
+    const { entry, reactivated, savedTrackIds } = await prisma.$transaction(async (tx) => {
       // Unless multiple submissions are allowed, serialise per hackathon so the one-team rule holds.
       if (!h.allowMultipleSubmissions) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${hackathonId}))`
       // Block membership inserts, removals and role changes while checking the confirmed snapshot.
@@ -82,6 +80,9 @@ export const submitToStage = action(
       })
       if (!check.ok) throw new ActionError(check.reason)
       if (clash) throw new ActionError('Someone on this team is already part of another submission in this hackathon')
+      const chooseTracks = canChooseTracks(idx === 0, submission?.trackIds)
+      const trackCheck = checkTrackSelection(trackIds, h.tracks.map((t) => t.id), chooseTracks && h.requireTrackSelection)
+      if (!trackCheck.ok) throw new ActionError(trackCheck.reason)
       if (planSeal(current) === 'seal-draft') {
         const stageLabel = h.stages.length > 1 ? ` - ${stage.name}` : ''
         await tx.projectVersion.update({ where: { id: current.id }, data: { sealedAt: new Date(), note: submissionNote(`${h.event.name}${stageLabel}`) } })
@@ -89,7 +90,7 @@ export const submitToStage = action(
       const sub = await tx.submission.upsert({
         where: { hackathonId_projectId: { hackathonId, projectId } },
         create: { hackathonId, projectId, trackIds, createdById: user.id },
-        update: idx === 0 || !submission?.trackIds.length ? { trackIds } : {}, // tracks are chosen in the first stage, a team's first submission, or when it has none yet (tracks added later)
+        update: chooseTracks ? { trackIds } : {},
       })
       // Submitting a withdrawn submission again makes it active again. Only from 'withdrawn': a disqualification stays.
       const reactivated = (await tx.submission.updateMany({ where: { id: sub.id, status: 'withdrawn' }, data: { status: 'active' } })).count > 0
@@ -108,9 +109,9 @@ export const submitToStage = action(
           ...(before && before.projectVersionId !== current.id ? [{ ...base, versionId: before.projectVersionId, event: 'replaced' as const }] : []),
         ])
       }
-      return { entry: saved, reactivated }
+      return { entry: saved, reactivated, savedTrackIds: sub.trackIds }
     })
-    await recordAudit({ actorId: user.id, action: 'hackathon.entry.submit', entityType: 'StageEntry', entityId: entry.id, after: { stageId, projectVersionId: entry.projectVersionId, trackIds, ...(reactivated && { reactivated: true }) } })
+    await recordAudit({ actorId: user.id, action: 'hackathon.entry.submit', entityType: 'StageEntry', entityId: entry.id, after: { stageId, projectVersionId: entry.projectVersionId, trackIds: savedTrackIds, ...(reactivated && { reactivated: true }) } })
     revalidatePath(`/events/${h.event.slug}`, 'layout')
     return { slug: h.event.slug }
   },

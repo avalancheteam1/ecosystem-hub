@@ -1,5 +1,17 @@
 import { stageState, type Check } from './rules'
 
+export const MAX_SUBMISSION_TRACKS = 20
+
+/** Teams can set tracks in the first stage, on their first submission, or while they have none. */
+export const canChooseTracks = (isFirstStage: boolean, existingTracks: readonly string[] | undefined) => isFirstStage || !existingTracks?.length
+
+export function checkTrackSelection(selected: readonly string[], available: readonly string[], required: boolean): Check {
+  if (required && available.length && !selected.length) return { ok: false, reason: 'Pick at least one track' }
+  if (selected.length > MAX_SUBMISSION_TRACKS) return { ok: false, reason: `Pick at most ${MAX_SUBMISSION_TRACKS} tracks` }
+  if (selected.some((id) => !available.includes(id))) return { ok: false, reason: 'Unknown track' }
+  return { ok: true }
+}
+
 // Pure: may this team submit (or update its entry) to this stage right now?
 
 type SubmitCtx = {
@@ -62,6 +74,16 @@ export function teamIssues(c: Team & { teamSizeMin: number; teamSizeMax: number 
 }
 
 const UNREGISTERED: Record<string, string> = { pending: 'approval pending', rejected: 'rejected', withdrawn: 'withdrew' }
+
+/** An invitation alone cannot confirm a person's registration. Only joined team members have readable status. */
+export function teamRegistrationLabel(member: { joined: false } | { joined: true; status?: string }) {
+  if (!member.joined) return 'Registration not confirmed until the invite is accepted'
+  if (member.status === 'active') return 'Registered'
+  if (member.status === 'pending') return 'Registration awaiting approval'
+  if (member.status === 'rejected') return 'Registration not approved'
+  if (member.status === 'withdrawn') return 'Registration withdrawn'
+  return 'Not registered'
+}
 
 /** For organisers: team members without an active registration, e.g. ["Bo (not registered)", "Cy (approval pending)"]. */
 export function unregisteredMembers(c: Team): string[] {
