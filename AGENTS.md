@@ -61,7 +61,7 @@ prisma/schema/<area>.prisma            the area's models (multi-file schema)
 - **Denials:** a denied or suspicious request calls `securityEvent(type, …)` (`src/lib/security-events.ts`, types + thresholds in `security-rules.ts`). Per-object denials (someone else's hackathon, project, upload) throw `ForbiddenError`, not `ActionError`. Plain emails / IPs go only into `securityEvent`'s `email` / `ip` (hashed in logs), nowhere else.
 - **Every admin page/layout calls a guard** (`src/lib/guards.ts`): `requireUser()`, `requirePermission(p)`, `requireSuperAdmin()`. Unauthenticated → `/sign-in?next=…`; lacking power → 404 (never reveal admin surfaces).
 - `src/proxy.ts` (Next 16's renamed middleware) only does the CSP nonce, a coarse cookie-presence wall for `/dashboard` and `/admin`, and the feature-flag 404 (see "Feature flags"). It is **not** authorization.
-- **Write an audit entry for every state-changing action**: `recordAudit({ actorId, action: 'thing.verb', entityType, entityId, before, after })` (`src/lib/audit.ts`) - diffs before/after, never throws. Never put secrets (API keys, hashes, tokens) in it.
+- **Write an audit entry for every state-changing action**: `recordAudit({ actorId, action: 'thing.verb', entityType, entityId, before, after })` (`src/lib/audit.ts`) - diffs before/after. Without `tx`, it logs audit write failures and returns normally. With `tx`, the error propagates so the enclosing transaction rolls back. Never put secrets (API keys, hashes, tokens) in it.
 - Validate all input with Zod (inside `action()` / at the route). Never log secrets or PII.
 - `/api/v1/*` routes start with `requireApiKey(req, scope)` (`src/lib/api-keys.ts`) and answer via `v1Json` / `v1Error` (`{ success, data | error }`, no-store, no CORS). They take hashed identifiers (sha256 of lower(trim(email))), never plain emails. Keys are hashed, scoped by `API_SCOPES` (`src/lib/api-scopes.ts`, only ever add) and managed by super admins at `/admin/api-keys`.
 - Post-sign-in redirects go through `safeNext()` (`src/lib/safe-next.ts`) - no open redirects.
@@ -132,6 +132,7 @@ Each area keeps its rules in an `AGENTS.md` next to its code (Claude Code loads 
 - **Events + hackathons** - `src/app/(site)/events/AGENTS.md` (hackathon logic in `_lib/hackathons/`, organiser console `/manage`, judges `/judge`, admin `/admin/events`)
 - **Projects** - `src/app/(app)/projects/AGENTS.md` (roles, draft/sealed versions - also what a hackathon team and submission are)
 - **Referrals & groups** - `src/app/(app)/referrals/AGENTS.md` (`/groups/[slug]`, `/admin/groups`)
+- **Earn** - `src/app/(site)/earn/AGENTS.md` (public bounties and central publishing at `/admin/earn`)
 - **Education** - `src/app/(site)/education/AGENTS.md`
 - **Campus** - `src/app/(app)/campus/AGENTS.md` (universities + blockchain clubs, student profile data, `/admin/campus`)
 - **Tooling** - `src/app/(site)/tooling/AGENTS.md` (builders submit live Developer Tooling projects, `tooling.review` approves sealed versions, `/admin/tooling`)

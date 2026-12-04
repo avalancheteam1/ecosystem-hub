@@ -21,8 +21,8 @@ test('a failed preview load stays in the field and can be retried', async () => 
   window.addEventListener('unhandledrejection', onRejection)
   try {
     await act(() => root.render(createElement(MarkdownField, { id: 'full', label: 'Description', value: '**hi**', onChange: () => {} })))
-    const previewTab = host.querySelectorAll<HTMLElement>('[role="tab"]')[1]!
-    await act(async () => { previewTab.click() })
+    const [writeTab, previewTab] = host.querySelectorAll<HTMLElement>('[role="tab"]')
+    await act(async () => { previewTab!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
     const alert = host.querySelector('[role="alert"]')
     assert.match(alert?.textContent ?? '', /didn't load/)
     assert.equal(host.querySelector('.markdown'), null)
@@ -31,6 +31,8 @@ test('a failed preview load stays in the field and can be retried', async () => 
     await act(async () => { alert!.querySelector('button')!.click() })
     assert.equal(host.querySelector('[role="alert"]'), null)
     assert.equal(host.querySelector('.markdown')?.textContent, '**hi**')
+    await act(() => { writeTab!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    assert.equal(host.querySelector('textarea')?.value, '**hi**')
     assert.deepEqual(rejections, [])
   } finally {
     window.removeEventListener('unhandledrejection', onRejection)
