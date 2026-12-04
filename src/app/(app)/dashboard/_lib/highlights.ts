@@ -1,16 +1,16 @@
-import { stageState, type StageState } from '@/app/(site)/events/_lib/hackathons/rules'
+import { pickOpenStage, stageState, type StageState } from '@/app/(site)/events/_lib/hackathons/rules'
 
 // What the dashboard says about a hackathon the builder joined. Pure.
-type Stage = { id: string; name: string; opensAt: Date; closesAt: Date; judgingClosedAt: Date | null }
+type Stage = Parameters<typeof pickOpenStage>[0][number] & { name: string }
 export type HackathonMoment = { state: StageState | 'results'; stage: string | null; at: Date | null; submitted: boolean }
 
 /**
  * The stage that matters now: an open one, else the next upcoming, else the one being judged.
  * null = it's over and results came out more than 30 days ago (drop it from the dashboard).
  */
-export function hackathonMoment(stages: Stage[], resultsPublishedAt: Date | null, eventStartAt: Date, submittedStageIds: ReadonlySet<string>, now: Date): HackathonMoment | null {
+export function hackathonMoment(stages: Stage[], resultsPublishedAt: Date | null, eventStartAt: Date, submittedStageIds: ReadonlySet<string>, now: Date, advancedFrom: ReadonlySet<string>): HackathonMoment | null {
   const pick = (st: StageState) => stages.find((s) => stageState(s, now) === st)
-  const s = pick('open') ?? pick('upcoming') ?? pick('judging')
+  const s = stages[pickOpenStage(stages, now, advancedFrom)] ?? pick('upcoming') ?? pick('judging')
   if (s) {
     const state = stageState(s, now)
     return { state, stage: s.name, at: state === 'open' ? s.closesAt : state === 'upcoming' ? s.opensAt : null, submitted: submittedStageIds.has(s.id) }

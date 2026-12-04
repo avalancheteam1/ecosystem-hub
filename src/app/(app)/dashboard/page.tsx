@@ -8,6 +8,7 @@ import { PendingInvites } from '@/app/(app)/projects/_components/pending-invites
 import { ProjectGrid } from '@/app/(app)/projects/_components/project-card'
 import { listMyInvites } from '@/app/(app)/projects/_lib/queries'
 import { getHackathonRoles, listJudgeHackathons, listManagedHackathons } from '@/app/(site)/events/_lib/hackathons/queries'
+import { advancedStageIds } from '@/app/(site)/events/_lib/hackathons/rules'
 import { eventVisibility } from '@/app/(site)/events/_lib/status'
 import { listMyCertificates } from '@/app/(site)/education/_lib/queries'
 import { LinkCard } from '@/components/link-card'
@@ -21,7 +22,7 @@ import { requireUser } from '@/lib/guards'
 import { BUILDER_ROLES, hasCompleteBasicProfile } from '@/lib/profile'
 import { cn, initials } from '@/lib/utils'
 import { getUserGroups } from '@/lib/user-groups'
-import { byActivity } from '@/app/(app)/projects/_lib/rules'
+import { byActivity, TEAM_ROLES } from '@/app/(app)/projects/_lib/rules'
 import { byUrgency, hackathonMoment, type HackathonMoment } from './_lib/highlights'
 import { startSteps } from './_lib/start'
 
@@ -55,8 +56,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             resultsPublishedAt: true,
             timezone: true,
             event: { select: { name: true, slug: true, coverUrl: true, startAt: true, status: true } },
-            stages: { orderBy: { order: 'asc' }, select: { id: true, name: true, opensAt: true, closesAt: true, judgingClosedAt: true } },
-            submissions: { where: { status: 'active', project: { members: { some: { userId: user.id } } } }, select: { entries: { select: { stageId: true } } } },
+            stages: { orderBy: { order: 'asc' }, select: { id: true, name: true, opensAt: true, closesAt: true, judgingClosedAt: true, advancedOnly: true } },
+            submissions: {
+              where: { status: { not: 'withdrawn' }, project: { members: { some: { userId: user.id, role: { in: TEAM_ROLES } } } } },
+              select: { status: true, entries: { select: { stageId: true, advancedAt: true } } },
+            },
           },
         },
       },
@@ -88,7 +92,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const nextUp = hackathons
     .flatMap((p) => {
       const h = p.hackathon
-      const moment = hackathonMoment(h.stages, h.resultsPublishedAt, h.event.startAt, new Set(h.submissions.flatMap((s) => s.entries.map((e) => e.stageId))), now)
+      const submitted = new Set(h.submissions.filter((s) => s.status === 'active').flatMap((s) => s.entries.map((e) => e.stageId)))
+      const moment = hackathonMoment(h.stages, h.resultsPublishedAt, h.event.startAt, submitted, now, advancedStageIds(h.submissions))
       return moment ? [{ ...moment, id: p.id, pending: p.status === 'pending', event: h.event, timezone: h.timezone }] : []
     })
     .sort(byUrgency)
