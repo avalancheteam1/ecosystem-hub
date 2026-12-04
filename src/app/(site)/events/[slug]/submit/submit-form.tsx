@@ -1,12 +1,15 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { ProjectForm } from '@/app/(app)/projects/_components/project-form'
+import { buildAnswersSchema } from '@/app/(site)/events/_lib/hackathons/rules'
+import type { SubmissionConfirmation } from '@/app/(site)/events/_lib/hackathons/submission-confirmation'
 import { submitToStage } from '@/app/(site)/events/_lib/hackathons/submission-actions'
+import { checkTrackSelection, MAX_SUBMISSION_TRACKS } from '@/app/(site)/events/_lib/hackathons/submissions'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { ChipToggle } from '@/components/chip-toggle'
 import { MAX_SPONSOR_PRIZES } from '@/app/(site)/events/_lib/hackathons/sponsor-prizes'
@@ -53,6 +56,10 @@ function NewProjectDialog({ onCreated, primary, countries, defaultCountry }: { o
 
 export function SubmitForm(props: {
   submitPath: string
+  hackathonName: string
+  confirmation: SubmissionConfirmation | null
+  teamNames: string[]
+  projectLinks: string[]
   hackathonId: string
   stageId: string
   projects: ProjectOption[]
@@ -67,6 +74,7 @@ export function SubmitForm(props: {
   sponsorPrizes: { id: string; title: string; sponsor: string | null; eligibilityHint: string | null }[]
   initialSponsorPrizeIds: string[]
   chooseTracks: boolean
+  requireTrackSelection: boolean
   initialTrackIds: string[]
   fields: AnswerField[]
   initialAnswers: Answers
@@ -84,6 +92,8 @@ export function SubmitForm(props: {
   const [builtDuringEvent, setBuilt] = useState(props.initialBuilt)
   const { pending, run } = useActionToast()
   const project = props.projects.find((p) => p.id === projectId)
+  const submitButton = useRef<HTMLButtonElement>(null)
+  const [preview, setPreview] = useState<{ confirmation: SubmissionConfirmation; name: string; number: number; teamNames: string[]; links: string[] } | null>(null)
   const back = encodeURIComponent(`${props.submitPath}?project=${projectId}`)
 
   if (!props.projects.length) {
@@ -96,6 +106,7 @@ export function SubmitForm(props: {
   }
 
   return (
+    <>
     <form
       className="grid gap-10"
       onSubmit={(e) => {
@@ -103,12 +114,24 @@ export function SubmitForm(props: {
         // events bubble up here through the portal and would submit the selected project too.
         if (e.target !== e.currentTarget) return
         e.preventDefault()
-        if (props.chooseTracks && props.tracks.length > 0 && !trackIds.length) return void toast.error('Pick at least one track')
-        run(async () => {
-          const res = await submitToStage({ hackathonId: props.hackathonId, stageId: props.stageId, projectId, trackIds, sponsorPrizeIds: props.sponsorPrizes.length ? sponsorPrizeIds : undefined, answers, preexistingIdea, builtDuringEvent })
-          if (res.ok) router.push(`/events/${res.data.slug}`)
-          return res
-        }, props.submittedVersion ? 'Submission updated' : 'Submitted')
+        if (props.chooseTracks) {
+          const tracks = checkTrackSelection(trackIds, props.tracks.map((t) => t.id), props.requireTrackSelection)
+          if (!tracks.ok) return void toast.error(tracks.reason)
+        }
+        if (!project || !props.confirmation) return
+        const parsed = buildAnswersSchema(props.fields).safeParse(answers)
+        if (!parsed.success) {
+          const issue = parsed.error.issues[0]
+          const control = document.getElementById(`ans-${String(issue?.path[0])}`)
+          if (control instanceof HTMLFieldSetElement) control.querySelector('button')?.focus()
+          else control?.focus()
+          return void toast.error(issue?.message ?? 'Check your answers')
+        }
+        if (preexistingIdea && !builtDuringEvent.trim()) {
+          document.getElementById('built')?.focus()
+          return void toast.error('Explain what you built during the hackathon')
+        }
+        setPreview({ confirmation: props.confirmation, name: project.name, number: project.versionNumber, teamNames: props.teamNames, links: props.projectLinks })
       }}
     >
       <fieldset>
@@ -166,8 +189,8 @@ export function SubmitForm(props: {
 
       {props.chooseTracks && props.tracks.length > 0 && (
         <fieldset>
-          <legend className="text-lg">Tracks<span className="text-brand"> *</span></legend>
-          <p className="mb-3 mt-1 text-sm text-fg-muted">Pick at least one.</p>
+          <legend className="text-lg">Tracks{props.requireTrackSelection ? <span className="text-brand"> *</span> : ' (optional)'}</legend>
+          <p className="mb-3 mt-1 text-sm text-fg-muted">{props.requireTrackSelection ? 'Pick at least one.' : 'You can submit without entering a track.'}{props.tracks.length > MAX_SUBMISSION_TRACKS && ` Pick up to ${MAX_SUBMISSION_TRACKS} tracks.`}</p>
           <ChipToggle label="Tracks" options={props.tracks.map((t) => ({ value: t.id, label: t.name }))} value={trackIds} onChange={setTrackIds} />
         </fieldset>
       )}
@@ -208,7 +231,35 @@ export function SubmitForm(props: {
         </fieldset>
       )}
 
-      <div><Button type="submit" size="lg" disabled={pending || !projectId || !!project?.missing.length}>{props.submittedVersion ? 'Update submission' : 'Submit project'}</Button></div>
+      <div><Button ref={submitButton} type="submit" size="lg" disabled={pending || !props.confirmation || !!project?.missing.length}>{props.submittedVersion ? 'Update submission' : 'Submit project'}</Button></div>
     </form>
+    <Dialog open={!!preview} onOpenChange={(open) => { if (!open && !pending) setPreview(null) }}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={(event) => { event.preventDefault()
+        submitButton.current?.focus() }}>
+        <DialogHeader>
+          <DialogTitle>Confirm {props.submittedVersion ? 'submission update' : 'submission'}</DialogTitle>
+          <DialogDescription>Review the version and team judges will see for {props.hackathonName}.</DialogDescription>
+        </DialogHeader>
+        {preview && <div className="space-y-3 text-sm">
+          <p><strong className="text-fg-heading">{preview.name}</strong> · Version {preview.number}</p>
+          <p>Team: {preview.teamNames.join(', ')}</p>
+          {preview.links.length > 0 && <ul aria-label="Project links" className="space-y-1">
+            {[...new Set(preview.links)].map((url) => <li key={url} className="break-all">{url}</li>)}
+          </ul>}
+        </div>}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" disabled={pending} onClick={() => setPreview(null)}>Back to form</Button>
+          <Button type="button" disabled={pending || !preview} onClick={() => {
+            if (!preview) return
+            run(async () => {
+              const result = await submitToStage({ hackathonId: props.hackathonId, stageId: props.stageId, projectId, confirmation: preview.confirmation, trackIds, sponsorPrizeIds: props.sponsorPrizes.length ? sponsorPrizeIds : undefined, answers, preexistingIdea, builtDuringEvent })
+              if (result.ok) router.push(`/events/${result.data.slug}`)
+              return result
+            }, props.submittedVersion ? 'Submission updated' : 'Submitted')
+          }}>Confirm {props.submittedVersion ? 'update' : 'submission'}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+    </>
   )
 }
