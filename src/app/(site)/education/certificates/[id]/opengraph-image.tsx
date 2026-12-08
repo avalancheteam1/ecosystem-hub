@@ -9,12 +9,12 @@ export const alt = 'team1 course certificate'
 export const size = { width: 1200, height: 630 }
 export const contentType = 'image/png'
 
-const file = (p: string) => readFile(join(process.cwd(), p))
+// Literal paths: a path built from a variable makes Turbopack trace the whole project into the build.
 const assets = Promise.all([
-  file('src/app/(site)/education/_certificate/Kanit-Medium.ttf'),
-  file('src/app/(site)/education/_certificate/Kanit-Bold.ttf'),
-  file('public/education/certificate-background.jpg'),
-  file('public/logos/Team1_MAIN_WHITE.svg'),
+  readFile(join(process.cwd(), 'src/app/(site)/education/_certificate/Kanit-Medium.ttf')),
+  readFile(join(process.cwd(), 'src/app/(site)/education/_certificate/Kanit-Bold.ttf')),
+  readFile(join(process.cwd(), 'public/education/certificate-background.jpg')),
+  readFile(join(process.cwd(), 'public/logos/Team1_MAIN_WHITE.svg')),
 ])
 
 export default async function CertificateOgImage({ params }: { params: Promise<{ id: string }> }) {
