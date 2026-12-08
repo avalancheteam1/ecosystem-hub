@@ -12,6 +12,7 @@
     "build": "next build && pnpm copy:standalone",
     "copy:standalone": "mkdir -p .next/standalone/public .next/standalone/.next/static && cp -r public/. .next/standalone/public/ && cp -r .next/static/. .next/standalone/.next/static/",
     "start": "node .next/standalone/server.js",
+    "release": "bash ${TEAM1_COMMON:-../common}/release/release.sh",
     "worker": "tsx watch --env-file=.env src/worker.ts",
     "dev:all": "pnpm run worker & pnpm run dev",
     "build:worker": "esbuild src/worker.ts --bundle --banner:js=\"import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);\" --external:pg-boss --external:prisma --external:@prisma/* --platform=node --format=esm --outfile=dist/worker/worker.mjs",

@@ -1,0 +1,20 @@
+{
+  "name": "Ecosystem Hub",
+  "branch": "prod",
+  "description": "hub.team1.network, the home for builders in the Avalanche ecosystem: hackathons, events, education, builder projects, developer tooling, campus (universities and blockchain clubs), referrals and groups",
+  "audiences": [
+    { "title": "hackathons", "heading": "Hackathons", "who": "everything about hackathons, for every role: browsing, registering, teams and submissions (events/_lib/hackathons, hackathon components), the organizer console (src/app/(app)/manage/*), judging (src/app/(app)/judge/*) and hackathon admin (src/app/admin/events/* when it is about hackathons). Say in the bullet who it is for when it is not every participant (organizers, judges, the hub team)" },
+    { "title": "public site", "heading": "Public site", "who": "the public pages: home page, events (non-hackathon), education and courses, ecosystem page, developer tooling (src/app/(site)/* except hackathons), plus their admin pages (say so in the bullet)" },
+    { "title": "campus", "heading": "Campus", "who": "universities, students and blockchain clubs: university and club details in the profile, the university and club pickers, campus pages and campus admin (src/app/(app)/campus/*, profile/_components/university-fields.tsx, src/lib/campus.ts, src/lib/organization*.ts, src/app/admin/campus/*)" },
+    { "title": "profile & projects", "heading": "Profile & projects", "who": "a builder's own account: sign-in and account security, dashboard, profile, projects, referrals, groups, navigation and general UI (src/app/(app)/* except campus, manage and judge, src/components/*)" },
+    { "title": "the hub team", "heading": "Hub team", "who": "admin work that belongs to none of the sections above (src/app/admin/*): admin overview, users, anything cross-cutting" }
+  ],
+  "superAdminOnly": "access and roles, feature flags, audit log, jobs, API keys",
+  "tags": [
+    { "pattern": "^src/app/admin/(access|flags|audit|jobs|api-keys)/", "audience": "super admins only" }
+  ],
+  "rules": [
+    "Sections here are modules, not audiences: an admin or organizer change belongs to its module's section.",
+    "Skip changes to the external API (src/app/api/v1) unless builders see the effect in the hub."
+  ]
+}
