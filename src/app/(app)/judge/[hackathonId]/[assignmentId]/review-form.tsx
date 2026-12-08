@@ -13,7 +13,9 @@ import { useActionToast } from '@/hooks/use-action-toast'
 type Criterion = { id: string; name: string; description: string | null; weight: number }
 
 export function ReviewForm(props: { assignmentId: string; criteria: Criterion[]; scaleMin: number; scaleMax: number; initialScores: Record<string, number>; initialComment: string; locked: string | null; submitted: boolean; nextHref: string | null; queueHref: string }) {
-  const [scores, setScores] = useState<Record<string, number>>(props.initialScores)
+  const [scores, setScores] = useState<Record<string, number>>(() =>
+    // A draft saved before the organiser changed the scale may hold scores outside it: start those unscored.
+    Object.fromEntries(Object.entries(props.initialScores).filter(([, v]) => v >= props.scaleMin && v <= props.scaleMax)))
   const [comment, setComment] = useState(props.initialComment)
   const { pending, run } = useActionToast()
   const total = useMemo(() => weightedTotal(scores, props.criteria, props.scaleMax, props.scaleMin), [scores, props.criteria, props.scaleMax, props.scaleMin])

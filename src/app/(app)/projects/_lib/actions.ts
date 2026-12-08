@@ -219,7 +219,7 @@ export const revokeInvite = action({ schema: z.object({ inviteId: z.string().min
   if (!invite) throw new ActionError('Invite not found')
   await requireOwner(invite.projectId, user.id)
   await prisma.projectInvite.update({ where: { id: inviteId }, data: { revokedAt: new Date() } })
-  await recordAudit({ actorId: user.id, action: 'project.invite.revoke', entityType: 'Project', entityId: invite.projectId, before: { email: invite.email } })
+  await recordAudit({ actorId: user.id, action: 'project.invite.revoke', entityType: 'Project', entityId: invite.projectId, before: { inviteId: invite.id } })
   revalidatePath(`/projects/${invite.project.slug}`)
   return null
 })
@@ -314,7 +314,7 @@ export const setMemberRole = action(
 export const deleteProject = action({ schema: z.object({ projectId: z.string().min(1) }), permission: 'user' }, async ({ projectId }, user) => {
   const m = await membership(projectId, user.id)
   if (!canManageTeam(m.role)) throw new ForbiddenError('Only the owner can delete the project')
-  const running = await prisma.submission.count({ where: { projectId, status: 'active', hackathon: { resultsPublishedAt: null } } })
+  const running = await prisma.submission.count({ where: { projectId, status: 'active', hackathon: { resultsPublishedAt: null, prizes: { none: { publishedAt: { not: null } } } } } })
   if (running) throw new ActionError('This project is in a running hackathon - withdraw the submission first')
   const r = await prisma.project.updateMany({ where: { id: projectId, archivedAt: null }, data: { archivedAt: new Date() } })
   if (!r.count) throw new ActionError('Project not found')

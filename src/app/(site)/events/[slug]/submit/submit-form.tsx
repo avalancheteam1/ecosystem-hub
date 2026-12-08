@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Plus } from 'lucide-react'
@@ -12,7 +12,7 @@ import { submitToStage } from '@/app/(site)/events/_lib/hackathons/submission-ac
 import { checkTrackSelection, MAX_SUBMISSION_TRACKS } from '@/app/(site)/events/_lib/hackathons/submissions'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { ChipToggle } from '@/components/chip-toggle'
-import { MAX_SPONSOR_PRIZES } from '@/app/(site)/events/_lib/hackathons/sponsor-prizes'
+import { MAX_SPONSOR_PRIZES, sponsorPrizeLabel } from '@/app/(site)/events/_lib/hackathons/sponsor-prizes'
 import { StatusPill } from '@/components/status-pill'
 import { AnswerFields, type AnswerField, type Answers } from '@/components/answer-fields'
 import { Button } from '@/components/ui/button'
@@ -68,10 +68,12 @@ export function SubmitForm(props: {
   /** false = the project is fixed (advanced team, or one submission per person). */
   canCreate: boolean
   /** teamIssues of the selected project: `blockers` = the server will refuse (team size), `warnings` = it won't (unregistered teammates). */
+  /** Server-rendered registration status of the selected project's team. */
+  teamRegistration?: ReactNode
   blockers: string[]
   warnings: string[]
   tracks: { id: string; name: string }[]
-  sponsorPrizes: { id: string; title: string; sponsor: string | null; eligibilityHint: string | null }[]
+  sponsorPrizes: { id: string; title: string; sponsor: string | null; amount: string | null; description: string | null; eligibilityHint: string | null }[]
   initialSponsorPrizeIds: string[]
   chooseTracks: boolean
   requireTrackSelection: boolean
@@ -167,6 +169,7 @@ export function SubmitForm(props: {
             <Link href={`/projects/${project.slug}/edit?next=${back}`} className="underline decoration-brand underline-offset-2">Complete it</Link>
           </p>
         )}
+        {project && props.teamRegistration}
         {/* Shown, never enforced here: the check ran when the page loaded and a teammate may have fixed it since - the server decides on submit. */}
         {project && props.blockers.length + props.warnings.length > 0 && (
           <div role="alert" className="mt-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
@@ -198,16 +201,26 @@ export function SubmitForm(props: {
       {props.sponsorPrizes.length > 0 && (
         <fieldset className="space-y-3">
           <legend className="text-lg">Sponsor prizes (optional)</legend>
-          <p className="text-sm text-fg-muted">Pick up to {MAX_SPONSOR_PRIZES}. These choices are separate from tracks.</p>
+          <p className="text-sm text-fg-muted">These choices are separate from tracks.</p>
           {props.sponsorPrizes.map((p) => {
             const selected = sponsorPrizeIds.includes(p.id)
             return (
-              <label key={p.id} className="flex min-h-11 items-start gap-3 text-sm">
-                <Checkbox className="mt-0.5" checked={selected} disabled={!selected && sponsorPrizeIds.length >= MAX_SPONSOR_PRIZES} onCheckedChange={(checked) => setSponsorPrizeIds((ids) => checked === true ? [...ids, p.id] : ids.filter((id) => id !== p.id))} />
-                <span>{p.sponsor}: {p.title}{p.eligibilityHint && <span className="block text-fg-muted">{p.eligibilityHint}</span>}</span>
-              </label>
+              <div key={p.id} className="text-sm">
+                <label className="flex min-h-11 items-start gap-3">
+                  <Checkbox className="mt-0.5" checked={selected} disabled={!selected && sponsorPrizeIds.length >= MAX_SPONSOR_PRIZES} onCheckedChange={(checked) => setSponsorPrizeIds((ids) => checked === true ? [...ids, p.id] : ids.filter((id) => id !== p.id))} />
+                  <span>{sponsorPrizeLabel(p)}{p.amount && <span className="text-fg-muted"> - {p.amount}</span>}{p.eligibilityHint && <span className="block text-fg-muted">{p.eligibilityHint}</span>}</span>
+                </label>
+                {/* Native disclosure outside the label, so opening the details never toggles the checkbox. */}
+                {p.description && (
+                  <details className="pl-7">
+                    <summary className="flex min-h-11 cursor-pointer items-center text-fg-muted hover:text-fg-heading">Details</summary>
+                    <p className="whitespace-pre-line text-fg-body">{p.description}</p>
+                  </details>
+                )}
+              </div>
             )
           })}
+          {sponsorPrizeIds.length >= MAX_SPONSOR_PRIZES && <p role="status" className="text-sm text-fg-muted">That&apos;s the limit: a team can opt in to {MAX_SPONSOR_PRIZES} sponsor prizes. Untick one to pick another.</p>}
         </fieldset>
       )}
 
@@ -234,8 +247,10 @@ export function SubmitForm(props: {
       <div><Button ref={submitButton} type="submit" size="lg" disabled={pending || !props.confirmation || !!project?.missing.length}>{props.submittedVersion ? 'Update submission' : 'Submit project'}</Button></div>
     </form>
     <Dialog open={!!preview} onOpenChange={(open) => { if (!open && !pending) setPreview(null) }}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={(event) => { event.preventDefault()
-        submitButton.current?.focus() }}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={(event) => {
+        event.preventDefault()
+        submitButton.current?.focus()
+      }}>
         <DialogHeader>
           <DialogTitle>Confirm {props.submittedVersion ? 'submission update' : 'submission'}</DialogTitle>
           <DialogDescription>Review the version and team judges will see for {props.hackathonName}.</DialogDescription>
@@ -254,6 +269,8 @@ export function SubmitForm(props: {
             run(async () => {
               const result = await submitToStage({ hackathonId: props.hackathonId, stageId: props.stageId, projectId, confirmation: preview.confirmation, trackIds, sponsorPrizeIds: props.sponsorPrizes.length ? sponsorPrizeIds : undefined, answers, preexistingIdea, builtDuringEvent })
               if (result.ok) router.push(`/events/${result.data.slug}`)
+              // The preview may be stale (project or team changed): back to the form with fresh data.
+              else { setPreview(null); router.refresh() }
               return result
             }, props.submittedVersion ? 'Submission updated' : 'Submitted')
           }}>Confirm {props.submittedVersion ? 'update' : 'submission'}</Button>

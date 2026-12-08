@@ -76,7 +76,7 @@ export default async function TracksPage({ params }: { params: Promise<{ id: str
             {sponsorPrizes.map((p) => (
               <li key={p.id} className="flex items-center justify-between gap-3 py-3">
                 <div className="min-w-0">
-                  <p className="truncate text-fg-heading">{p.title}</p>
+                  <p className="truncate text-fg-heading">{p.title}{p.amount && <span className="text-fg-muted"> - {p.amount}</span>}</p>
                   <p className="text-sm text-fg-muted">by {p.sponsor}</p>
                 </div>
                 <div className="flex shrink-0">

@@ -8,8 +8,8 @@ export function TeamRegistration({
   pendingInvites: { id: string; email: string }[]
 }) {
   return (
-    <section aria-labelledby="team-registration-heading" className="mb-6 space-y-2">
-      <h2 id="team-registration-heading" className="text-base font-semibold">Team registration</h2>
+    <section aria-labelledby="team-registration-heading" className="mt-4 space-y-2">
+      <h2 id="team-registration-heading" className="meta">Team registration</h2>
       <ul className="space-y-1 text-sm text-fg-body">
         {team.map((member) => (
           <li key={member.userId} className="break-words">

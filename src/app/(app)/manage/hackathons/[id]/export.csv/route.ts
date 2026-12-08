@@ -1,6 +1,7 @@
 import { getManagedHackathon, getStagesJudging, listSubmissions } from '@/app/(site)/events/_lib/hackathons/queries'
 import { rankEntries } from '@/app/(site)/events/_lib/hackathons/judging'
 import { placeTitle } from '@/app/(site)/events/_lib/hackathons/rules'
+import { sponsorPrizeLabel } from '@/app/(site)/events/_lib/hackathons/sponsor-prizes'
 import { getCurrentUser } from '@/lib/session'
 import { textParam } from '@/lib/params'
 
@@ -30,7 +31,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     return { s, entries, ranked }
   })
   const header = ['Project', 'Status', 'Tracks', 'Sponsor prizes', 'Team', 'Emails', ...h.stages.flatMap((s) => [`${s.name} version`, `${s.name} score`, `${s.name} rank`, `${s.name} advanced`]), 'Awards']
-  const sponsorNames = new Map(h.prizes.filter((p) => p.kind === 'sponsor').map((p) => [p.id, `${p.sponsor}: ${p.title}`]))
+  const sponsorNames = new Map(h.prizes.filter((p) => p.kind === 'sponsor').map((p) => [p.id, sponsorPrizeLabel(p)]))
   const rows = subs.map((sub) => {
     const stageCols = perStage.flatMap(({ entries, ranked }) => {
       const e = entries.find((x) => x.submission.id === sub.id)
@@ -38,7 +39,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       return [e?.projectVersion.number ?? '', r?.mean ?? '', r?.rank ?? '', e ? (e.advancedAt ? 'yes' : 'no') : '']
     })
     // An award on a disqualified submission isn't a result (it can only be cleared).
-    const awards = sub.status !== 'active' ? '' : h.prizes.flatMap((p) => p.awards.filter((a) => a.submissionId === sub.id).map((a) => (p.placementTo ? `${p.title} (${placeTitle(a.placement)})` : p.title))).join('; ')
+    const awards = sub.status !== 'active' ? '' : h.prizes.flatMap((p) => p.awards.filter((a) => a.submissionId === sub.id).map((a) => (p.placementTo ? `${p.title} (${placeTitle(a.placement)})` : p.kind === 'sponsor' ? sponsorPrizeLabel(p) : p.title))).join('; ')
     return [
       sub.project.currentVersion?.name,
       sub.status,

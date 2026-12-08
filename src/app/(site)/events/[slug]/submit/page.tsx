@@ -68,7 +68,6 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
       <p className="mt-2 text-fg-muted">Open until {formatEventRange(stage.closesAt, null, h.timezone)}. You can update your submission until then.</p>
       {stage.descriptionMd && <Markdown className="mt-6">{stage.descriptionMd}</Markdown>}
       <div className="mt-10 rounded-xl border border-line bg-surface-2 p-6 sm:p-8">
-        {team && <TeamRegistration {...team} pendingInvites={pendingInvites} />}
         <SubmitForm
           key={projectId}
           submitPath={`/events/${slug}/submit`}
@@ -82,12 +81,13 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
           projectLinks={selectedVersion ? [selectedVersion.websiteUrl, selectedVersion.videoUrl, ...selectedVersion.githubRepos, ...selectedVersion.demoLinks].filter((link): link is string => !!link) : []}
           canCreate={!only}
           tracks={h.tracks}
-          sponsorPrizes={h.prizes.filter((p) => p.kind === 'sponsor')}
+          sponsorPrizes={h.prizes.filter((p) => p.kind === 'sponsor').map(({ id, title, sponsor, amount, description, eligibilityHint }) => ({ id, title, sponsor, amount, description, eligibilityHint }))}
           initialSponsorPrizeIds={mine?.sponsorPrizeIds ?? []}
+          teamRegistration={team && <TeamRegistration {...team} pendingInvites={pendingInvites} />}
           blockers={issues.blockers}
           warnings={issues.warnings}
           chooseTracks={canChooseTracks(idx === 0, mine?.trackIds)}
-          requireTrackSelection={h.requireTrackSelection}
+          requireTrackSelection={h.requireTrackSelection && !mine}
           initialTrackIds={mine?.trackIds ?? []}
           fields={fields}
           initialAnswers={(entry?.answers as Record<string, unknown>) ?? {}}

@@ -5,7 +5,7 @@ type Stage = Parameters<typeof pickOpenStage>[0][number] & { name: string }
 export type HackathonMoment = { state: StageState | 'results'; stage: string | null; at: Date | null; submitted: boolean }
 
 /**
- * The stage that matters now: an open one, else the next upcoming, else the one being judged.
+ * The stage that matters now: the open one the submit page opens (`pickOpenStage`), else the next upcoming, else the one being judged.
  * null = it's over and results came out more than 30 days ago (drop it from the dashboard).
  */
 export function hackathonMoment(stages: Stage[], resultsPublishedAt: Date | null, eventStartAt: Date, submittedStageIds: ReadonlySet<string>, now: Date, advancedFrom: ReadonlySet<string>): HackathonMoment | null {

@@ -54,10 +54,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           select: {
             status: true,
             resultsPublishedAt: true,
+            // Latest prize announcement; resultsPublishedAt only covers results published before per-prize publication.
+            prizes: { where: { publishedAt: { not: null } }, orderBy: { publishedAt: 'desc' }, take: 1, select: { publishedAt: true } },
             timezone: true,
             event: { select: { name: true, slug: true, coverUrl: true, startAt: true, status: true } },
             stages: { orderBy: { order: 'asc' }, select: { id: true, name: true, opensAt: true, closesAt: true, judgingClosedAt: true, advancedOnly: true } },
             submissions: {
+              // Same filter as getMySubmissions (events/_lib/hackathons/queries.ts) - keep them in step.
               where: { status: { not: 'withdrawn' }, project: { members: { some: { userId: user.id, role: { in: TEAM_ROLES } } } } },
               select: { status: true, entries: { select: { stageId: true, advancedAt: true } } },
             },
@@ -93,7 +96,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     .flatMap((p) => {
       const h = p.hackathon
       const submitted = new Set(h.submissions.filter((s) => s.status === 'active').flatMap((s) => s.entries.map((e) => e.stageId)))
-      const moment = hackathonMoment(h.stages, h.resultsPublishedAt, h.event.startAt, submitted, now, advancedStageIds(h.submissions))
+      const moment = hackathonMoment(h.stages, h.prizes[0]?.publishedAt ?? h.resultsPublishedAt, h.event.startAt, submitted, now, advancedStageIds(h.submissions))
       return moment ? [{ ...moment, id: p.id, pending: p.status === 'pending', event: h.event, timezone: h.timezone }] : []
     })
     .sort(byUrgency)

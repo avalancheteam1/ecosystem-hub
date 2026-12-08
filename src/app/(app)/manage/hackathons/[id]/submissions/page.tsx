@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { getManagedHackathon, getRegistrations, listSubmissions } from '@/app/(site)/events/_lib/hackathons/queries'
+import { sponsorPrizeLabel } from '@/app/(site)/events/_lib/hackathons/sponsor-prizes'
 import { unregisteredMembers } from '@/app/(site)/events/_lib/hackathons/submissions'
 import { canEditProject } from '@/app/(app)/projects/_lib/rules'
 import { DataTable, type DataTableRow } from '@/components/data-table'
@@ -66,7 +67,7 @@ export default async function SubmissionsPage({ params, searchParams }: {
           <>
             <Link href={withFrom(`/manage/hackathons/${h.id}/submissions/${s.id}`, { ...listParams, page: String(page) })} className="text-fg-heading hover:underline">{s.project.currentVersion?.name}</Link>
             <div className="text-xs text-fg-muted">{s.trackIds.map(trackName).filter(Boolean).join(', ')}</div>
-            {s.sponsorPrizeIds.length > 0 && <div className="text-xs text-fg-muted">{sponsorPrizes.filter((p) => s.sponsorPrizeIds.includes(p.id)).map((p) => p.title).join(', ')}</div>}
+            {s.sponsorPrizeIds.length > 0 && <div className="text-xs text-fg-muted">{sponsorPrizes.filter((p) => s.sponsorPrizeIds.includes(p.id)).map(sponsorPrizeLabel).join(', ')}</div>}
           </>
         ),
         team: unregistered.length ? <>{team}<div className="mt-1"><StatusPill tone="warning">Not registered: {unregistered.join(', ')}</StatusPill></div></> : team,
@@ -83,7 +84,7 @@ export default async function SubmissionsPage({ params, searchParams }: {
   return (
     <section className="min-w-0">
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <SearchForm className="mb-0 flex-1 basis-56" q={q} placeholder="Search project or team member" keep={{ track: filters.track ?? '', sponsor: filters.sponsor ?? '', sort: sort.key, dir: sort.dir }} />
+        <SearchForm className="mb-0 flex-1 basis-56" q={q} placeholder="Search project or team member" keep={Object.fromEntries(Object.entries({ track: filters.track, sponsor: filters.sponsor, ...((sort.key !== 'createdAt' || sort.dir !== 'asc') && { sort: sort.key, dir: sort.dir }) }).filter((e): e is [string, string] => !!e[1]))} />
         <Button asChild variant="outline"><a href={`/manage/hackathons/${h.id}/export.csv?${exportParams}`}>Export CSV</a></Button>
       </div>
       {(h.tracks.length > 0 || filters.track) && <div role="group" aria-label="Track filter" className="mb-3 flex flex-wrap gap-2">
@@ -93,7 +94,7 @@ export default async function SubmissionsPage({ params, searchParams }: {
       </div>}
       {(sponsorPrizes.length > 0 || filters.sponsor) && <div role="group" aria-label="Sponsor prize filter" className="mb-4 flex flex-wrap gap-2">
         <FilterChip href={filterHref({ ...filters, sponsor: undefined })} active={!filters.sponsor}>All sponsor prizes</FilterChip>
-        {sponsorPrizes.map((p) => <FilterChip key={p.id} href={filterHref({ ...filters, sponsor: p.id })} active={filters.sponsor === p.id}>{p.sponsor}: {p.title}</FilterChip>)}
+        {sponsorPrizes.map((p) => <FilterChip key={p.id} href={filterHref({ ...filters, sponsor: p.id })} active={filters.sponsor === p.id}>{sponsorPrizeLabel(p)}</FilterChip>)}
       </div>}
       <DataTable id="manage-submissions" total={rows.length} noun={['project', 'projects']} sort={sort} empty={page > 1 && shown.length === 0 ? 'Nothing on this page.' : q || filters.track || filters.sponsor ? 'No submissions found.' : 'No submissions yet.'} columns={columns} rows={shown} />
       <Pager page={page} hasMore={rows.length > page * PAGE_SIZE} params={listParams} total={rows.length} pageSize={PAGE_SIZE} empty={shown.length === 0} />

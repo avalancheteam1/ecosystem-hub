@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { canChooseTracks, canSubmitToStage, checkTrackSelection, MAX_SUBMISSION_TRACKS, teamIssues, unregisteredMembers } from '@/app/(site)/events/_lib/hackathons/submissions'
+import { canChooseTracks, canSubmitToStage, checkTrackSelection, MAX_SUBMISSION_TRACKS, teamIssues, teamRegistrationLabel, unregisteredMembers } from '@/app/(site)/events/_lib/hackathons/submissions'
 
 test('only required hackathons with tracks reject an empty selection', () => {
   assert.deepEqual(checkTrackSelection([], ['track-a'], true), { ok: false, reason: 'Pick at least one track' })
@@ -101,5 +101,21 @@ test('teamIssues: team size and rejected members block, unregistered or pending 
 
 test('unregisteredMembers labels everyone without an active registration, for organisers', () => {
   const team = [{ userId: 'u1', name: 'Ada' }, { userId: 'u2', name: 'Bo' }, { userId: 'u3', name: 'Cy' }, { userId: 'u4', name: 'Di' }]
-  assert.deepEqual(unregisteredMembers({ team, registrations: new Map([['u1', 'active'], ['u3', 'pending'], ['u4', 'rejected']]) }), ['Bo (not registered)', 'Cy (approval pending)', 'Di (rejected)'])
+  assert.deepEqual(unregisteredMembers({ team, registrations: new Map([['u1', 'active'], ['u3', 'pending'], ['u4', 'rejected']]) }), ['Bo (not registered)', 'Cy (awaiting approval)', 'Di (not approved)'])
+})
+
+test('pending project invites never assert whether the recipient registered', () => {
+  assert.equal(teamRegistrationLabel({ joined: false }), 'Registration not confirmed until the invite is accepted')
+})
+
+test('joined team members display their registration state', () => {
+  for (const [status, label] of [
+    ['active', 'Registered'],
+    ['pending', 'Awaiting approval'],
+    ['rejected', 'Not approved'],
+    ['withdrawn', 'Withdrawn'],
+    [undefined, 'Not registered'],
+  ] as const) {
+    assert.equal(teamRegistrationLabel({ joined: true, status }), label)
+  }
 })

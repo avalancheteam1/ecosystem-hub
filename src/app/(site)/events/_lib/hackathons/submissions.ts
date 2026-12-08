@@ -73,19 +73,18 @@ export function teamIssues(c: Team & { teamSizeMin: number; teamSizeMax: number 
   return { blockers, warnings }
 }
 
-const UNREGISTERED: Record<string, string> = { pending: 'approval pending', rejected: 'rejected', withdrawn: 'withdrew' }
+/** Participant status → label, one wording for builders and organisers. No row (or an unknown status) = not registered. */
+const REGISTRATION: Record<string, string> = { active: 'registered', pending: 'awaiting approval', rejected: 'not approved', withdrawn: 'withdrawn' }
+const registrationLabel = (status: string | undefined) => REGISTRATION[status ?? ''] ?? 'not registered'
 
 /** An invitation alone cannot confirm a person's registration. Only joined team members have readable status. */
 export function teamRegistrationLabel(member: { joined: false } | { joined: true; status?: string }) {
   if (!member.joined) return 'Registration not confirmed until the invite is accepted'
-  if (member.status === 'active') return 'Registered'
-  if (member.status === 'pending') return 'Registration awaiting approval'
-  if (member.status === 'rejected') return 'Registration not approved'
-  if (member.status === 'withdrawn') return 'Registration withdrawn'
-  return 'Not registered'
+  const label = registrationLabel(member.status)
+  return label[0]!.toUpperCase() + label.slice(1)
 }
 
-/** For organisers: team members without an active registration, e.g. ["Bo (not registered)", "Cy (approval pending)"]. */
+/** For organisers: team members without an active registration, e.g. ["Bo (not registered)", "Cy (awaiting approval)"]. */
 export function unregisteredMembers(c: Team): string[] {
-  return c.team.filter((m) => c.registrations.get(m.userId) !== 'active').map((m) => `${m.name} (${UNREGISTERED[c.registrations.get(m.userId) ?? ''] ?? 'not registered'})`)
+  return c.team.filter((m) => c.registrations.get(m.userId) !== 'active').map((m) => `${m.name} (${registrationLabel(c.registrations.get(m.userId))})`)
 }

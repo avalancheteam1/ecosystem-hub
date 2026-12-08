@@ -276,17 +276,18 @@ export const setResultsPublished = action({ schema: z.object({ hackathonId: id, 
 
 export const setPrizePublished = action({ schema: z.object({ hackathonId: id, prizeId: id, published: z.boolean() }), permission: 'user' }, async ({ hackathonId, prizeId, published }, user) => {
   const h = await assertManage(hackathonId, user)
-  const { before, publishedAt } = await prisma.$transaction(async (tx) => {
+  const change = await prisma.$transaction(async (tx) => {
     await lockAwardPublication(tx, hackathonId)
     await convertLegacyPublication(tx, hackathonId)
     const prize = await tx.hackathonPrize.findFirst({ where: { id: prizeId, hackathonId }, include: { awards: { where: activeAward, take: 1, select: { id: true } } } })
     if (!prize) throw new ForbiddenError('Unknown prize')
     if (published && !prize.awards.length) throw new ActionError('Set an eligible winner for this prize first')
     const publishedAt = published ? prize.publishedAt ?? new Date() : null
+    if (publishedAt === prize.publishedAt) return null // already in that state
     await tx.hackathonPrize.update({ where: { id: prizeId }, data: { publishedAt } })
     return { before: prize.publishedAt, publishedAt }
   })
-  await recordAudit({ actorId: user.id, action: published ? 'hackathon.prize.publish' : 'hackathon.prize.unpublish', entityType: 'HackathonPrize', entityId: prizeId, before: { publishedAt: before }, after: { publishedAt } })
+  if (change) await recordAudit({ actorId: user.id, action: published ? 'hackathon.prize.publish' : 'hackathon.prize.unpublish', entityType: 'HackathonPrize', entityId: prizeId, before: { publishedAt: change.before }, after: { publishedAt: change.publishedAt } })
   revalidatePath(`/manage/hackathons/${hackathonId}`, 'layout')
   revalidatePath(`/events/${h.event.slug}`, 'layout')
   return null

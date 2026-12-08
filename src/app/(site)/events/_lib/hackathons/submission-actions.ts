@@ -84,7 +84,7 @@ export const submitToStage = action(
       if (!check.ok) throw new ActionError(check.reason)
       if (clash) throw new ActionError('Someone on this team is already part of another submission in this hackathon')
       const chooseTracks = canChooseTracks(idx === 0, submission?.trackIds)
-      const trackCheck = checkTrackSelection(trackIds, h.tracks.map((t) => t.id), chooseTracks && h.requireTrackSelection)
+      const trackCheck = checkTrackSelection(trackIds, h.tracks.map((t) => t.id), chooseTracks && h.requireTrackSelection && !submission) // required only on the first submission: a team that entered without a track may keep updating
       if (!trackCheck.ok) throw new ActionError(trackCheck.reason)
       if (sponsorPrizeIds !== undefined) {
         const valid = await tx.hackathonPrize.count({ where: { hackathonId, kind: 'sponsor', id: { in: sponsorPrizeIds } } })
