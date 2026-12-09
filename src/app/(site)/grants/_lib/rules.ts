@@ -18,3 +18,6 @@ export const canEditGrant = (status: GrantStatus) => status === 'DRAFT' || statu
 export const canWithdrawGrant = (status: GrantStatus) => status === 'SUBMITTED' || status === 'CHANGES_REQUESTED'
 export const canReviewGrant = (status: GrantStatus) => status === 'SUBMITTED'
 export const canSubmitDelivery = (status: GrantStatus, milestone: string) => status === 'APPROVED' && (milestone === 'PENDING' || milestone === 'RETURNED')
+
+export const canActOnGrant = (applicantId: string, reviewerId: string, isProjectMember: boolean) =>
+  applicantId !== reviewerId && !isProjectMember

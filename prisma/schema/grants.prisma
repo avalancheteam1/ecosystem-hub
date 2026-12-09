@@ -73,8 +73,11 @@ model GrantDelivery {
   note        String?
   createdAt   DateTime            @default(now())
   reviewedAt  DateTime?
+  reviewerId  String?
+  reviewer    User?               @relation(fields: [reviewerId], references: [id], onDelete: SetNull)
 
   @@index([milestoneId, createdAt])
+  @@index([reviewerId])
   @@map("grant_deliveries")
 }
 
@@ -86,6 +89,10 @@ model GrantDecision {
   note          String
   createdAt     DateTime         @default(now())
 
+  reviewerId    String?
+  reviewer      User?            @relation(fields: [reviewerId], references: [id], onDelete: SetNull)
+
   @@index([applicationId, createdAt])
+  @@index([reviewerId])
   @@map("grant_decisions")
 }

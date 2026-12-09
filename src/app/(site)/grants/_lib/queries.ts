@@ -1,7 +1,8 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { draftAnswersSchema, type GrantAnswers } from './schemas'
-import type { GrantStatus } from './rules'
+import { canActOnGrant, type GrantStatus } from './rules'
+import { getSubmittedGrantProject } from './applicant-queries'
 
 export const GRANT_REVIEW_PAGE_SIZE = 25
 const reviewOrder = [{ submittedAt: 'desc' }, { id: 'desc' }] satisfies Prisma.GrantApplicationOrderByWithRelationInput[]
@@ -13,11 +14,22 @@ const listSelect = {
   project: { select: { slug: true, currentVersion: { select: { name: true } } } },
 } satisfies Prisma.GrantApplicationSelect
 
+const decisionSelect = { id: true, outcome: true, note: true, createdAt: true } as const
+const deliverySelect = { id: true, evidence: true, status: true, note: true, createdAt: true, reviewedAt: true } as const
+const historyOrder = [{ createdAt: 'desc' }, { id: 'desc' }] as const
+const reviewerSelect = { select: { name: true } } as const
+
 const caseSelect = {
   ...listSelect,
   applicantId: true, answers: true,
-  decisions: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] },
-  milestones: { orderBy: { position: 'asc' }, include: { deliveries: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] } } },
+  decisions: { orderBy: [...historyOrder], select: decisionSelect },
+  milestones: { orderBy: { position: 'asc' }, include: { deliveries: { orderBy: [...historyOrder], select: deliverySelect } } },
+} satisfies Prisma.GrantApplicationSelect
+
+const staffCaseSelect = {
+  ...caseSelect,
+  decisions: { ...caseSelect.decisions, select: { ...decisionSelect, reviewer: reviewerSelect } },
+  milestones: { ...caseSelect.milestones, include: { deliveries: { orderBy: [...historyOrder], select: { ...deliverySelect, reviewer: reviewerSelect } } } },
 } satisfies Prisma.GrantApplicationSelect
 
 type ListRow = Prisma.GrantApplicationGetPayload<{ select: typeof listSelect }>
@@ -94,7 +106,8 @@ export async function getNextReviewGrant({ id, submittedAt, reviewerId, status, 
   id: string; submittedAt: Date; reviewerId: string; status?: GrantStatus; q?: string
 }) {
   if (status && status !== 'SUBMITTED') return null
-  const where = { ...reviewWhere('SUBMITTED', q), applicantId: { not: reviewerId }, id: { not: id } }
+  const where = { ...reviewWhere('SUBMITTED', q), applicantId: { not: reviewerId }, id: { not: id },
+    project: { members: { none: { userId: reviewerId } } }, }
   const find = (where: Prisma.GrantApplicationWhereInput) =>
     prisma.grantApplication.findFirst({ where, select: { id: true }, orderBy: reviewOrder })
   return await find({ AND: [where, { OR: [
@@ -103,21 +116,38 @@ export async function getNextReviewGrant({ id, submittedAt, reviewerId, status, 
   ] }] }) ?? await find(where)
 }
 
+export async function getGrantReviewCounts() {
+  const [applications, evidence] = await prisma.$transaction([
+    prisma.grantApplication.count({ where: { status: 'SUBMITTED' } }),
+    prisma.grantMilestone.count({ where: { status: 'SUBMITTED', application: { status: 'APPROVED' } } }),
+  ])
+  return { applications, evidence }
+}
+
+export async function canReviewGrantProject(
+  db: Pick<Prisma.TransactionClient, 'projectMember'>,
+  grant: { applicantId: string; projectId: string },
+  reviewerId: string,
+) {
+  if (!canActOnGrant(grant.applicantId, reviewerId, false)) return false
+  const member = await db.projectMember.findUnique({
+    where: { projectId_userId: { projectId: grant.projectId, userId: reviewerId } },
+    select: { userId: true },
+  })
+  return canActOnGrant(grant.applicantId, reviewerId, Boolean(member))
+}
+
 export async function getReviewGrant(id: string) {
-  const row = await prisma.grantApplication.findFirst({ where: { id, status: { not: 'DRAFT' } }, select: caseSelect })
+  const row = await prisma.grantApplication.findFirst({ where: { id, status: { not: 'DRAFT' } }, select: staffCaseSelect })
   if (!row) return null
-  const decisionReviewers: Record<string, string> = {}
-  if (row.decisions.length) {
-    const audits = await prisma.auditLog.findMany({
-      where: { entityType: 'GrantApplication', entityId: id, action: 'grants.decide' },
-      select: { after: true, actor: { select: { name: true } } },
-    })
-    const decisionIds = new Set(row.decisions.map((decision) => decision.id))
-    for (const { after, actor } of audits) {
-      if (!actor || !after || typeof after !== 'object' || Array.isArray(after)) continue
-      if (typeof after.decisionId === 'string' && decisionIds.has(after.decisionId)) decisionReviewers[after.decisionId] = actor.name
-    }
-  }
+  const submittedProject = row.projectVersionId ? await getSubmittedGrantProject(row.projectId, row.projectVersionId) : null
+  const attribution = (items: { id: string; reviewer: { name: string } | null }[]) =>
+    Object.fromEntries(items.flatMap(({ id, reviewer }) => reviewer ? [[id, reviewer.name]] : [])) as Record<string, string>
   // Revised or withdrawn answers are not published to reviewers by a draft save.
-  return { ...grantCase(row, row.status !== 'CHANGES_REQUESTED' && row.status !== 'WITHDRAWN'), decisionReviewers }
+  return {
+    ...grantCase(row, row.status !== 'CHANGES_REQUESTED' && row.status !== 'WITHDRAWN'),
+    submittedProject,
+    decisionReviewers: attribution(row.decisions),
+    deliveryReviewers: attribution(row.milestones.flatMap((milestone) => milestone.deliveries)),
+  }
 }

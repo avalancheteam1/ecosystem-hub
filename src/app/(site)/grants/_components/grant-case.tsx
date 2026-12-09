@@ -59,7 +59,9 @@ export function GrantDecisionHistory({ grant, decisionReviewers }: { grant: Gran
   )
 }
 
-export function GrantCaseDetails({ grant, staff = false, canAct }: { grant: GrantCase; staff?: boolean; canAct: boolean }) {
+export function GrantCaseDetails({ grant, staff = false, canAct, deliveryReviewers }: {
+  grant: GrantCase; staff?: boolean; canAct: boolean; deliveryReviewers?: Record<string, string>
+}) {
   const hidden = staff && (grant.status === 'CHANGES_REQUESTED' || grant.status === 'WITHDRAWN')
   return (
     <>
@@ -106,6 +108,7 @@ export function GrantCaseDetails({ grant, staff = false, canAct }: { grant: Gran
                                     <span className="font-medium text-fg-heading">Reviewer feedback</span>
                                     <MilestoneStatus status={delivery.status} />
                                     {delivery.reviewedAt && <GrantTime date={delivery.reviewedAt} />}
+                                    {staff && deliveryReviewers && <span className="text-fg-muted">{deliveryReviewers[delivery.id] ? `Reviewed by ${deliveryReviewers[delivery.id]}` : 'Reviewer unavailable'}</span>}
                                   </div>
                                   {delivery.note && <p className="whitespace-pre-wrap break-words text-fg-body">{delivery.note}</p>}
                                 </div>

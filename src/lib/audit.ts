@@ -59,15 +59,9 @@ export async function recordAudit(args: AuditArgs): Promise<void> {
   }
 }
 
-/** Insert audit entries together. Pass a transaction for writes that must commit with their audit. */
-export async function recordAudits(entries: AuditArgs[], tx?: Prisma.TransactionClient): Promise<void> {
+/** Several audit entries in one insert (bulk actions). Never throws, like recordAudit. */
+export async function recordAudits(entries: AuditArgs[]): Promise<void> {
   if (!entries.length) return
-  // In a transaction, audit failure must roll back the mutation.
-  if (tx) {
-    const ip = await requestIp()
-    await tx.auditLog.createMany({ data: entries.map((e) => auditRow(e, ip)) })
-    return
-  }
   try {
     const ip = await requestIp()
     await prisma.auditLog.createMany({ data: entries.map((e) => auditRow(e, ip)) })

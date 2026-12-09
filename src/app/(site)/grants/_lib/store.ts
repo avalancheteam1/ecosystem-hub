@@ -1,7 +1,9 @@
 import { Prisma } from '@prisma/client'
 import { canEditProject } from '@/app/(app)/projects/_lib/rules'
 import { ActionError, ForbiddenError } from '@/lib/action-error'
-import { recordAudits } from '@/lib/audit'
+import { headers } from 'next/headers'
+import { getRequestIp } from '@/lib/request-ip'
+import { canReviewGrantProject } from './queries'
 import { prisma } from '@/lib/db'
 import { PROJECT_PROGRAMS, recordProjectActivity, type ProjectActivityEvent } from '@/lib/project-activity'
 import { canEditGrant, canReviewGrant, canSubmitDelivery, canWithdrawGrant, GRANT_SEAL_NOTE } from './rules'
@@ -32,8 +34,24 @@ async function editableProject(tx: Tx, projectId: string, userId: string) {
   return member.project.currentVersionId
 }
 
-function audit(actorId: string, verb: string, id: string, after: Record<string, unknown>, entityType = 'GrantApplication') {
+function audit(actorId: string, verb: string, id: string, after: Prisma.InputJsonObject, entityType = 'GrantApplication') {
   return { actorId, action: `grants.${verb}`, entityType, entityId: id, after }
+}
+
+/** Audit writes are part of the grant mutation. An insert failure must abort it. */
+async function recordGrantAudits(tx: Tx, entries: Prisma.AuditLogCreateManyInput[]) {
+  let ip: string | null = null
+  try {
+    ip = getRequestIp(await headers())
+  } catch {
+    // Outside an HTTP request, e.g. integration tests.
+  }
+  await tx.auditLog.createMany({ data: entries.map((entry) => ({ ...entry, ip })) })
+}
+
+async function requireIndependentReviewer(tx: Tx, grant: { applicantId: string; projectId: string }, actorId: string) {
+  if (grant.applicantId === actorId) throw new ForbiddenError('You cannot review your own application')
+  if (!await canReviewGrantProject(tx, grant, actorId)) throw new ForbiddenError('You cannot review a grant for a project you belong to')
 }
 
 function activity(tx: Tx, grant: { id: string; projectId: string; projectVersionId: string | null }, actorId: string, event: ProjectActivityEvent) {
@@ -64,7 +82,7 @@ async function saveApplication(tx: Tx, input: z.infer<typeof saveGrantDraftSchem
 export function writeGrantDraft(input: z.infer<typeof saveGrantDraftSchema>, actorId: string) {
   return prisma.$transaction(async (tx) => {
     const { grant } = await saveApplication(tx, input, actorId)
-    await recordAudits([audit(actorId, 'save_draft', grant.id, { projectId: grant.projectId, milestones: input.milestones.length, status: grant.status })], tx)
+    await recordGrantAudits(tx, [audit(actorId, 'save_draft', grant.id, { projectId: grant.projectId, milestones: input.milestones.length, status: grant.status })])
     return { id: grant.id }
   })
 }
@@ -82,10 +100,10 @@ export async function writeGrantSubmission(input: z.infer<typeof saveGrantDraftS
     const updated = await tx.grantApplication.update({ where: { id }, data: { status: 'SUBMITTED', submittedAt: now, projectVersionId: versionId } })
     if (grant.projectVersionId && grant.projectVersionId !== versionId) await activity(tx, grant, actorId, 'replaced')
     await activity(tx, updated, actorId, 'submitted')
-    await recordAudits([
+    await recordGrantAudits(tx, [
       ...(sealed.count ? [audit(actorId, 'seal_project_version', versionId, { projectId: grant.projectId, applicationId: id }, 'ProjectVersion')] : []),
       audit(actorId, 'submit', id, { projectId: grant.projectId, projectVersionId: versionId, amountCents: amountCents(parsed.data.answers), status: updated.status }),
-    ], tx)
+    ])
     return { id }
   })
 }
@@ -96,7 +114,7 @@ export function writeGrantWithdrawal(id: string, actorId: string) {
     if (!canWithdrawGrant(grant.status)) throw new ActionError('This application cannot be withdrawn')
     await tx.grantApplication.update({ where: { id }, data: { status: 'WITHDRAWN' } })
     await activity(tx, grant, actorId, 'withdrawn')
-    await recordAudits([audit(actorId, 'withdraw', id, { status: 'WITHDRAWN', projectVersionId: grant.projectVersionId })], tx)
+    await recordGrantAudits(tx, [audit(actorId, 'withdraw', id, { status: 'WITHDRAWN', projectVersionId: grant.projectVersionId })])
     return { id }
   })
 }
@@ -105,12 +123,12 @@ export function writeGrantDecision(input: z.infer<typeof decideGrantSchema>, act
   return prisma.$transaction(async (tx) => {
     const { id, outcome, note } = input
     const grant = await lockApplication(tx, id)
-    if (grant.applicantId === actorId) throw new ForbiddenError('You cannot review your own application')
+    await requireIndependentReviewer(tx, grant, actorId)
     if (!canReviewGrant(grant.status) || grant.submittedAt?.toISOString() !== input.submittedAt) throw new ActionError(STALE)
-    const decision = await tx.grantDecision.create({ data: { applicationId: id, outcome, note } })
+    const decision = await tx.grantDecision.create({ data: { applicationId: id, outcome, note, reviewerId: actorId } })
     await tx.grantApplication.update({ where: { id }, data: { status: outcome } })
     await activity(tx, grant, actorId, outcome === 'APPROVED' ? 'grant_approved' : outcome === 'REJECTED' ? 'rejected' : 'changes_requested')
-    await recordAudits([audit(actorId, 'decide', id, { outcome, decisionId: decision.id, amountCents: amountCents(draftAnswersSchema.parse(grant.answers)) })], tx)
+    await recordGrantAudits(tx, [audit(actorId, 'decide', id, { outcome, decisionId: decision.id, amountCents: amountCents(draftAnswersSchema.parse(grant.answers)) })])
     return { id }
   })
 }
@@ -126,7 +144,7 @@ export function writeGrantDelivery(input: z.infer<typeof submitDeliverySchema>, 
     await tx.grantMilestone.update({ where: { id: milestoneId }, data: { status: 'SUBMITTED' } })
     await tx.grantApplication.update({ where: { id }, data: { updatedAt: new Date() } })
     await activity(tx, grant, actorId, 'milestone_submitted')
-    await recordAudits([audit(actorId, 'submit_delivery', id, { milestoneId, deliveryId: delivery.id, status: 'SUBMITTED' })], tx)
+    await recordGrantAudits(tx, [audit(actorId, 'submit_delivery', id, { milestoneId, deliveryId: delivery.id, status: 'SUBMITTED' })])
     return { id }
   })
 }
@@ -135,17 +153,17 @@ export function writeGrantDeliveryReview(input: z.infer<typeof reviewDeliverySch
   return prisma.$transaction(async (tx) => {
     const { id, milestoneId, deliveryId, outcome, note } = input
     const grant = await lockApplication(tx, id)
-    if (grant.applicantId === actorId) throw new ForbiddenError('You cannot review your own application')
+    await requireIndependentReviewer(tx, grant, actorId)
     const milestone = await tx.grantMilestone.findFirst({ where: { id: milestoneId, applicationId: id } })
     const delivery = milestone && await tx.grantDelivery.findFirst({ where: { id: deliveryId, milestoneId } })
     if (!milestone || !delivery) throw new ForbiddenError('Milestone evidence not found')
     if (grant.status !== 'APPROVED' || milestone.status !== 'SUBMITTED' || delivery.status !== 'SUBMITTED') throw new ActionError(STALE)
     const now = new Date()
-    await tx.grantDelivery.update({ where: { id: deliveryId }, data: { status: outcome, note, reviewedAt: now } })
+    await tx.grantDelivery.update({ where: { id: deliveryId }, data: { status: outcome, note, reviewedAt: now, reviewerId: actorId } })
     await tx.grantMilestone.update({ where: { id: milestoneId }, data: { status: outcome } })
     await tx.grantApplication.update({ where: { id }, data: { updatedAt: now } })
     await activity(tx, grant, actorId, outcome === 'VERIFIED' ? 'milestone_verified' : 'milestone_returned')
-    await recordAudits([audit(actorId, 'review_delivery', id, { milestoneId, deliveryId, outcome })], tx)
+    await recordGrantAudits(tx, [audit(actorId, 'review_delivery', id, { milestoneId, deliveryId, outcome })])
     return { id }
   })
 }
