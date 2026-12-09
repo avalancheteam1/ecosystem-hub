@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { Check, ChevronDown } from 'lucide-react'
 import { GrantStatusPill } from '@/app/(site)/grants/_components/grant-status'
 import { GRANT_REVIEW_PAGE_SIZE, listReviewGrants } from '@/app/(site)/grants/_lib/queries'
-import { GRANT_REVIEW_STATUSES, grantReviewParams, grantUtcTime } from '@/app/(site)/grants/_lib/review'
+import { GRANT_REVIEW_STATUSES, grantReviewParams } from '@/app/(site)/grants/_lib/review'
 import { grantStatusLabels } from '@/app/(site)/grants/_lib/rules'
 import { DataTable } from '@/components/data-table'
 import { FilterChip } from '@/components/filter-chip'
@@ -13,6 +13,7 @@ import { SearchForm } from '@/components/layout/search-form'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { requirePermission } from '@/lib/guards'
+import { formatUtc } from '@/lib/dates'
 import { withFrom } from '@/lib/params'
 
 export const metadata: Metadata = { title: 'Grants' }
@@ -82,7 +83,7 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
             project: <Link href={withFrom(`/admin/grants/applications/${grant.id}`, params)} className="text-fg-heading hover:underline">{grant.projectName}</Link>,
             applicant: grant.applicantName,
             status: <GrantStatusPill status={grant.status} />,
-            submitted: grant.submittedAt ? <time dateTime={grant.submittedAt.toISOString()}>{grantUtcTime(grant.submittedAt)}</time> : '-',
+            submitted: grant.submittedAt ? <time dateTime={grant.submittedAt.toISOString()}>{formatUtc(grant.submittedAt)}</time> : '-',
           },
         }))}
       />

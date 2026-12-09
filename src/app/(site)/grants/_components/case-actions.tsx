@@ -1,11 +1,12 @@
 'use client'
 
 import { useId, useState, type FormEvent } from 'react'
+import { Check, PencilLine, X } from 'lucide-react'
 import { ConfirmButton } from '@/components/confirm-button'
 import { Field } from '@/components/field'
+import { FormDialog } from '@/components/form-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { useActionToast } from '@/hooks/use-action-toast'
 import { decideGrant, reviewGrantDelivery, submitGrantDelivery, withdrawGrant } from '../_lib/actions'
@@ -37,61 +38,74 @@ export function SubmitDeliveryForm({ id, milestoneId, returned }: { id: string; 
   )
 }
 
-const grantOutcomes = {
-  APPROVED: { label: 'Approve', className: 'border-success/40 text-success has-checked:bg-success/15' },
-  REJECTED: { label: 'Not approve', className: 'border-destructive/40 text-destructive has-checked:bg-destructive/15' },
-  CHANGES_REQUESTED: { label: 'Request changes', className: 'border-line text-fg-heading has-checked:bg-surface-2' },
-}
-const deliveryOutcomes = { VERIFIED: 'Verify', RETURNED: 'Return for changes' }
+type Notes = { note: string; internalNote: string }
+type ReviewChoice<T> = { outcome: T; label: string; title: string; description: string; icon: React.ReactNode; variant?: 'outline' }
 
-type ReviewTarget = { submittedAt: string } | { milestoneId: string; deliveryId: string }
-
-export function GrantReviewForm({ id, target }: { id: string; target: ReviewTarget }) {
-  const fieldId = useId()
-  const { pending, run } = useActionToast()
-  const [outcome, setOutcome] = useState('')
-  const application = 'submittedAt' in target
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const note = String(new FormData(event.currentTarget).get('note') ?? '').trim()
-    if ('submittedAt' in target) {
-      const selected = GRANT_OUTCOMES.find((choice) => choice === outcome)
-      if (selected) void run(() => decideGrant({ id, ...target, outcome: selected, note }), 'Decision recorded')
-    } else {
-      const selected = DELIVERY_OUTCOMES.find((choice) => choice === outcome)
-      if (selected) void run(() => reviewGrantDelivery({ id, ...target, outcome: selected, note }), 'Evidence review recorded')
-    }
-  }
-
+/** One outcome: a button that opens a dialog for the applicant-visible note (required) and the internal note (optional). */
+function ReviewChoiceButton<T extends string>({ choice, pending, submit }: {
+  choice: ReviewChoice<T>; pending: boolean; submit: (outcome: T, notes: Notes) => Promise<boolean>
+}) {
+  const id = useId()
+  const empty = { note: '', internalNote: '' }
+  const [notes, setNotes] = useState<Notes>(empty)
+  const { outcome, label, title, description, icon, variant } = choice
   return (
-    <form method="post" onSubmit={submit} className="space-y-4">
-      <fieldset disabled={pending} className="space-y-4">
-        {application ? (
-          <fieldset>
-            <legend className="mb-2 text-sm text-fg-heading">Outcome (required)</legend>
-            <div className="flex flex-wrap gap-2">
-              {GRANT_OUTCOMES.map((value) => (
-                <label key={value} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm has-focus-visible:ring-2 has-focus-visible:ring-ring ${grantOutcomes[value].className}`}>
-                  <input type="radio" name="outcome" value={value} required checked={outcome === value} onChange={() => setOutcome(value)} />
-                  {grantOutcomes[value].label}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        ) : (
-          <Field id={`${fieldId}-outcome`} label="Outcome" required>
-            <NativeSelect id={`${fieldId}-outcome`} required value={outcome} onChange={(event) => setOutcome(event.target.value)}>
-              <option value="">Choose an outcome</option>
-              {Object.entries(deliveryOutcomes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </NativeSelect>
-          </Field>
-        )}
-        <Field id={`${fieldId}-note`} label="Note to the applicant" hint="The applicant will see this note. Explain what happens next or what they need to change." required>
-          <Textarea id={`${fieldId}-note`} name="note" required maxLength={2000} />
-        </Field>
-        <Button type="submit" disabled={pending}>{application ? 'Record decision' : 'Record evidence review'}</Button>
-      </fieldset>
-    </form>
+    <FormDialog
+      trigger={<Button variant={variant} disabled={pending}>{icon} {label}</Button>}
+      title={title}
+      description={description}
+      submitLabel={label}
+      pending={pending}
+      onOpenChange={(open) => !open && setNotes(empty)}
+      onSubmit={() => submit(outcome, { note: notes.note.trim(), internalNote: notes.internalNote.trim() })}
+    >
+      <Field id={`${id}-note`} label="Note to the applicant" hint="The applicant will see this note. Explain what happens next or what they need to change." required>
+        <Textarea id={`${id}-note`} required maxLength={2000} rows={4} value={notes.note} onChange={(e) => setNotes({ ...notes, note: e.target.value })} />
+      </Field>
+      <Field id={`${id}-internal`} label="Internal note (optional)" hint="Internal: only reviewers see it, not the applicant.">
+        <Textarea id={`${id}-internal`} maxLength={2000} rows={3} value={notes.internalNote} onChange={(e) => setNotes({ ...notes, internalNote: e.target.value })} />
+      </Field>
+    </FormDialog>
+  )
+}
+
+function ReviewButtons<T extends string>({ choices, pending, submit }: {
+  choices: ReviewChoice<T>[]; pending: boolean; submit: (outcome: T, notes: Notes) => Promise<boolean>
+}) {
+  return <div className="flex flex-wrap gap-2">{choices.map((choice) => <ReviewChoiceButton key={choice.outcome} choice={choice} pending={pending} submit={submit} />)}</div>
+}
+
+const decisionChoices: ReviewChoice<(typeof GRANT_OUTCOMES)[number]>[] = [
+  { outcome: 'APPROVED', label: 'Approve', title: 'Approve application', description: 'Approval is the award decision. The applicant can then submit evidence for each milestone.', icon: <Check aria-hidden /> },
+  { outcome: 'CHANGES_REQUESTED', label: 'Request changes', title: 'Request changes', description: 'The applicant can revise the application and submit it again.', icon: <PencilLine aria-hidden />, variant: 'outline' },
+  { outcome: 'REJECTED', label: 'Not approve', title: 'Not approve application', description: 'Closes this application. The project can apply again with a new application.', icon: <X aria-hidden />, variant: 'outline' },
+]
+
+/** Staff decision on a submitted application. `submittedAt` is the submission this page showed, so a newer one is never decided by a stale page. */
+export function GrantDecisionButtons({ id, submittedAt }: { id: string; submittedAt: string }) {
+  const { pending, run } = useActionToast()
+  return (
+    <ReviewButtons
+      choices={decisionChoices}
+      pending={pending}
+      submit={(outcome, notes) => run(() => decideGrant({ id, submittedAt, outcome, ...notes }), 'Decision recorded')}
+    />
+  )
+}
+
+const deliveryChoices = (position: number): ReviewChoice<(typeof DELIVERY_OUTCOMES)[number]>[] => [
+  { outcome: 'VERIFIED', label: 'Verify', title: `Verify milestone ${position}`, description: 'Confirms the evidence shows this milestone is done.', icon: <Check aria-hidden /> },
+  { outcome: 'RETURNED', label: 'Return for changes', title: `Return milestone ${position}`, description: 'The applicant can submit updated evidence for this milestone.', icon: <X aria-hidden />, variant: 'outline' },
+]
+
+/** Staff review of the latest evidence for one milestone. */
+export function DeliveryReviewButtons({ id, milestoneId, deliveryId, position }: { id: string; milestoneId: string; deliveryId: string; position: number }) {
+  const { pending, run } = useActionToast()
+  return (
+    <ReviewButtons
+      choices={deliveryChoices(position)}
+      pending={pending}
+      submit={(outcome, notes) => run(() => reviewGrantDelivery({ id, milestoneId, deliveryId, outcome, ...notes }), 'Evidence review recorded')}
+    />
   )
 }

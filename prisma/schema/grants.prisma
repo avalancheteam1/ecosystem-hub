@@ -71,6 +71,8 @@ model GrantDelivery {
   evidence    String
   status      GrantDeliveryStatus @default(SUBMITTED)
   note        String?
+  /// Staff-only, never shown to the applicant.
+  internalNote String?
   createdAt   DateTime            @default(now())
   reviewedAt  DateTime?
   reviewerId  String?
@@ -87,6 +89,8 @@ model GrantDecision {
   application   GrantApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   outcome       GrantOutcome
   note          String
+  /// Staff-only, never shown to the applicant.
+  internalNote  String?
   createdAt     DateTime         @default(now())
 
   reviewerId    String?

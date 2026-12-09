@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { PrismaClient } from '@prisma/client'
+
+vi.mock('server-only', () => ({}))
 
 const url = process.env.GRANTS_TEST_DATABASE_URL
 if (url && !new URL(url).pathname.endsWith('_test')) throw new Error('GRANTS_TEST_DATABASE_URL must point to a database ending in _test')
@@ -21,9 +23,21 @@ let prisma: PrismaClient
 let store: typeof import('@/app/(site)/grants/_lib/store')
 let queries: typeof import('@/app/(site)/grants/_lib/queries')
 
-async function submitted() {
-  const { id } = await store.writeGrantDraft(draft, owner)
-  await store.writeGrantSubmission({ ...draft, id }, owner)
+const projects = [projectId]
+
+/** A further project owned by `owner`, for tests that need more than one application (one per project). */
+async function extraProject() {
+  const id = `${projectId}-${projects.length}`
+  projects.push(id)
+  await prisma.project.create({ data: { id, ownerId: owner, slug: id, members: { create: [{ userId: owner, role: 'owner' }] } } })
+  await prisma.projectVersion.create({ data: { id: `${id}-version`, projectId: id, number: 1, name: 'Grant sample', shortDescription: 'Sample', fullDescription: 'A sample project' } })
+  await prisma.project.update({ where: { id }, data: { currentVersionId: `${id}-version` } })
+  return id
+}
+
+async function submitted(project = projectId) {
+  const { id } = await store.writeGrantDraft({ ...draft, projectId: project }, owner)
+  await store.writeGrantSubmission({ ...draft, projectId: project, id }, owner)
   const row = await prisma.grantApplication.findUniqueOrThrow({ where: { id } })
   return { id, submittedAt: row.submittedAt!.toISOString() }
 }
@@ -46,12 +60,16 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
   afterAll(async () => {
     if (!prisma) return
     await prisma.auditLog.deleteMany({ where: { actorId: { in: [owner, reviewer, reader] } } })
-    await prisma.grantApplication.deleteMany({ where: { projectId } })
-    await prisma.project.updateMany({ where: { id: projectId }, data: { currentVersionId: null } })
-    await prisma.project.deleteMany({ where: { id: projectId } })
+    await prisma.grantApplication.deleteMany({ where: { projectId: { in: projects } } })
+    await prisma.project.updateMany({ where: { id: { in: projects } }, data: { currentVersionId: null } })
+    await prisma.project.deleteMany({ where: { id: { in: projects } } })
     await prisma.user.deleteMany({ where: { id: { in: [owner, reviewer, reader] } } })
     await prisma.$disconnect()
     vi.unstubAllEnvs()
+  })
+
+  afterEach(async () => {
+    await prisma?.grantApplication.deleteMany({ where: { projectId: { in: projects } } })
   })
 
   it('keeps drafts private and prevents unauthorized reads, edits and submission', async () => {
@@ -69,7 +87,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
   })
 
   it('searches and advances the staff queue and reads attribution without the audit trail', async () => {
-    const older = await submitted()
+    const older = await submitted(await extraProject())
     const current = await submitted()
     await store.writeGrantDecision({ ...current, outcome: 'REJECTED', note: 'Not a fit this time.' }, reviewer)
 
@@ -140,16 +158,20 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     const reviewerToDelete = prefix + '-temporary-reviewer'
     await prisma.user.create({ data: { id: reviewerToDelete, name: 'Temporary Grants reviewer', email: reviewerToDelete + '@example.test' } })
     try {
-      await store.writeGrantDecision({ ...sample, outcome: 'APPROVED', note: 'Approved' }, reviewerToDelete)
+      await store.writeGrantDecision({ ...sample, outcome: 'APPROVED', note: 'Approved', internalNote: 'Staff-only decision remark' }, reviewerToDelete)
       const milestone = await prisma.grantMilestone.findFirstOrThrow({ where: { applicationId: id } })
       await store.writeGrantDelivery({ id, milestoneId: milestone.id, evidence: 'https://example.com/evidence' }, owner)
       const review = await prisma.grantDelivery.findFirstOrThrow({ where: { milestoneId: milestone.id } })
-      await store.writeGrantDeliveryReview({ id, milestoneId: milestone.id, deliveryId: review.id, outcome: 'VERIFIED', note: 'Verified' }, reviewerToDelete)
+      await store.writeGrantDeliveryReview({ id, milestoneId: milestone.id, deliveryId: review.id, outcome: 'VERIFIED', note: 'Verified', internalNote: 'Staff-only evidence remark' }, reviewerToDelete)
 
       expect(await prisma.grantDecision.findFirstOrThrow({ where: { applicationId: id } })).toMatchObject({ reviewerId: reviewerToDelete })
       expect(await prisma.grantDelivery.findUniqueOrThrow({ where: { id: review.id } })).toMatchObject({ reviewerId: reviewerToDelete })
       expect(JSON.stringify(await queries.getApplicantGrant(owner, id))).not.toContain(reviewerToDelete)
       expect(JSON.stringify(await queries.getApplicantGrant(owner, id))).not.toContain('Temporary Grants reviewer')
+      const staffView = await queries.getReviewGrant(id)
+      expect(Object.values(staffView!.decisionNotes)).toEqual(['Staff-only decision remark'])
+      expect(staffView!.deliveryNotes).toEqual({ [review.id]: 'Staff-only evidence remark' })
+      expect(JSON.stringify(await queries.getApplicantGrant(owner, id))).not.toMatch(/Staff-only/)
 
       await prisma.user.delete({ where: { id: reviewerToDelete } })
       expect(await prisma.grantDecision.findFirstOrThrow({ where: { applicationId: id } })).toMatchObject({ reviewerId: null, outcome: 'APPROVED' })
@@ -221,8 +243,8 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
 
   it('counts only applications and milestone evidence waiting on staff', async () => {
     const initial = await queries.getGrantReviewCounts()
-    await store.writeGrantDraft(draft, owner)
-    await submitted()
+    await store.writeGrantDraft({ ...draft, projectId: await extraProject() }, owner)
+    await submitted(await extraProject())
     const approved = await submitted()
     await store.writeGrantDecision({ ...approved, outcome: 'APPROVED', note: 'Approved' }, reviewer)
     const milestone = await prisma.grantMilestone.findFirstOrThrow({ where: { applicationId: approved.id } })
@@ -231,6 +253,21 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     expect(await queries.getGrantReviewCounts()).toEqual({
       applications: initial.applications + 1,
       evidence: initial.evidence + 1,
+    })
+  })
+
+  it('allows one application per project until it is rejected', async () => {
+    const first = await submitted()
+    expect(await queries.getGrantProjects(owner)).not.toContainEqual(expect.objectContaining({ id: projectId }))
+    await expect(store.writeGrantDraft(draft, owner)).rejects.toThrow('already has a Mini Grant application')
+    const other = await store.writeGrantDraft({ ...draft, projectId: await extraProject() }, owner)
+    await expect(store.writeGrantDraft({ ...draft, id: other.id }, owner)).rejects.toThrow('already has a Mini Grant application')
+    await store.writeGrantDecision({ ...first, outcome: 'REJECTED', note: 'Not a fit' }, reviewer)
+    expect(await queries.getGrantProjects(owner)).toContainEqual(expect.objectContaining({ id: projectId }))
+    const second = await submitted()
+    expect(await queries.getReviewGrant(second.id)).toMatchObject({
+      earlier: [expect.objectContaining({ id: first.id, status: 'REJECTED', latestDecision: expect.objectContaining({ outcome: 'REJECTED', note: 'Not a fit' }) })],
+      team: [{ id: owner, name: owner, role: 'owner' }, { id: reader, name: reader, role: 'reader' }],
     })
   })
 })

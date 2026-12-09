@@ -2,12 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as grants from '@/app/(site)/grants/_lib/queries'
 
 const db = vi.hoisted(() => ({
-  grantApplication: { findFirst: vi.fn(), count: vi.fn() },
+  grantApplication: { findFirst: vi.fn(), findMany: vi.fn(async () => []), count: vi.fn() },
   grantMilestone: { count: vi.fn() },
   projectVersion: { findUnique: vi.fn() },
-  auditLog: { findMany: vi.fn() },
-  $transaction: vi.fn((operations: Promise<unknown>[]) => Promise.all(operations)),
 }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/db', () => ({ prisma: db }))
 
 afterEach(() => vi.clearAllMocks())
@@ -17,7 +16,7 @@ const application = {
   status: 'SUBMITTED', submittedAt: new Date(0), updatedAt: new Date(0),
   applicantId: 'owner-1', applicant: { name: 'Example owner' },
   projectVersion: { name: 'Submitted project' },
-  project: { slug: 'example', currentVersion: { name: 'Newer draft' } },
+  project: { slug: 'example', currentVersion: { name: 'Newer draft' }, members: [] },
   answers: { demoUrl: '', requestedAmount: '', fundingUse: '', fit: '', xContact: '', telegram: '', extraUrl: '' }, decisions: [], milestones: [],
 }
 const versions = [
@@ -51,7 +50,6 @@ describe('staff Grants case read boundary', () => {
       ...application,
       decisions: [{ id: 'decision-1', outcome: 'REJECTED', note: 'Not approved', createdAt: new Date(0), reviewer: { name: 'Example reviewer' } }],
     })
-    db.auditLog.findMany.mockResolvedValue([])
     expect(await grants.getReviewGrant(application.id)).toMatchObject({ decisionReviewers: { 'decision-1': 'Example reviewer' } })
   })
 

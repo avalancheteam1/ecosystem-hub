@@ -1,3 +1,4 @@
+import 'server-only'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { draftAnswersSchema, type GrantAnswers } from './schemas'
@@ -26,11 +27,15 @@ const caseSelect = {
   milestones: { orderBy: { position: 'asc' }, include: { deliveries: { orderBy: [...historyOrder], select: deliverySelect } } },
 } satisfies Prisma.GrantApplicationSelect
 
+// Staff-only on top of the applicant's view: reviewer names, internal notes and the current team. Never use for the applicant.
 const staffCaseSelect = {
   ...caseSelect,
-  decisions: { ...caseSelect.decisions, select: { ...decisionSelect, reviewer: reviewerSelect } },
-  milestones: { ...caseSelect.milestones, include: { deliveries: { orderBy: [...historyOrder], select: { ...deliverySelect, reviewer: reviewerSelect } } } },
+  project: { select: { ...listSelect.project.select, members: { select: { role: true, user: { select: { id: true, name: true } } } } } },
+  decisions: { ...caseSelect.decisions, select: { ...decisionSelect, internalNote: true, reviewer: reviewerSelect } },
+  milestones: { ...caseSelect.milestones, include: { deliveries: { orderBy: [...historyOrder], select: { ...deliverySelect, internalNote: true, reviewer: reviewerSelect } } } },
 } satisfies Prisma.GrantApplicationSelect
+
+const roleOrder = ['owner', 'writer', 'reader']
 
 type ListRow = Prisma.GrantApplicationGetPayload<{ select: typeof listSelect }>
 type CaseRow = Prisma.GrantApplicationGetPayload<{ select: typeof caseSelect }>
@@ -57,7 +62,7 @@ export type GrantCase = ReturnType<typeof grantCase>
 
 export async function getGrantProjects(userId: string) {
   const projects = await prisma.project.findMany({
-    where: { archivedAt: null, currentVersionId: { not: null }, members: { some: { userId, role: { in: ['owner', 'writer'] } } } },
+    where: { archivedAt: null, currentVersionId: { not: null }, members: { some: { userId, role: { in: ['owner', 'writer'] } } }, grantApplications: { none: { status: { not: 'REJECTED' } } } },
     select: { id: true, slug: true, currentVersion: { select: { name: true, demoLinks: true, socials: true } } },
     orderBy: { updatedAt: 'desc' },
   })
@@ -95,7 +100,7 @@ function reviewWhere(status?: GrantStatus, q?: string): Prisma.GrantApplicationW
 
 export async function listReviewGrants({ status, q, page = 1 }: { status?: GrantStatus; q?: string; page?: number } = {}) {
   const where = reviewWhere(status, q)
-  const [rows, total] = await prisma.$transaction([
+  const [rows, total] = await Promise.all([
     prisma.grantApplication.findMany({ where, select: listSelect, orderBy: reviewOrder, skip: (page - 1) * GRANT_REVIEW_PAGE_SIZE, take: GRANT_REVIEW_PAGE_SIZE }),
     prisma.grantApplication.count({ where }),
   ])
@@ -117,7 +122,7 @@ export async function getNextReviewGrant({ id, submittedAt, reviewerId, status, 
 }
 
 export async function getGrantReviewCounts() {
-  const [applications, evidence] = await prisma.$transaction([
+  const [applications, evidence] = await Promise.all([
     prisma.grantApplication.count({ where: { status: 'SUBMITTED' } }),
     prisma.grantMilestone.count({ where: { status: 'SUBMITTED', application: { status: 'APPROVED' } } }),
   ])
@@ -140,14 +145,31 @@ export async function canReviewGrantProject(
 export async function getReviewGrant(id: string) {
   const row = await prisma.grantApplication.findFirst({ where: { id, status: { not: 'DRAFT' } }, select: staffCaseSelect })
   if (!row) return null
-  const submittedProject = row.projectVersionId ? await getSubmittedGrantProject(row.projectId, row.projectVersionId) : null
-  const attribution = (items: { id: string; reviewer: { name: string } | null }[]) =>
+  const [submittedProject, earlier] = await Promise.all([
+    row.projectVersionId ? getSubmittedGrantProject(row.projectId, row.projectVersionId) : null,
+    // Other applications of the same project that reached staff (drafts never do), with their latest decision.
+    prisma.grantApplication.findMany({
+      where: { projectId: row.projectId, id: { not: id }, status: { not: 'DRAFT' } },
+      select: { id: true, status: true, submittedAt: true, decisions: { orderBy: [...historyOrder], take: 1, select: { outcome: true, note: true, createdAt: true } } },
+      orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
+    }),
+  ])
+  const reviewers = (items: { id: string; reviewer: { name: string } | null }[]) =>
     Object.fromEntries(items.flatMap(({ id, reviewer }) => reviewer ? [[id, reviewer.name]] : [])) as Record<string, string>
+  const notes = (items: { id: string; internalNote: string | null }[]) =>
+    Object.fromEntries(items.flatMap(({ id, internalNote }) => internalNote ? [[id, internalNote]] : [])) as Record<string, string>
+  const deliveries = row.milestones.flatMap((milestone) => milestone.deliveries)
   // Revised or withdrawn answers are not published to reviewers by a draft save.
   return {
     ...grantCase(row, row.status !== 'CHANGES_REQUESTED' && row.status !== 'WITHDRAWN'),
     submittedProject,
-    decisionReviewers: attribution(row.decisions),
-    deliveryReviewers: attribution(row.milestones.flatMap((milestone) => milestone.deliveries)),
+    earlier: earlier.map(({ decisions, ...application }) => ({ ...application, latestDecision: decisions[0] ?? null })),
+    team: row.project.members
+      .map(({ role, user }) => ({ id: user.id, name: user.name, role }))
+      .toSorted((a, b) => roleOrder.indexOf(a.role) - roleOrder.indexOf(b.role) || a.name.localeCompare(b.name)),
+    decisionReviewers: reviewers(row.decisions),
+    deliveryReviewers: reviewers(deliveries),
+    decisionNotes: notes(row.decisions),
+    deliveryNotes: notes(deliveries),
   }
 }

@@ -17,7 +17,3 @@ export function grantXHref(value: string) {
   const match = /^(?:https?:\/\/(?:www\.)?(?:x|twitter)\.com\/)?@?([A-Za-z0-9_]{1,15})\/?$/i.exec(value.trim())
   return match ? `https://x.com/${match[1]}` : null
 }
-
-export function grantUtcTime(date: Date) {
-  return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`
-}

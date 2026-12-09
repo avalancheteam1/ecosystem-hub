@@ -3,9 +3,10 @@ import { SectionCard } from '@/components/section-card'
 import { StatusPill } from '@/components/status-pill'
 import type { GrantCase } from '../_lib/queries'
 import { grantExternalHref, grantUrlHasCredentials } from '../_lib/links'
-import { grantUtcTime, grantXHref } from '../_lib/review'
-import { canReviewGrant, canSubmitDelivery, grantStatusLabels } from '../_lib/rules'
-import { GrantReviewForm, SubmitDeliveryForm } from './case-actions'
+import { formatUtc } from '@/lib/dates'
+import { grantXHref } from '../_lib/review'
+import { canSubmitDelivery, grantStatusLabels } from '../_lib/rules'
+import { DeliveryReviewButtons, SubmitDeliveryForm } from './case-actions'
 
 const milestoneLabels = { PENDING: 'Awaiting evidence', SUBMITTED: 'Evidence submitted', VERIFIED: 'Verified', RETURNED: 'Changes requested' }
 
@@ -36,10 +37,15 @@ const caseFields = [
 ] as const
 
 function GrantTime({ date }: { date: Date }) {
-  return <time className="text-sm text-fg-muted" dateTime={date.toISOString()}>{grantUtcTime(date)}</time>
+  return <time className="text-sm text-fg-muted" dateTime={date.toISOString()}>{formatUtc(date)}</time>
 }
 
-export function GrantDecisionHistory({ grant, decisionReviewers }: { grant: GrantCase; decisionReviewers?: Record<string, string> }) {
+function InternalNote({ text }: { text: string }) {
+  return <p className="mt-2 whitespace-pre-wrap break-words rounded-lg border border-dashed border-line p-3 text-sm text-fg-body"><span className="text-fg-muted">Internal note: </span>{text}</p>
+}
+
+/** `decisionReviewers` / `decisionNotes` are staff-only: pass them only on staff pages. */
+export function GrantDecisionHistory({ grant, decisionReviewers, decisionNotes }: { grant: GrantCase; decisionReviewers?: Record<string, string>; decisionNotes?: Record<string, string> }) {
   if (!grant.decisions.length) return null
   return (
     <SectionCard title="Decisions">
@@ -52,6 +58,7 @@ export function GrantDecisionHistory({ grant, decisionReviewers }: { grant: Gran
               {decisionReviewers && <span className="text-sm text-fg-muted">{decisionReviewers[decision.id] ? `Reviewed by ${decisionReviewers[decision.id]}` : 'Reviewer unavailable'}</span>}
             </div>
             <p className="mt-2 whitespace-pre-wrap break-words text-fg-body">{decision.note}</p>
+            {decisionNotes?.[decision.id] && <InternalNote text={decisionNotes[decision.id]} />}
           </li>
         ))}
       </ol>
@@ -59,8 +66,8 @@ export function GrantDecisionHistory({ grant, decisionReviewers }: { grant: Gran
   )
 }
 
-export function GrantCaseDetails({ grant, staff = false, canAct, deliveryReviewers }: {
-  grant: GrantCase; staff?: boolean; canAct: boolean; deliveryReviewers?: Record<string, string>
+export function GrantCaseDetails({ grant, staff = false, canAct, deliveryReviewers, deliveryNotes }: {
+  grant: GrantCase; staff?: boolean; canAct: boolean; deliveryReviewers?: Record<string, string>; deliveryNotes?: Record<string, string>
 }) {
   const hidden = staff && (grant.status === 'CHANGES_REQUESTED' || grant.status === 'WITHDRAWN')
   return (
@@ -111,6 +118,7 @@ export function GrantCaseDetails({ grant, staff = false, canAct, deliveryReviewe
                                     {staff && deliveryReviewers && <span className="text-fg-muted">{deliveryReviewers[delivery.id] ? `Reviewed by ${deliveryReviewers[delivery.id]}` : 'Reviewer unavailable'}</span>}
                                   </div>
                                   {delivery.note && <p className="whitespace-pre-wrap break-words text-fg-body">{delivery.note}</p>}
+                                  {staff && deliveryNotes?.[delivery.id] && <InternalNote text={deliveryNotes[delivery.id]} />}
                                 </div>
                               )}
                             </li>
@@ -120,7 +128,7 @@ export function GrantCaseDetails({ grant, staff = false, canAct, deliveryReviewe
                       {!staff && canAct && canSubmitDelivery(grant.status, milestone.status) && <SubmitDeliveryForm id={grant.id} milestoneId={milestone.id} returned={milestone.status === 'RETURNED'} />}
                       {staff && canAct && grant.status === 'APPROVED' && milestone.status === 'SUBMITTED' && recent?.status === 'SUBMITTED' && (
                         <div className="mt-4 border-t border-line pt-4">
-                          <GrantReviewForm key={recent.id} id={grant.id} target={{ milestoneId: milestone.id, deliveryId: recent.id }} />
+                          <DeliveryReviewButtons key={recent.id} id={grant.id} milestoneId={milestone.id} deliveryId={recent.id} position={index + 1} />
                         </div>
                       )}
                     </li>
@@ -130,11 +138,6 @@ export function GrantCaseDetails({ grant, staff = false, canAct, deliveryReviewe
             </SectionCard>
           )}
         </>
-      )}
-      {staff && canAct && canReviewGrant(grant.status) && grant.submittedAt && (
-        <SectionCard title="Review application">
-          <GrantReviewForm key={grant.submittedAt.toISOString()} id={grant.id} target={{ submittedAt: grant.submittedAt.toISOString() }} />
-        </SectionCard>
       )}
     </>
   )

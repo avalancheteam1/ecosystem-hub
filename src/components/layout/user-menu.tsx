@@ -43,7 +43,7 @@ export function UserMenu({ user }: { user: UserMenuUser }) {
         </DropdownMenuItem>
         {user.showApplications && (
           <DropdownMenuItem asChild>
-            <Link href="/grants/applications"><FileText aria-hidden /> Your applications</Link>
+            <Link href="/grants/applications"><FileText aria-hidden /> Your Mini Grant applications</Link>
           </DropdownMenuItem>
         )}
         {user.showJudging && (

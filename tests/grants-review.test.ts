@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { grantExternalHref } from '@/app/(site)/grants/_lib/links'
 import * as grantRules from '@/app/(site)/grants/_lib/rules'
-import { grantReviewParams, grantUtcTime, grantXHref } from '@/app/(site)/grants/_lib/review'
+import { grantReviewParams, grantXHref } from '@/app/(site)/grants/_lib/review'
 
 describe('grant review display rules', () => {
   it('recuses the applicant and every current project member, but not another reviewer', () => {
@@ -25,9 +25,8 @@ describe('grant review display rules', () => {
     }
   })
 
-  it('parses review list context and clearly identifies UTC', () => {
+  it('parses review list context', () => {
     expect(grantReviewParams({ q: [' Project & name ', 'ignore'], status: 'SUBMITTED', page: '2' })).toEqual({ q: 'Project & name', status: 'SUBMITTED', page: 2 })
     expect(grantReviewParams({ status: 'DRAFT', page: 'invalid' })).toEqual({ q: undefined, status: undefined, page: 1 })
-    expect(grantUtcTime(new Date('2026-12-02T18:17:36.000Z'))).toBe('2026-12-02 18:17 UTC')
   })
 })

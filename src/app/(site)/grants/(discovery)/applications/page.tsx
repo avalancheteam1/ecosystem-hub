@@ -6,7 +6,7 @@ import { requireUser } from '@/lib/guards'
 import { GrantStatusPill } from '../../_components/grant-status'
 import { listApplicantGrants } from '../../_lib/queries'
 
-export const metadata: Metadata = { title: 'Your grant applications', robots: { index: false } }
+export const metadata: Metadata = { title: 'Your Mini Grant applications', robots: { index: false } }
 
 export default async function ApplicantGrantList() {
   const user = await requireUser()
@@ -16,7 +16,7 @@ export default async function ApplicantGrantList() {
     <section aria-labelledby="your-applications-heading">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 id="your-applications-heading" className="text-3xl tracking-tight">Your applications</h2>
+          <h2 id="your-applications-heading" className="text-3xl tracking-tight">Your Mini Grant applications</h2>
           <p className="mt-2 text-fg-muted">Resume a draft, check a decision, or submit evidence for an approved milestone.</p>
         </div>
         <Button asChild><Link href="/grants/mini-grants/apply">New application</Link></Button>

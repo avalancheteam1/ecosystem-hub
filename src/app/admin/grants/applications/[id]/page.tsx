@@ -1,15 +1,19 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { GrantDecisionButtons } from '@/app/(site)/grants/_components/case-actions'
 import { GrantCaseDetails, GrantDecisionHistory } from '@/app/(site)/grants/_components/grant-case'
 import { GrantStatusPill } from '@/app/(site)/grants/_components/grant-status'
 import { canReviewGrantProject, getNextReviewGrant, getReviewGrant } from '@/app/(site)/grants/_lib/queries'
-import { grantReviewParams, grantUtcTime } from '@/app/(site)/grants/_lib/review'
+import { grantReviewParams } from '@/app/(site)/grants/_lib/review'
+import { canReviewGrant, grantStatusLabels } from '@/app/(site)/grants/_lib/rules'
+import { PROJECT_ROLES, type ProjectRole } from '@/app/(app)/projects/_lib/rules'
 import { BackLink } from '@/components/back-link'
 import { PageHeader } from '@/components/layout/page-header'
 import { ProjectVersionView } from '@/components/project-version-view'
 import { SectionCard } from '@/components/section-card'
 import { Button } from '@/components/ui/button'
+import { formatUtc } from '@/lib/dates'
 import { prisma } from '@/lib/db'
 import { requirePermission } from '@/lib/guards'
 import { fromParam, withFrom } from '@/lib/params'
@@ -35,6 +39,7 @@ export default async function StaffGrantPage({ params, searchParams }: {
   const nextHref = next && withFrom(`/admin/grants/applications/${next.id}`, {
     status: context.status, q: context.q, page: context.page > 1 ? String(context.page) : undefined,
   })
+  const reviewAt = canAct && canReviewGrant(grant.status) ? grant.submittedAt : null
 
   return (
     <>
@@ -42,17 +47,52 @@ export default async function StaffGrantPage({ params, searchParams }: {
       <PageHeader title={grant.projectName} description={`Mini Grant application from ${grant.applicantName}`}>
         <GrantStatusPill status={grant.status} />
       </PageHeader>
-      <div className="max-w-3xl space-y-5">
-        {grant.submittedAt && <p className="text-sm text-fg-muted">Submitted <time dateTime={grant.submittedAt.toISOString()}>{grantUtcTime(grant.submittedAt)}</time></p>}
+      <div className="mb-5 space-y-3 empty:hidden">
+        {grant.submittedAt && <p className="text-sm text-fg-muted">Submitted <time dateTime={grant.submittedAt.toISOString()}>{formatUtc(grant.submittedAt)}</time></p>}
+        {reviewAt && <GrantDecisionButtons id={grant.id} submittedAt={reviewAt.toISOString()} />}
+        {nextHref && <Button asChild variant="secondary"><Link href={nextHref}>Review next</Link></Button>}
         {!canAct && <p className="text-fg-muted">{grant.applicantId === reviewer.id ? 'You cannot review your own application.' : 'You cannot review a grant for a project you belong to.'}</p>}
+      </div>
+      {/* One column: the admin shell leaves too little width for two. The decision buttons sit above, like on Tooling. */}
+      <div className="space-y-5">
+        <SectionCard title="Team" description="Current project members.">
+          <ul className="flex flex-wrap gap-2">
+            {grant.team.map((member) => (
+              <li key={member.id} className="rounded-lg border border-line px-3 py-1.5 text-sm">
+                <span className="text-fg-heading">{member.name}</span>
+                <span className="text-fg-muted"> · {PROJECT_ROLES[member.role as ProjectRole]?.label ?? member.role}{member.id === grant.applicantId ? ', applicant' : ''}</span>
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+        {grant.earlier.length > 0 && (
+          <SectionCard title="Earlier applications" description="Other Mini Grant applications of this project, newest first.">
+            <ol className="space-y-3">
+              {grant.earlier.map((earlier) => (
+                <li key={earlier.id} className="rounded-lg border border-line p-4 text-sm">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <Link href={`/admin/grants/applications/${earlier.id}`} className="text-fg-heading underline-offset-4 hover:underline">
+                      {earlier.submittedAt ? `Submitted ${formatUtc(earlier.submittedAt)}` : 'Not submitted'}
+                    </Link>
+                    <GrantStatusPill status={earlier.status} />
+                  </div>
+                  {earlier.latestDecision && (
+                    <p className="mt-2 line-clamp-3 whitespace-pre-wrap break-words text-fg-muted">
+                      {grantStatusLabels[earlier.latestDecision.outcome]}: {earlier.latestDecision.note}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </SectionCard>
+        )}
+        <GrantDecisionHistory grant={grant} decisionReviewers={grant.decisionReviewers} decisionNotes={grant.decisionNotes} />
         {grant.submittedProject && (
           <SectionCard title="Submitted Hub project" description={`Version ${grant.submittedProject.number}. Later project edits are not shown here.`}>
             <ProjectVersionView version={grant.submittedProject} />
           </SectionCard>
         )}
-        <GrantDecisionHistory grant={grant} decisionReviewers={grant.decisionReviewers} />
-        <GrantCaseDetails grant={grant} staff canAct={canAct} deliveryReviewers={grant.deliveryReviewers} />
-        {nextHref && <Button asChild variant="secondary"><Link href={nextHref}>Review next</Link></Button>}
+        <GrantCaseDetails grant={grant} staff canAct={canAct} deliveryReviewers={grant.deliveryReviewers} deliveryNotes={grant.deliveryNotes} />
       </div>
     </>
   )

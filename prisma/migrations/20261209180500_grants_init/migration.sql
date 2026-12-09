@@ -44,6 +44,7 @@ CREATE TABLE "grant_deliveries" (
     "evidence" TEXT NOT NULL,
     "status" "GrantDeliveryStatus" NOT NULL DEFAULT 'SUBMITTED',
     "note" TEXT,
+    "internalNote" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "reviewedAt" TIMESTAMP(3),
     "reviewerId" TEXT,
@@ -57,6 +58,7 @@ CREATE TABLE "grant_decisions" (
     "applicationId" TEXT NOT NULL,
     "outcome" "GrantOutcome" NOT NULL,
     "note" TEXT NOT NULL,
+    "internalNote" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "reviewerId" TEXT,
 

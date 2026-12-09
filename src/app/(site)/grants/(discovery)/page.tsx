@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 const steps = [
   ['Prepare your Hub project', 'Choose a project you own or can edit and have a working demo link ready.'],
   ['Propose your milestones', 'Explain why your project is a good fit for a Mini Grant, how much funding you are requesting, and what you plan to deliver.'],
-  ['Check your application', 'Open Your applications from the account menu to follow the review and see any next steps. Your submission uses a saved version of your project, so later project edits do not change it.'],
+  ['Check your application', 'Open Your Mini Grant applications from the account menu to follow the review and see any next steps. Your submission uses a saved version of your project, so later project edits do not change it.'],
   ['Show what you delivered', 'If your application is approved, submit a link to the completed work for each milestone. Reviewers verify each milestone separately and can ask you for updated evidence.'],
 ]
 
@@ -54,10 +54,10 @@ export default function GrantsPage() {
             status="Open for applications"
             open
             action={
-              <Button asChild className="gap-3 rounded-full pr-1.5 pl-4 font-medium shadow-lg focus-visible:ring-success">
+              <Button asChild className="gap-3 rounded-full bg-black pr-1.5 pl-4 font-medium text-white shadow-lg hover:bg-black/80 focus-visible:ring-success">
                 <Link href="/grants/mini-grants/apply">
                   Apply for a Mini Grant
-                  <span className="grid size-8 place-items-center rounded-full bg-surface-0 text-fg-heading">
+                  <span className="grid size-8 place-items-center rounded-full bg-primary text-primary-foreground">
                     <ArrowUpRight aria-hidden />
                   </span>
                 </Link>

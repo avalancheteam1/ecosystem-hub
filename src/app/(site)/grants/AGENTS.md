@@ -1,13 +1,13 @@
 # Mini Grants
 
 1. Keep one continuous application form. Drafts can be incomplete, but submission needs a demo, the requested amount and purpose, fit, X contact, and one to three milestones.
-2. A project owner or writer can apply. Only the applicant can access the private application on the builder side.
+2. A project owner or writer can apply. A project has at most one application; only a rejected one frees it for a new application (`requireNoOtherGrant`). Only the applicant can access the private application on the builder side.
 3. Use one `grants` flag for public routes and actions. With the flag off, navigation links to Avalanche Builder Hub. Authorize admin pages with `grants.review` independently of the flag.
-4. Reviewers approve, reject, or request changes with an applicant-visible note. Approval is the award decision. For both application and milestone evidence reviews, reviewers cannot act on their own applications, applications from a project they belong to, or older submissions. Reviewer attribution is staff-only. Reviewers see the pinned sealed project version, never the current draft.
+4. Reviewers approve, reject, or request changes with an applicant-visible note. Approval is the award decision. For both application and milestone evidence reviews, reviewers cannot act on their own applications, applications from a project they belong to, or older submissions. Reviewer attribution and the optional internal note on decisions and evidence reviews are staff-only (read only through `getReviewGrant`). Staff also see the current team and the project's earlier applications. Reviewers see the pinned sealed project version, never the current draft.
 5. Only an approved application takes evidence. Review each milestone independently and retain earlier evidence attempts.
 6. Model application, decision, milestone, and delivery status in tables. Only form answers belong in JSON. Do not retain full-state revisions or expose draft edits to reviewers. While changes are requested or an application is withdrawn, reviewers keep access to the decision history, but answer visibility resumes only after resubmission. A last-submitted-answer snapshot is out of scope for v1. A withdrawn application stays withdrawn while the applicant saves draft changes. Resubmission uses the same project and returns the case to review.
 7. On submission, seal the project version in the same transaction. Use project activity for every change to a submitted application, including withdrawal. Keep free text and contact details out of project activity and audit summaries.
-8. Audit every successful mutation in its transaction. Record IDs, outcomes and amounts instead of input text. Route errors use the normal application monitoring.
+8. Audit every successful mutation with `recordAudits` after its transaction commits (`grantTransaction` in `_lib/store.ts`). Record IDs, outcomes and amounts instead of input text. Route errors use the normal application monitoring.
 9. Keep Grants logic in this area. Use shared components without changing unrelated projects or hackathon behavior. No votes, payout steps, or unapproved follow-up policies in this workflow.
 10. Test pure rules and exercise the real write transactions in isolated PostgreSQL. Do not mount area UI in unit tests.
 

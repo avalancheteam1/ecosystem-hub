@@ -25,11 +25,9 @@ export default async function ApplyPage({ searchParams }: { searchParams: Promis
       <BackLink href="/grants/applications">Back to applications</BackLink>
       <PageHeader as="h2" title="Apply for a Mini Grant" description="Choose a Hub project, explain what you want to fund, and tell us what you will deliver. You can save a draft and finish later." />
       {projects.length ? <GrantApplicationForm projects={projects} selectedProject={selectedProject} createProjectHref={createProjectHref} /> : (
-        <div className="max-w-3xl">
-          <EmptyState title="No projects to choose from" action={<Button asChild><Link href={createProjectHref}>New project</Link></Button>}>
-            Choose a saved Hub project you own or can edit. Create a project to get started.
-          </EmptyState>
-        </div>
+        <EmptyState title="No projects to choose from" action={<Button asChild><Link href={createProjectHref}>New project</Link></Button>}>
+          Choose a saved Hub project you own or can edit. Projects that already have a Mini Grant application are not listed. Create a project to get started.
+        </EmptyState>
       )}
     </div>
   )

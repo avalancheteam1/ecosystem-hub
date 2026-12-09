@@ -42,8 +42,11 @@ export const grantIdSchema = z.object({ id })
 const submittedAt = z.iso.datetime()
 const note = requiredText(2000)
 
-export const decideGrantSchema = grantIdSchema.extend({ submittedAt, outcome: z.enum(GRANT_OUTCOMES), note })
+/** Staff-only, optional. Empty means none. */
+const internalNote = draftText(2000).optional()
+
+export const decideGrantSchema = grantIdSchema.extend({ submittedAt, outcome: z.enum(GRANT_OUTCOMES), note, internalNote })
 export const submitDeliverySchema = grantIdSchema.extend({ milestoneId: id, evidence: httpLink })
-export const reviewDeliverySchema = grantIdSchema.extend({ milestoneId: id, deliveryId: id, outcome: z.enum(DELIVERY_OUTCOMES), note })
+export const reviewDeliverySchema = grantIdSchema.extend({ milestoneId: id, deliveryId: id, outcome: z.enum(DELIVERY_OUTCOMES), note, internalNote })
 
 export type GrantAnswers = z.infer<typeof draftAnswersSchema>
