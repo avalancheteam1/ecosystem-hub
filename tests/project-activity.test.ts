@@ -38,6 +38,11 @@ test('activityHref: hackathon event page; tooling tool page only for the listed 
   assert.equal(activityHref({ program: 'grant', targetId: 'g1', versionId: 'v5' }, c), null)
 })
 
+test('activityHref: project history never links to a private Grants application', () => {
+  const c = { projectSlug: 'kit', listedToolingVersionId: null, hackathonSlugs: new Map<string, string>() }
+  assert.equal(activityHref({ program: 'grants', targetId: 'g1', versionId: 'v5' }, c), null)
+})
+
 test('registries: persisted keys stay', () => {
   for (const k of ['hackathon', 'tooling']) assert.ok(k in PROJECT_PROGRAMS)
   for (const k of ['submitted', 'approved', 'replaced', 'rejected', 'removed', 'withdrawn', 'unlisted', 'advanced', 'unadvanced', 'disqualified', 'reinstated']) assert.ok(k in PROJECT_ACTIVITY_EVENTS)

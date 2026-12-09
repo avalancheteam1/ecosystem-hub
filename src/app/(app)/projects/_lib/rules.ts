@@ -60,14 +60,14 @@ export const wasReplaced = (v: { sealedAt: Date | null; note: string | null; ent
 
 /**
  * Where a row of the version history (`ProjectActivity`) links: a hackathon opens its event page; Developer Tooling the
- * public tool page while this version is listed, otherwise the submit page. A new program (grants) adds its link here.
+ * public tool page while this version is listed, otherwise the submit page. Grants activity is visible to the team,
+ * but the application itself is private to the applicant.
  */
 export function activityHref(a: { program: string; targetId: string | null; versionId: string | null }, c: { projectSlug: string; listedToolingVersionId: string | null; hackathonSlugs: ReadonlyMap<string, string> }): string | null {
   if (a.program === 'hackathon') {
     const slug = a.targetId ? c.hackathonSlugs.get(a.targetId) : undefined
     return slug ? `/events/${slug}` : null
   }
-  if (a.program === 'grants' && a.targetId) return `/grants/applications/${a.targetId}`
   if (a.program === 'tooling') return a.versionId && a.versionId === c.listedToolingVersionId ? `/tooling/${c.projectSlug}` : '/tooling/submit'
   return null
 }
