@@ -6,7 +6,7 @@ import { recordAudits } from '@/lib/audit'
 import { canReviewGrantProject } from './queries'
 import { prisma } from '@/lib/db'
 import { PROJECT_PROGRAMS, recordProjectActivity, type ProjectActivityEvent } from '@/lib/project-activity'
-import { canEditGrant, canReviewGrant, canSubmitDelivery, canWithdrawGrant, GRANT_SEAL_NOTE } from './rules'
+import { canEditGrant, canReviewGrant, canSubmitDelivery, canUpdateGrantVersion, canWithdrawGrant, GRANT_SEAL_NOTE, OPEN_GRANT_STATUSES } from './rules'
 import { completeGrantSchema, draftAnswersSchema, type GrantAnswers, type decideGrantSchema, type reviewDeliverySchema, type saveGrantDraftSchema, type submitDeliverySchema } from './schemas'
 import type { z } from 'zod'
 
@@ -34,11 +34,14 @@ async function editableProject(tx: Tx, projectId: string, userId: string) {
   return member.project.currentVersionId
 }
 
-/** One application per project: only a rejected one frees the project for a new application. Locks the project so parallel saves can't both pass. */
-async function requireNoOtherGrant(tx: Tx, projectId: string, ownId?: string) {
+/**
+ * One open application per project (`OPEN_GRANT_STATUSES`), checked on submission so a private draft can never block
+ * teammates. Locks the project so parallel submissions can't both pass.
+ */
+async function requireNoOtherGrant(tx: Tx, projectId: string, ownId: string) {
   await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId} FOR UPDATE`
   const other = await tx.grantApplication.findFirst({
-    where: { projectId, status: { not: 'REJECTED' }, ...(ownId && { id: { not: ownId } }) }, select: { id: true },
+    where: { projectId, status: { in: [...OPEN_GRANT_STATUSES] }, id: { not: ownId } }, select: { id: true },
   })
   if (other) throw new ActionError('This project already has a Mini Grant application')
 }
@@ -69,6 +72,19 @@ function activity(tx: Tx, grant: { id: string; projectId: string; projectVersion
   }])
 }
 
+/**
+ * Seals `versionId` (a no-op if it's already sealed) and picks the new submission time: strictly after the previous
+ * one, so a review form showing the older submission is always refused as stale.
+ */
+async function pinVersion(tx: Tx, grant: { id: string; projectId: string; submittedAt: Date | null }, versionId: string, actorId: string, audits: AuditEntry[]) {
+  const now = new Date(Math.max(Date.now(), (grant.submittedAt?.valueOf() ?? 0) + 1))
+  const { count } = await tx.projectVersion.updateMany({
+    where: { id: versionId, projectId: grant.projectId, sealedAt: null }, data: { sealedAt: now, note: GRANT_SEAL_NOTE },
+  })
+  if (count) audits.push(audit(actorId, 'seal_project_version', versionId, { projectId: grant.projectId, applicationId: grant.id }, 'ProjectVersion'))
+  return { now, sealed: count > 0 }
+}
+
 function amountCents(answers: GrantAnswers) {
   return Math.round(Number(answers.requestedAmount) * 100)
 }
@@ -78,7 +94,6 @@ async function saveApplication(tx: Tx, input: z.infer<typeof saveGrantDraftSchem
   if (existing && !canEditGrant(existing.status)) throw new ActionError('This application cannot be edited')
   if (existing?.submittedAt && existing.projectId !== input.projectId) throw new ActionError('You cannot change projects after submitting')
   const versionId = await editableProject(tx, input.projectId, actorId)
-  if (existing?.projectId !== input.projectId) await requireNoOtherGrant(tx, input.projectId, existing?.id)
   const milestones = input.milestones.map((m, position) => ({ ...m, position }))
   const data = { projectId: input.projectId, answers: input.answers }
   if (existing) await tx.grantMilestone.deleteMany({ where: { applicationId: existing.id } })
@@ -102,17 +117,28 @@ export async function writeGrantSubmission(input: z.infer<typeof saveGrantDraftS
   return grantTransaction(async (tx, audits) => {
     const { grant, versionId } = await saveApplication(tx, { ...input, ...parsed.data }, actorId)
     const { id } = grant
-    const now = new Date(Math.max(Date.now(), (grant.submittedAt?.valueOf() ?? 0) + 1))
-    const sealed = await tx.projectVersion.updateMany({
-      where: { id: versionId, projectId: grant.projectId, sealedAt: null }, data: { sealedAt: now, note: GRANT_SEAL_NOTE },
-    })
+    await requireNoOtherGrant(tx, grant.projectId, id)
+    const { now, sealed } = await pinVersion(tx, grant, versionId, actorId, audits)
     const updated = await tx.grantApplication.update({ where: { id }, data: { status: 'SUBMITTED', submittedAt: now, projectVersionId: versionId } })
     if (grant.projectVersionId && grant.projectVersionId !== versionId) await activity(tx, grant, actorId, 'replaced')
     await activity(tx, updated, actorId, 'submitted')
-    audits.push(...[
-      ...(sealed.count ? [audit(actorId, 'seal_project_version', versionId, { projectId: grant.projectId, applicationId: id }, 'ProjectVersion')] : []),
-      audit(actorId, 'submit', id, { projectId: grant.projectId, projectVersionId: versionId, amountCents: amountCents(parsed.data.answers), status: updated.status }),
-    ])
+    audits.push(audit(actorId, 'submit', id, { projectId: grant.projectId, projectVersionId: versionId, amountCents: amountCents(parsed.data.answers), status: updated.status, sealed }))
+    return { id }
+  })
+}
+
+/** Sends the project's current version for an application in review: seals it if it's a draft and pins it instead of the submitted one. */
+export function writeGrantVersionUpdate(id: string, actorId: string) {
+  return grantTransaction(async (tx, audits) => {
+    const grant = await lockApplication(tx, id, actorId)
+    if (!canUpdateGrantVersion(grant.status)) throw new ActionError('Only an application in review can be updated')
+    const versionId = await editableProject(tx, grant.projectId, actorId)
+    if (versionId === grant.projectVersionId) throw new ActionError('Your project has not changed since you submitted it')
+    const { now, sealed } = await pinVersion(tx, grant, versionId, actorId, audits)
+    const updated = await tx.grantApplication.update({ where: { id }, data: { submittedAt: now, projectVersionId: versionId } })
+    await activity(tx, grant, actorId, 'replaced')
+    await activity(tx, updated, actorId, 'submitted')
+    audits.push(audit(actorId, 'update_version', id, { projectVersionId: versionId, replacedVersionId: grant.projectVersionId, sealed }))
     return { id }
   })
 }

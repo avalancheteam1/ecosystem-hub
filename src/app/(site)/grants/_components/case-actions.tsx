@@ -9,12 +9,29 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useActionToast } from '@/hooks/use-action-toast'
-import { decideGrant, reviewGrantDelivery, submitGrantDelivery, withdrawGrant } from '../_lib/actions'
+import { decideGrant, reviewGrantDelivery, submitGrantDelivery, updateGrantVersion, withdrawGrant } from '../_lib/actions'
 import { DELIVERY_OUTCOMES, GRANT_OUTCOMES } from '../_lib/rules'
 
 export function WithdrawGrantButton({ id }: { id: string }) {
   const { pending, run } = useActionToast()
   return <ConfirmButton size="default" disabled={pending} message="Withdraw this application? It will no longer be considered." onConfirm={() => void run(() => withdrawGrant({ id }), 'Application withdrawn')}>Withdraw application</ConfirmButton>
+}
+
+/** Sends the project's newer version to an application in review, like "Update submission" on a hackathon. */
+export function UpdateGrantVersionButton({ id, number }: { id: string; number: number }) {
+  const { pending, run } = useActionToast()
+  return (
+    <FormDialog
+      trigger={<Button disabled={pending}>Update submission</Button>}
+      title={`Send version ${number}`}
+      description="Your answers stay as submitted."
+      submitLabel="Update submission"
+      pending={pending}
+      onSubmit={() => run(() => updateGrantVersion({ id }), 'Submission updated')}
+    >
+      <p className="text-sm text-fg-body">Version {number} is saved as it is now and replaces your submitted version. Reviewers see it from now on; later edits don&apos;t change it.</p>
+    </FormDialog>
+  )
 }
 
 export function SubmitDeliveryForm({ id, milestoneId, returned }: { id: string; milestoneId: string; returned: boolean }) {

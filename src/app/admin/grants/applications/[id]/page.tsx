@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { ArrowRight } from 'lucide-react'
 import { notFound } from 'next/navigation'
 import { GrantDecisionButtons } from '@/app/(site)/grants/_components/case-actions'
 import { GrantCaseDetails, GrantDecisionHistory } from '@/app/(site)/grants/_components/grant-case'
@@ -12,6 +13,7 @@ import { BackLink } from '@/components/back-link'
 import { PageHeader } from '@/components/layout/page-header'
 import { ProjectVersionView } from '@/components/project-version-view'
 import { SectionCard } from '@/components/section-card'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { formatUtc } from '@/lib/dates'
 import { prisma } from '@/lib/db'
@@ -50,7 +52,7 @@ export default async function StaffGrantPage({ params, searchParams }: {
       <div className="mb-5 space-y-3 empty:hidden">
         {grant.submittedAt && <p className="text-sm text-fg-muted">Submitted <time dateTime={grant.submittedAt.toISOString()}>{formatUtc(grant.submittedAt)}</time></p>}
         {reviewAt && <GrantDecisionButtons id={grant.id} submittedAt={reviewAt.toISOString()} />}
-        {nextHref && <Button asChild variant="secondary"><Link href={nextHref}>Review next</Link></Button>}
+        {nextHref && <Button asChild><Link href={nextHref}>Next application to review <ArrowRight aria-hidden /></Link></Button>}
         {!canAct && <p className="text-fg-muted">{grant.applicantId === reviewer.id ? 'You cannot review your own application.' : 'You cannot review a grant for a project you belong to.'}</p>}
       </div>
       {/* One column: the admin shell leaves too little width for two. The decision buttons sit above, like on Tooling. */}
@@ -58,9 +60,10 @@ export default async function StaffGrantPage({ params, searchParams }: {
         <SectionCard title="Team" description="Current project members.">
           <ul className="flex flex-wrap gap-2">
             {grant.team.map((member) => (
-              <li key={member.id} className="rounded-lg border border-line px-3 py-1.5 text-sm">
+              <li key={member.id} className="flex items-center gap-2 rounded-lg border border-line px-3 py-1.5 text-sm">
                 <span className="text-fg-heading">{member.name}</span>
-                <span className="text-fg-muted"> · {PROJECT_ROLES[member.role as ProjectRole]?.label ?? member.role}{member.id === grant.applicantId ? ', applicant' : ''}</span>
+                <Badge variant="secondary">{PROJECT_ROLES[member.role as ProjectRole]?.label ?? member.role}</Badge>
+                {member.id === grant.applicantId && <Badge variant="outline">Applicant</Badge>}
               </li>
             ))}
           </ul>
@@ -86,13 +89,14 @@ export default async function StaffGrantPage({ params, searchParams }: {
             </ol>
           </SectionCard>
         )}
-        <GrantDecisionHistory grant={grant} decisionReviewers={grant.decisionReviewers} decisionNotes={grant.decisionNotes} />
+        {/* Reviewer names and internal notes only for reviewers who may act: a recused team member never sees them. */}
+        <GrantDecisionHistory grant={grant} decisionReviewers={canAct ? grant.decisionReviewers : undefined} decisionNotes={canAct ? grant.decisionNotes : undefined} />
         {grant.submittedProject && (
           <SectionCard title="Submitted Hub project" description={`Version ${grant.submittedProject.number}. Later project edits are not shown here.`}>
             <ProjectVersionView version={grant.submittedProject} />
           </SectionCard>
         )}
-        <GrantCaseDetails grant={grant} staff canAct={canAct} deliveryReviewers={grant.deliveryReviewers} deliveryNotes={grant.deliveryNotes} />
+        <GrantCaseDetails grant={grant} staff canAct={canAct} deliveryReviewers={canAct ? grant.deliveryReviewers : undefined} deliveryNotes={canAct ? grant.deliveryNotes : undefined} />
       </div>
     </>
   )

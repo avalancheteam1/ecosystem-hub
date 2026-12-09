@@ -43,7 +43,7 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
   projects: GrantProjectOption[]
   selectedProject?: string
   createProjectHref?: string
-  application?: { id: string; projectId: string; answers: GrantAnswers; milestones: Milestone[]; resubmit?: boolean }
+  application?: { id: string; projectId: string; answers: GrantAnswers; milestones: Milestone[]; resubmit?: boolean; versionNumber?: number }
 }) {
   const router = useRouter()
   const { pending, run } = useActionToast()
@@ -147,6 +147,7 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
           {milestones.length < 3 && <Button type="button" variant="outline" onClick={() => setMilestones((items) => [...items, emptyMilestone])}>Add a milestone</Button>}
         </SectionCard>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {application?.resubmit && application.versionNumber && <p className="text-sm text-fg-muted">Resubmitting sends version {application.versionNumber} of your project as it is now.</p>}
         <div className="flex flex-wrap gap-3">
           <Button type="submit" value="submit" disabled={pending}>{application?.resubmit ? 'Resubmit application' : 'Submit application'}</Button>
           <Button type="submit" value="draft" variant="outline" formNoValidate disabled={pending}>Save draft</Button>

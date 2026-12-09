@@ -256,18 +256,46 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     })
   })
 
-  it('allows one application per project until it is rejected', async () => {
+  it('allows one open application per project, checked on submission', async () => {
     const first = await submitted()
     expect(await queries.getGrantProjects(owner)).not.toContainEqual(expect.objectContaining({ id: projectId }))
-    await expect(store.writeGrantDraft(draft, owner)).rejects.toThrow('already has a Mini Grant application')
-    const other = await store.writeGrantDraft({ ...draft, projectId: await extraProject() }, owner)
-    await expect(store.writeGrantDraft({ ...draft, id: other.id }, owner)).rejects.toThrow('already has a Mini Grant application')
-    await store.writeGrantDecision({ ...first, outcome: 'REJECTED', note: 'Not a fit' }, reviewer)
+    // A private draft never blocks the project, but submitting a second open application does.
+    const second = await store.writeGrantDraft(draft, owner)
+    await expect(store.writeGrantSubmission({ ...draft, id: second.id }, owner)).rejects.toThrow('already has a Mini Grant application')
+    await store.writeGrantWithdrawal(first.id, owner)
     expect(await queries.getGrantProjects(owner)).toContainEqual(expect.objectContaining({ id: projectId }))
-    const second = await submitted()
+    await store.writeGrantSubmission({ ...draft, id: second.id }, owner)
+    // The withdrawn one can't come back while the other is open.
+    await expect(store.writeGrantSubmission({ ...draft, id: first.id }, owner)).rejects.toThrow('already has a Mini Grant application')
     expect(await queries.getReviewGrant(second.id)).toMatchObject({
-      earlier: [expect.objectContaining({ id: first.id, status: 'REJECTED', latestDecision: expect.objectContaining({ outcome: 'REJECTED', note: 'Not a fit' }) })],
+      earlier: [expect.objectContaining({ id: first.id, status: 'WITHDRAWN' })],
       team: [{ id: owner, name: owner, role: 'owner' }, { id: reader, name: reader, role: 'reader' }],
     })
+  })
+
+  it('sends a newer project version to an application in review', async () => {
+    const sample = await submitted()
+    const { id } = sample
+    await expect(store.writeGrantVersionUpdate(id, owner)).rejects.toThrow('has not changed')
+    const newer = `${versionId}-update`
+    const { _max } = await prisma.projectVersion.aggregate({ where: { projectId }, _max: { number: true } })
+    await prisma.projectVersion.create({ data: { id: newer, projectId, number: (_max.number ?? 1) + 1, name: 'Updated project', shortDescription: 'Sample', fullDescription: 'Updated' } })
+    await prisma.project.update({ where: { id: projectId }, data: { currentVersionId: newer } })
+    try {
+      await expect(store.writeGrantVersionUpdate(id, reader)).rejects.toThrow('Application not found')
+      await store.writeGrantVersionUpdate(id, owner)
+      expect(await prisma.grantApplication.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'SUBMITTED', projectVersionId: newer })
+      expect(await prisma.projectVersion.findUniqueOrThrow({ where: { id: newer } })).toMatchObject({ note: 'Submitted for a Mini Grant', sealedAt: expect.any(Date) })
+      expect(await prisma.projectActivity.findMany({ where: { targetId: id, program: 'grants' } })).toEqual(expect.arrayContaining([
+        expect.objectContaining({ event: 'replaced', versionId }),
+        expect.objectContaining({ event: 'submitted', versionId: newer }),
+      ]))
+      // A review form still showing the older submission is refused.
+      await expect(store.writeGrantDecision({ ...sample, outcome: 'APPROVED', note: 'Stale' }, reviewer)).rejects.toThrow('changed since')
+      expect(await queries.getReviewGrant(id)).toMatchObject({ submittedProject: { id: newer, name: 'Updated project' } })
+      expect(await queries.getApplicantGrant(owner, id)).toMatchObject({ submittedVersionNumber: (_max.number ?? 1) + 1, currentVersion: { id: newer } })
+    } finally {
+      await prisma.project.update({ where: { id: projectId }, data: { currentVersionId: versionId } })
+    }
   })
 })

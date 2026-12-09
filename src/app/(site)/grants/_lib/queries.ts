@@ -2,7 +2,7 @@ import 'server-only'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { draftAnswersSchema, type GrantAnswers } from './schemas'
-import { canActOnGrant, type GrantStatus } from './rules'
+import { canActOnGrant, OPEN_GRANT_STATUSES, type GrantStatus } from './rules'
 import { getSubmittedGrantProject } from './applicant-queries'
 
 export const GRANT_REVIEW_PAGE_SIZE = 25
@@ -11,8 +11,8 @@ const reviewOrder = [{ submittedAt: 'desc' }, { id: 'desc' }] satisfies Prisma.G
 const listSelect = {
   id: true, projectId: true, status: true, submittedAt: true, updatedAt: true, projectVersionId: true,
   applicant: { select: { name: true } },
-  projectVersion: { select: { name: true } },
-  project: { select: { slug: true, currentVersion: { select: { name: true } } } },
+  projectVersion: { select: { name: true, number: true } },
+  project: { select: { slug: true, currentVersion: { select: { id: true, name: true, number: true } } } },
 } satisfies Prisma.GrantApplicationSelect
 
 const decisionSelect = { id: true, outcome: true, note: true, createdAt: true } as const
@@ -53,6 +53,8 @@ const emptyAnswers: GrantAnswers = { demoUrl: '', requestedAmount: '', fundingUs
 function grantCase(row: CaseRow, showAnswers: boolean) {
   return {
     ...grantRow(row), applicantId: row.applicantId, projectSlug: row.project.slug, decisions: row.decisions,
+    submittedVersionNumber: row.projectVersion?.number ?? null,
+    currentVersion: row.project.currentVersion && { id: row.project.currentVersion.id, number: row.project.currentVersion.number },
     answers: showAnswers ? draftAnswersSchema.parse(row.answers) : emptyAnswers,
     milestones: showAnswers ? row.milestones : [],
   }
@@ -62,7 +64,7 @@ export type GrantCase = ReturnType<typeof grantCase>
 
 export async function getGrantProjects(userId: string) {
   const projects = await prisma.project.findMany({
-    where: { archivedAt: null, currentVersionId: { not: null }, members: { some: { userId, role: { in: ['owner', 'writer'] } } }, grantApplications: { none: { status: { not: 'REJECTED' } } } },
+    where: { archivedAt: null, currentVersionId: { not: null }, members: { some: { userId, role: { in: ['owner', 'writer'] } } }, grantApplications: { none: { status: { in: [...OPEN_GRANT_STATUSES] } } } },
     select: { id: true, slug: true, currentVersion: { select: { name: true, demoLinks: true, socials: true } } },
     orderBy: { updatedAt: 'desc' },
   })

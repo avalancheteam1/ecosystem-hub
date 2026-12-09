@@ -48,27 +48,30 @@ export default function GrantsPage() {
   return (
     <>
       <section id="grant-programs" aria-label="Grant programs" className="grid scroll-mt-24 gap-6 md:grid-cols-2">
-        <Card className="overflow-hidden border-line bg-surface-2 pt-0">
-          <ProgramArtwork
-            src="/grants/mini.webp"
-            status="Open for applications"
-            open
-            action={
-              <Button asChild className="gap-3 rounded-full bg-black pr-1.5 pl-4 font-medium text-white shadow-lg hover:bg-black/80 focus-visible:ring-success">
-                <Link href="/grants/mini-grants/apply">
-                  Apply for a Mini Grant
-                  <span className="grid size-8 place-items-center rounded-full bg-primary text-primary-foreground">
-                    <ArrowUpRight aria-hidden />
+        {/* The whole card is the link; the pill only looks like a button (no link inside a link). */}
+        <Link href="/grants/applications" aria-label="Apply for a Mini Grant" className="group block rounded-xl">
+          <Card className="h-full overflow-hidden border-line bg-surface-2 pt-0 transition group-hover:-translate-y-0.5 group-hover:border-brand group-hover:shadow-glow">
+            <ProgramArtwork
+              src="/grants/mini.webp"
+              status="Open for applications"
+              open
+              action={
+                <Button asChild className="gap-3 rounded-full bg-black pr-1.5 pl-4 font-medium text-white shadow-lg group-hover:bg-black/80">
+                  <span>
+                    Apply for a Mini Grant
+                    <span className="grid size-8 place-items-center rounded-full bg-primary text-primary-foreground">
+                      <ArrowUpRight aria-hidden />
+                    </span>
                   </span>
-                </Link>
-              </Button>
-            }
-          />
-          <CardContent className="px-4 lg:px-6">
-            <ProgramHeading title="Mini Grants" cap="$10,000" />
-            <p className="mt-6 max-w-prose text-base leading-relaxed text-fg-body">Mini Grants help builders take a working Avalanche project or prototype to its next milestone. That could mean shipping a feature, improving a developer tool, or getting your first version into users’ hands. Apply anytime with a working demo and a clear plan for what the funding would help you deliver.</p>
-          </CardContent>
-        </Card>
+                </Button>
+              }
+            />
+            <CardContent className="px-4 lg:px-6">
+              <ProgramHeading title="Mini Grants" cap="$10,000" />
+              <p className="mt-6 max-w-prose text-base leading-relaxed text-fg-body">Mini Grants help builders take a working Avalanche project or prototype to its next milestone. That could mean shipping a feature, improving a developer tool, or getting your first version into users’ hands. Apply anytime with a working demo and a clear plan for what the funding would help you deliver.</p>
+            </CardContent>
+          </Card>
+        </Link>
         <Card className="overflow-hidden border-line bg-surface-2 pt-0">
           <ProgramArtwork src="/grants/builder.webp" status="Committee selected" />
           <CardContent className="px-4 lg:px-6">
