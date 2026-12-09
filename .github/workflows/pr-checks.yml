@@ -14,43 +14,6 @@ permissions:
   pull-requests: write # audit comment
 
 jobs:
-  grants-postgres:
-    name: Grants PostgreSQL integration
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: hub
-          POSTGRES_PASSWORD: hub
-          POSTGRES_DB: hub_grants_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U hub -d hub_grants_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      DATABASE_URL: postgresql://hub:hub@127.0.0.1:5432/hub_grants_test
-      GRANTS_TEST_DATABASE_URL: postgresql://hub:hub@127.0.0.1:5432/hub_grants_test
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec prisma generate
-      - run: pnpm exec prisma migrate deploy
-      - name: Run Grants integration tests (required)
-        run: |
-          test -n "$GRANTS_TEST_DATABASE_URL"
-          pnpm test tests/grants-store.test.ts
-
   review:
     name: team1 PR review
     runs-on: ubuntu-latest

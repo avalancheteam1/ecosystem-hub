@@ -20,4 +20,4 @@ DATABASE_URL="$GRANTS_TEST_DATABASE_URL" pnpm exec prisma migrate deploy
 pnpm test tests/grants-store.test.ts
 ```
 
-The default test suite can run without PostgreSQL. The dedicated PR check provisions an isolated database and runs the integration suite explicitly.
+The default test suite can run without PostgreSQL. Run the integration suite explicitly against an isolated test database. Adding a dedicated CI check needs maintainer alignment.
