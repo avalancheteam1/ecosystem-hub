@@ -46,6 +46,7 @@ CREATE TABLE "grant_deliveries" (
     "note" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "reviewedAt" TIMESTAMP(3),
+    "reviewerId" TEXT,
 
     CONSTRAINT "grant_deliveries_pkey" PRIMARY KEY ("id")
 );
@@ -57,6 +58,7 @@ CREATE TABLE "grant_decisions" (
     "outcome" "GrantOutcome" NOT NULL,
     "note" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "reviewerId" TEXT,
 
     CONSTRAINT "grant_decisions_pkey" PRIMARY KEY ("id")
 );
@@ -83,7 +85,13 @@ CREATE UNIQUE INDEX "grant_milestones_applicationId_position_key" ON "grant_mile
 CREATE INDEX "grant_deliveries_milestoneId_createdAt_idx" ON "grant_deliveries"("milestoneId", "createdAt");
 
 -- CreateIndex
+CREATE INDEX "grant_deliveries_reviewerId_idx" ON "grant_deliveries"("reviewerId");
+
+-- CreateIndex
 CREATE INDEX "grant_decisions_applicationId_createdAt_idx" ON "grant_decisions"("applicationId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "grant_decisions_reviewerId_idx" ON "grant_decisions"("reviewerId");
 
 -- AddForeignKey
 ALTER TABLE "grant_applications" ADD CONSTRAINT "grant_applications_applicantId_fkey" FOREIGN KEY ("applicantId") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -101,4 +109,10 @@ ALTER TABLE "grant_milestones" ADD CONSTRAINT "grant_milestones_applicationId_fk
 ALTER TABLE "grant_deliveries" ADD CONSTRAINT "grant_deliveries_milestoneId_fkey" FOREIGN KEY ("milestoneId") REFERENCES "grant_milestones"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "grant_deliveries" ADD CONSTRAINT "grant_deliveries_reviewerId_fkey" FOREIGN KEY ("reviewerId") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "grant_decisions" ADD CONSTRAINT "grant_decisions_applicationId_fkey" FOREIGN KEY ("applicationId") REFERENCES "grant_applications"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "grant_decisions" ADD CONSTRAINT "grant_decisions_reviewerId_fkey" FOREIGN KEY ("reviewerId") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
