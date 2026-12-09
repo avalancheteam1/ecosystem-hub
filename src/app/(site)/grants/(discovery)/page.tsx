@@ -47,7 +47,7 @@ export default function GrantsPage() {
       <section id="grant-programs" aria-label="Grant programs" className="grid scroll-mt-24 gap-6 md:grid-cols-2">
         <Card className="overflow-hidden border-line bg-surface-2 pt-0">
           <ProgramArtwork
-            src="/grants/mini.jpg"
+            src="/grants/mini.webp"
             status="Open for applications"
             open
             action={
@@ -67,7 +67,7 @@ export default function GrantsPage() {
           </CardContent>
         </Card>
         <Card className="overflow-hidden border-line bg-surface-2 pt-0">
-          <ProgramArtwork src="/grants/builder.jpg" status="Committee selected" />
+          <ProgramArtwork src="/grants/builder.webp" status="Committee selected" />
           <CardContent className="px-4 lg:px-6">
             <ProgramHeading title="Accelerator Grants" cap="$30,000" />
             <p className="mt-6 max-w-prose text-base leading-relaxed text-fg-body">For startups and established projects building on Avalanche. A committee of Avalanche team members and community representatives nominates projects and votes on funding. There’s no public application, and strong projects can be fast-tracked without a Mini Grant.</p>
