@@ -26,7 +26,10 @@ function ProgramArtwork({ src, status, open = false, action }: { src: string; st
   return (
     <div className="relative aspect-[2/1] overflow-hidden bg-surface-1">
       <Image src={src} alt="" fill sizes="(min-width: 1280px) 605px, (min-width: 768px) 50vw, 100vw" className="object-cover" />
-      <StatusPill className={`absolute top-3 left-3 bg-neutral-950 px-2.5 py-1 ${open ? 'text-green-300' : 'text-white'}`}>{status}</StatusPill>
+      <StatusPill className="absolute top-3 left-3 gap-1.5 border border-line bg-surface-0 px-2.5 py-1 text-fg-heading">
+        {open && <span aria-hidden className="size-2 rounded-full bg-success" />}
+        {status}
+      </StatusPill>
       {action && <div className="absolute right-3 bottom-3 sm:right-4 sm:bottom-4">{action}</div>}
     </div>
   )
@@ -51,10 +54,10 @@ export default function GrantsPage() {
             status="Open for applications"
             open
             action={
-              <Button asChild className="gap-3 rounded-full bg-white pr-1.5 pl-4 font-medium text-neutral-950 shadow-lg shadow-black/30 hover:bg-neutral-100 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-950">
+              <Button asChild className="gap-3 rounded-full pr-1.5 pl-4 font-medium shadow-lg focus-visible:ring-success">
                 <Link href="/grants/mini-grants/apply">
                   Apply for a Mini Grant
-                  <span className="grid size-8 place-items-center rounded-full bg-neutral-950 text-white">
+                  <span className="grid size-8 place-items-center rounded-full bg-surface-0 text-fg-heading">
                     <ArrowUpRight aria-hidden />
                   </span>
                 </Link>

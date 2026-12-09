@@ -44,7 +44,7 @@ export function ApplicationChecklist({ projectChosen, projectLocked, answers, mi
           const Icon = done ? Check : Circle
           return (
             <li key={label} className="flex min-h-8 items-center gap-2 text-sm">
-              <Icon aria-hidden className={`size-4 shrink-0 ${done ? 'text-green-600 dark:text-green-400' : 'text-fg-faint'}`} />
+              <Icon aria-hidden className={`size-4 shrink-0 ${done ? 'text-success' : 'text-fg-faint'}`} />
               <span className="sr-only">{done ? 'Complete: ' : 'Incomplete: '}</span>
               {target ? <a href={`#${target}`} className="flex-1 py-1 underline-offset-4 hover:underline focus-visible:underline">{label}</a> : <span>{label}</span>}
             </li>
