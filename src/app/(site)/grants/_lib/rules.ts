@@ -4,7 +4,7 @@ export type GrantStatus = (typeof GRANT_STATUSES)[number]
 export const grantStatusLabels: Record<GrantStatus, string> = {
   DRAFT: 'Draft',
   SUBMITTED: 'In review',
-  CHANGES_REQUESTED: 'Changes requested',
+  CHANGES_REQUESTED: 'Clarification requested',
   APPROVED: 'Approved',
   REJECTED: 'Not approved',
   WITHDRAWN: 'Withdrawn',

@@ -22,7 +22,7 @@ function nextStep(grant: GrantCase) {
   switch (grant.status) {
     case 'DRAFT': return 'Complete the required fields and submit your application when it is ready.'
     case 'SUBMITTED': return 'Your application is with the Grants team. No action is needed while they review it.'
-    case 'CHANGES_REQUESTED': return 'Read the reviewer’s note, update the application, and submit it again.'
+    case 'CHANGES_REQUESTED': return 'Funding has not been approved. Read the reviewer’s note under Decisions, update your application to answer the questions or provide the requested details, then select Resubmit application.'
     case 'REJECTED': return 'The Grants team did not approve this application. See their note below.'
     case 'WITHDRAWN': return 'This application is no longer in review. You can save private edits and resubmit it when you are ready.'
     case 'APPROVED': {
