@@ -105,7 +105,7 @@ function ReviewButtons<T extends string>({ choices, pending, submit }: {
 
 const decisionChoices: ReviewChoice<(typeof GRANT_OUTCOMES)[number]>[] = [
   { outcome: 'APPROVED', label: 'Approve', title: 'Approve application', description: 'Approval is the award decision. The team then marks each milestone done on their project, with its delivery link.', icon: <Check aria-hidden /> },
-  { outcome: 'CHANGES_REQUESTED', label: 'Request changes', title: 'Request changes', description: 'The applicant can revise the application and submit it again.', icon: <PencilLine aria-hidden />, variant: 'outline' },
+  { outcome: 'CHANGES_REQUESTED', label: 'Request clarification', title: 'Request clarification', description: 'In your note, list the specific questions to answer or details to provide. The applicant can update and resubmit this application. Funding has not been approved.', icon: <PencilLine aria-hidden />, variant: 'outline' },
   { outcome: 'REJECTED', label: 'Not approve', title: 'Not approve application', description: 'Closes this application. The project can apply again with a new application.', icon: <X aria-hidden />, variant: 'outline' },
 ]
 
