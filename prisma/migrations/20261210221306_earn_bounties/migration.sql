@@ -7,6 +7,9 @@ CREATE TYPE "EarnSubmissionStatus" AS ENUM ('pending', 'needs_review', 'changes_
 -- CreateEnum
 CREATE TYPE "EarnReviewDecision" AS ENUM ('needs_review', 'changes_requested', 'rejected', 'approved');
 
+-- AlterTable
+ALTER TABLE "organizations" ADD COLUMN     "logoUrl" TEXT;
+
 -- Seed the canonical issuer before the bounty default references it.
 INSERT INTO "organizations" ("id", "type", "name", "normalizedName", "verified", "updatedAt")
 VALUES ('team1-central', 'team1', 'team1', 'team1', true, CURRENT_TIMESTAMP);
@@ -23,10 +26,12 @@ CREATE TABLE "earn_bounties" (
     "reward" TEXT NOT NULL,
     "organizationId" TEXT NOT NULL DEFAULT 'team1-central',
     "logoUrl" TEXT,
+    "coverUrl" TEXT,
     "deadline" TIMESTAMP(3) NOT NULL,
     "hubModule" TEXT,
     "githubIssueUrl" TEXT,
     "publishedAt" TIMESTAMP(3),
+    "pausedAt" TIMESTAMP(3),
     "revision" INTEGER NOT NULL DEFAULT 1,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
@@ -110,9 +115,18 @@ CREATE TABLE "earn_awards" (
     "reward" TEXT NOT NULL,
     "rewardedAt" TIMESTAMP(3),
     "rewardNote" TEXT,
+    "payoutWalletRequestedAt" TIMESTAMP(3),
+    "payoutWalletAddress" TEXT,
+    "payoutWalletVerifiedAt" TIMESTAMP(3),
+    "payoutWalletNonce" UUID,
+    "payoutWalletChallengeAddress" TEXT,
+    "payoutWalletChallengeAt" TIMESTAMP(3),
 
     CONSTRAINT "earn_awards_pkey" PRIMARY KEY ("id")
 );
+
+-- CreateIndex
+CREATE INDEX "earn_bounties_organizationId_idx" ON "earn_bounties"("organizationId");
 
 -- CreateIndex
 CREATE INDEX "earn_bounties_publishedAt_deadline_id_idx" ON "earn_bounties"("publishedAt", "deadline", "id");
@@ -122,9 +136,6 @@ CREATE INDEX "earn_bounties_deadline_id_idx" ON "earn_bounties"("deadline", "id"
 
 -- CreateIndex
 CREATE INDEX "earn_bounties_updatedAt_id_idx" ON "earn_bounties"("updatedAt", "id");
-
--- CreateIndex
-CREATE INDEX "earn_bounties_organizationId_idx" ON "earn_bounties"("organizationId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "earn_stages_bountyId_position_key" ON "earn_stages"("bountyId", "position");
@@ -172,13 +183,13 @@ ALTER TABLE "earn_submissions" ADD CONSTRAINT "earn_submissions_contributorId_fk
 ALTER TABLE "earn_submissions" ADD CONSTRAINT "earn_submissions_previousSubmissionId_fkey" FOREIGN KEY ("previousSubmissionId") REFERENCES "earn_submissions"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "earn_submissions" ADD CONSTRAINT "earn_submissions_selectedReviewId_fkey" FOREIGN KEY ("selectedReviewId") REFERENCES "earn_reviews"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "earn_submission_revisions" ADD CONSTRAINT "earn_submission_revisions_submissionId_fkey" FOREIGN KEY ("submissionId") REFERENCES "earn_submissions"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "earn_reviews" ADD CONSTRAINT "earn_reviews_submissionId_fkey" FOREIGN KEY ("submissionId") REFERENCES "earn_submissions"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "earn_submissions" ADD CONSTRAINT "earn_submissions_selectedReviewId_fkey" FOREIGN KEY ("selectedReviewId") REFERENCES "earn_reviews"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "earn_reviews" ADD CONSTRAINT "earn_reviews_reviewerId_fkey" FOREIGN KEY ("reviewerId") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
