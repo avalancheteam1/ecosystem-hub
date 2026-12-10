@@ -3,6 +3,7 @@ import { cache } from 'react'
 import { prisma } from '@/lib/db'
 import { teamActivityView } from '@/lib/project-activity'
 import { activityHref } from './rules'
+import { OPEN_GRANT_STATUSES } from '@/lib/project-milestones'
 
 /** `roles` narrows to projects where I hold one of them, and counts only members holding them. */
 export async function listMyProjects(userId: string, roles?: string[]) {
@@ -27,10 +28,11 @@ export const getProjectForMember = cache(async (slug: string, userId: string) =>
     where: { slug },
     include: {
       currentVersion: true,
-      milestones: { orderBy: [{ targetDate: 'asc' }, { createdAt: 'asc' }] },
+      milestones: { orderBy: [{ targetDate: 'asc' }, { createdAt: 'asc' }], include: { evidence: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] } } },
       members: { include: { user: { select: { id: true, name: true, email: true, image: true } } }, orderBy: { createdAt: 'asc' } },
       invites: { where: { acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } }, orderBy: { createdAt: 'desc' }, select: { id: true, email: true, role: true } },
       toolingListing: { select: { approvedVersionId: true, pendingVersionId: true } },
+      grantApplications: { where: { status: { in: [...OPEN_GRANT_STATUSES] } }, select: { id: true, status: true, projectVersionId: true, applicantId: true } },
       versions: {
         orderBy: { number: 'desc' },
         select: {
@@ -49,7 +51,7 @@ export const getProjectForMember = cache(async (slug: string, userId: string) =>
  * organisers never leave this function (`teamActivityView`), so passing the result anywhere can't leak them. Call only
  * after `getProjectForMember` confirmed the viewer is on the team.
  */
-export async function listProjectActivityForTeam(project: { id: string; slug: string; members: { userId: string; user: { name: string } }[]; toolingListing: { approvedVersionId: string | null } | null }) {
+export async function listProjectActivityForTeam(project: { id: string; slug: string; members: { userId: string; user: { name: string } }[]; toolingListing: { approvedVersionId: string | null } | null }, viewerId: string) {
   const rows = await prisma.projectActivity.findMany({
     where: { projectId: project.id },
     orderBy: { createdAt: 'desc' },
@@ -59,7 +61,9 @@ export async function listProjectActivityForTeam(project: { id: string; slug: st
   // A hackathon links to its event page; the slug can change, so it is read now.
   const hackathonIds = [...new Set(rows.flatMap((a) => (a.program === 'hackathon' && a.targetId ? [a.targetId] : [])))]
   const hackathons = hackathonIds.length ? await prisma.hackathon.findMany({ where: { id: { in: hackathonIds } }, select: { id: true, event: { select: { slug: true } } } }) : []
-  const links = { projectSlug: project.slug, listedToolingVersionId: project.toolingListing?.approvedVersionId ?? null, hackathonSlugs: new Map(hackathons.map((h) => [h.id, h.event.slug])) }
+  // A Mini Grant application is private to its applicant: only theirs link.
+  const ownGrants = rows.some((a) => a.program === 'grants') ? await prisma.grantApplication.findMany({ where: { projectId: project.id, applicantId: viewerId }, select: { id: true } }) : []
+  const links = { projectSlug: project.slug, listedToolingVersionId: project.toolingListing?.approvedVersionId ?? null, hackathonSlugs: new Map(hackathons.map((h) => [h.id, h.event.slug])), ownGrantIds: new Set(ownGrants.map((g) => g.id)) }
   const names = new Map(project.members.map((m) => [m.userId, m.user.name]))
   return rows.map((a) => {
     const view = teamActivityView(a, names)

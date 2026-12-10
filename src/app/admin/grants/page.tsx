@@ -37,7 +37,7 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
 
   return (
     <>
-      <PageHeader title="Grants" description="Review submitted Mini Grant applications and evidence for approved milestones." />
+      <PageHeader title="Grants" description="Review submitted Mini Grant applications and deliveries on approved milestones." />
       <div className="@container mb-4">
         <div className="flex items-center gap-2 sm:gap-3">
           <SearchForm q={q} placeholder="Search project or applicant" keep={status ? { status } : undefined} className="mb-0 min-w-0 flex-1 max-w-none" />

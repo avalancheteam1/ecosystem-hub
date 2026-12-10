@@ -1,56 +1,52 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import dynamic from 'next/dynamic'
 import { Pencil, Plus } from 'lucide-react'
 import { ConfirmButton } from '@/components/confirm-button'
-import { Field } from '@/components/field'
-import { FormDialog } from '@/components/form-dialog'
-import { MarkdownField } from '@/components/markdown-field'
+import { MilestoneDialog, type MilestoneDelivery } from '@/components/milestone-dialog'
 import { StatusPill } from '@/components/status-pill'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { NativeSelect } from '@/components/ui/native-select'
 import { useActionToast } from '@/hooks/use-action-toast'
 import { addMilestone, deleteMilestone, updateMilestone } from '../_lib/actions'
 import { MAX_MILESTONES, MILESTONE_STATUS, type MilestoneStatus } from '../_lib/rules'
+import { formatDay as day } from '@/lib/dates'
 
-// Only for milestones without a server-rendered description (the unsaved list in the new-project form).
+// For what isn't rendered on the server: unsaved milestones in the new-project form and the notes under delivery links.
 const Markdown = dynamic(() => import('@/components/markdown').then((m) => m.Markdown))
 
-/** `rendered`: the description as Markdown rendered on the server (keeps the parser out of the browser). */
-export type Milestone = { id: string; title: string; description: string | null; targetDate: string; status: MilestoneStatus; doneAt?: Date | null; rendered?: ReactNode }
-type Draft = Omit<Milestone, 'id' | 'doneAt' | 'rendered'>
+type Evidence = { id: string; url: string; note: string | null; createdAt: Date }
+/** `rendered`: the description as Markdown rendered on the server (keeps the parser out of the browser). `evidence`: newest first. */
+export type Milestone = { id: string; title: string; description: string | null; deliverable: string | null; targetDate: string; status: MilestoneStatus; doneAt?: Date | null; rendered?: ReactNode; renderedDeliverable?: ReactNode; evidence?: Evidence[] }
+type Draft = Omit<Milestone, 'id' | 'doneAt' | 'rendered' | 'renderedDeliverable' | 'evidence'>
 
-const EMPTY: Draft = { title: '', description: '', targetDate: '', status: 'planned' }
-// Calendar days (YYYY-MM-DD) are zone-less: format them in UTC so every viewer sees the same day.
-const day = (d: string | Date) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+// Done needs a delivery link, which only live milestones ask for (`withDelivery`).
+const OPEN_STATUSES = { planned: MILESTONE_STATUS.planned, in_progress: MILESTONE_STATUS.in_progress, dropped: MILESTONE_STATUS.dropped }
 
-function MilestoneDialog({ trigger, title, initial, pending, onSubmit }: { trigger: React.ReactNode; title: string; initial: Draft; pending?: boolean; onSubmit: (m: Draft) => Promise<boolean> | boolean }) {
-  const [m, setM] = useState(initial)
-  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setM((p) => ({ ...p, [k]: v }))
+const EMPTY: Draft = { title: '', description: '', deliverable: '', targetDate: '', status: 'planned' }
+
+function EvidenceList({ items }: { items: Evidence[] }) {
   return (
-    <FormDialog trigger={trigger} title={title} submitLabel="Save milestone" pending={pending} onOpenChange={(o) => o && setM(initial)} onSubmit={() => onSubmit(m)}>
-      <Field id="ms-title" label="Title" required>
-        <Input id="ms-title" value={m.title} onChange={(e) => set('title', e.target.value)} required maxLength={120} placeholder="e.g. Mainnet launch" className="h-11" />
-      </Field>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="ms-date" label="Target date" required>
-          <Input id="ms-date" type="date" value={m.targetDate} onChange={(e) => set('targetDate', e.target.value)} required className="h-11" />
-        </Field>
-        <Field id="ms-status" label="Status">
-          <NativeSelect id="ms-status" value={m.status} onChange={(e) => set('status', e.target.value as MilestoneStatus)}>
-            {Object.entries(MILESTONE_STATUS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
-          </NativeSelect>
-        </Field>
-      </div>
-      <MarkdownField id="ms-desc" label="Description" hint="What it includes, how you'll know it's done. Markdown works." value={m.description ?? ''} onChange={(t) => set('description', t)} maxLength={2000} rows={5} />
-    </FormDialog>
+    <div className="mt-1.5 text-sm">
+      <p className="text-fg-heading">Delivered</p>
+      <ul aria-label="Delivery links" className="space-y-1">
+        {items.map((e) => (
+          <li key={e.id} className="text-fg-muted">
+            <span className="meta">{day(e.createdAt)}</span>{' '}
+            <a href={e.url} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-fg-body underline underline-offset-4">{e.url}</a>
+            {e.note && <Markdown className="mt-0.5 text-fg-muted">{e.note}</Markdown>}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
-/** Milestone list with add / edit / delete (none when readOnly). Persistence is the caller's: live actions or local form state. */
-export function MilestoneList({ items, pending, readOnly, onSave, onDelete }: { items: Milestone[]; pending?: boolean; readOnly?: boolean; onSave: (m: Draft, id?: string) => Promise<boolean> | boolean; onDelete: (id: string) => void }) {
+/**
+ * Milestone list with add / edit / delete (none when readOnly). Persistence is the caller's: live actions or local form
+ * state. `withDelivery` (live milestones only): a done milestone asks for its delivery link.
+ */
+export function MilestoneList({ items, pending, readOnly, withDelivery, onSave, onDelete }: { items: Milestone[]; pending?: boolean; readOnly?: boolean; withDelivery?: boolean; onSave: (m: Draft, id?: string, update?: MilestoneDelivery) => Promise<boolean> | boolean; onDelete: (id: string) => void }) {
   const sorted = [...items].sort((a, b) => a.targetDate.localeCompare(b.targetDate))
   return (
     <div className="space-y-4">
@@ -71,13 +67,23 @@ export function MilestoneList({ items, pending, readOnly, onSave, onDelete }: { 
                 <StatusPill tone={MILESTONE_STATUS[m.status]?.tone ?? 'neutral'} className="shrink-0">{MILESTONE_STATUS[m.status]?.label ?? m.status}</StatusPill>
               </div>
               {m.description && (m.rendered ?? <Markdown className="mt-1.5 text-sm text-fg-muted">{m.description}</Markdown>)}
+              {m.deliverable && (
+                <div className="mt-1.5 text-sm">
+                  <p className="text-fg-heading">{m.status === 'done' ? 'Planned deliverable' : 'Deliverable'}</p>
+                  {m.renderedDeliverable ?? <Markdown className="text-fg-muted">{m.deliverable}</Markdown>}
+                </div>
+              )}
+              {m.evidence && m.evidence.length > 0 && <EvidenceList items={m.evidence} />}
               {!readOnly && <div className="mt-1 flex gap-1 -ml-3">
                 <MilestoneDialog
-                  title="Edit milestone"
-                  initial={{ title: m.title, description: m.description, targetDate: m.targetDate, status: m.status }}
+                  title="Update milestone"
+                  initial={{ title: m.title, description: m.description, deliverable: m.deliverable, targetDate: m.targetDate, status: m.status }}
+                  statuses={withDelivery ? MILESTONE_STATUS : OPEN_STATUSES}
                   pending={pending}
-                  onSubmit={(d) => onSave(d, m.id)}
-                  trigger={<Button type="button" variant="ghost" size="sm"><Pencil aria-hidden /> Edit</Button>}
+                  withDelivery={withDelivery}
+                  delivered={!!m.evidence?.length}
+                  onSubmit={(d, update) => onSave(d as Draft, m.id, update)}
+                  trigger={<Button type="button" variant="ghost" size="sm"><Pencil aria-hidden /> Update</Button>}
                 />
                 <ConfirmButton message={`Delete the milestone “${m.title}”?`} disabled={pending} onConfirm={() => onDelete(m.id)}>Delete</ConfirmButton>
               </div>}
@@ -86,7 +92,7 @@ export function MilestoneList({ items, pending, readOnly, onSave, onDelete }: { 
         </ol>
       )}
       {!readOnly && items.length < MAX_MILESTONES && (
-        <MilestoneDialog title="Add milestone" initial={EMPTY} pending={pending} onSubmit={(d) => onSave(d)} trigger={<Button type="button" variant="outline" size="sm"><Plus aria-hidden /> Add milestone</Button>} />
+        <MilestoneDialog title="Add milestone" initial={EMPTY} statuses={withDelivery ? MILESTONE_STATUS : OPEN_STATUSES} pending={pending} withDelivery={withDelivery} onSubmit={(d, update) => onSave(d as Draft, undefined, update)} trigger={<Button type="button" variant="outline" size="sm"><Plus aria-hidden /> Add milestone</Button>} />
       )}
     </div>
   )
@@ -100,7 +106,8 @@ export function MilestonesPanel({ projectId, milestones, readOnly }: { projectId
       items={milestones}
       pending={pending}
       readOnly={readOnly}
-      onSave={(m, id) => (id ? run(() => updateMilestone({ id, ...m, description: m.description ?? '' }), 'Milestone saved') : run(() => addMilestone({ projectId, ...m, description: m.description ?? '' }), 'Milestone added'))}
+      withDelivery
+      onSave={(m, id, update) => (id ? run(() => updateMilestone({ id, ...m, description: m.description ?? '', deliverable: m.deliverable ?? '', update }), 'Milestone saved') : run(() => addMilestone({ projectId, ...m, description: m.description ?? '', deliverable: m.deliverable ?? '', update }), 'Milestone added'))}
       onDelete={(id) => run(() => deleteMilestone({ id }), 'Milestone deleted')}
     />
   )

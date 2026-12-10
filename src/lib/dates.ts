@@ -46,6 +46,11 @@ export function formatShortDate(d: Date, tz: string, now = new Date()): string {
   return new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}) }).format(d)
 }
 
+/** A calendar day ("15 Jan 2027"). YYYY-MM-DD days are zone-less: formatted in UTC so every viewer sees the same day. */
+export function formatDay(d: string | Date): string {
+  return new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+}
+
 /** Admin/UTC timestamps: "2026-10-08 05:30 UTC". */
 export function formatUtc(d: Date | null): string {
   return d ? `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC` : '-'

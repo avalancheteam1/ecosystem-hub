@@ -19,7 +19,7 @@ export const PROJECT_ACTIVITY_EVENTS = {
   approved: 'Approved and live',
   grant_approved: 'Grant approved',
   changes_requested: 'Changes requested',
-  milestone_submitted: 'Milestone evidence submitted',
+  milestone_submitted: 'Milestone delivery submitted',
   milestone_verified: 'Milestone verified',
   milestone_returned: 'Milestone returned',
   replaced: 'Replaced by a newer version',

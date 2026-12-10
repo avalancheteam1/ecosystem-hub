@@ -30,7 +30,7 @@ test('hackathonTargetName: the stage only when there are several', () => {
 })
 
 test('activityHref: hackathon event page; tooling tool page only for the listed version', () => {
-  const c = { projectSlug: 'kit', listedToolingVersionId: 'v4', hackathonSlugs: new Map([['h1', 'eth-denver']]) }
+  const c = { projectSlug: 'kit', listedToolingVersionId: 'v4', hackathonSlugs: new Map([['h1', 'eth-denver']]), ownGrantIds: new Set<string>() }
   assert.equal(activityHref({ program: 'hackathon', targetId: 'h1', versionId: 'v3' }, c), '/events/eth-denver')
   assert.equal(activityHref({ program: 'hackathon', targetId: 'gone', versionId: 'v3' }, c), null)
   assert.equal(activityHref({ program: 'tooling', targetId: 'l1', versionId: 'v4' }, c), '/tooling/kit')
@@ -38,9 +38,10 @@ test('activityHref: hackathon event page; tooling tool page only for the listed 
   assert.equal(activityHref({ program: 'grant', targetId: 'g1', versionId: 'v5' }, c), null)
 })
 
-test('activityHref: project history never links to a private Grants application', () => {
-  const c = { projectSlug: 'kit', listedToolingVersionId: null, hackathonSlugs: new Map<string, string>() }
-  assert.equal(activityHref({ program: 'grants', targetId: 'g1', versionId: 'v5' }, c), null)
+test('activityHref: a Mini Grants application links only for its applicant', () => {
+  const c = { projectSlug: 'kit', listedToolingVersionId: null, hackathonSlugs: new Map<string, string>(), ownGrantIds: new Set(['g1']) }
+  assert.equal(activityHref({ program: 'grants', targetId: 'g1', versionId: 'v5' }, c), '/grants/applications/g1')
+  assert.equal(activityHref({ program: 'grants', targetId: 'g2', versionId: 'v5' }, c), null)
 })
 
 test('registries: persisted keys stay', () => {

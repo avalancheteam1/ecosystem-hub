@@ -21,7 +21,7 @@ import { createProject, saveProject } from '../_lib/actions'
 import { CircleCheck, CircleDashed } from 'lucide-react'
 import { PROJECT_MATURITY, type ProjectMaturity } from '@/lib/project-maturity'
 import { DEFAULT_NETWORK, PROJECT_NETWORKS, type ProjectNetwork } from '@/lib/project-networks'
-import { MilestoneList, type Milestone } from './milestones'
+import { MilestoneList, MilestonesPanel, type Milestone } from './milestones'
 import { missingForSubmission, PROJECT_CATEGORIES, TECH_STACK_DEFAULTS } from '../_lib/rules'
 import type { ProjectFields } from '../_lib/schemas'
 
@@ -78,19 +78,19 @@ function SubmissionReadiness({ f }: { f: ProjectFields }) {
  * `onSaved`: embedded use (dialog) - called instead of navigating.
  * `countries` comes from the server (Intl names differ between Node and browsers); `defaultCountry` prefills a new project (the creator's profile country).
  */
-export function ProjectForm({ projectId, slug, initial, next, onSaved, onCancel, countries, defaultCountry }: { projectId?: string; slug?: string; initial?: ProjectFields; next?: string | null; onSaved?: (p: { id: string; slug: string }) => void; onCancel?: () => void; countries: { code: string; name: string }[]; defaultCountry?: string | null }) {
+export function ProjectForm({ projectId, slug, initial, next, onSaved, onCancel, countries, defaultCountry, liveMilestones }: { projectId?: string; slug?: string; initial?: ProjectFields; next?: string | null; onSaved?: (p: { id: string; slug: string }) => void; onCancel?: () => void; countries: { code: string; name: string }[]; defaultCountry?: string | null; liveMilestones?: Milestone[] }) {
   const router = useRouter()
   const [f, setF] = useState<ProjectFields>(initial ?? { ...EMPTY, country: defaultCountry ?? null })
   const [pending, start] = useTransition()
   const set = <K extends keyof ProjectFields>(k: K, v: ProjectFields[K]) => setF((p) => ({ ...p, [k]: v }))
   const owner = projectId ?? 'new'
-  // New projects only: milestones are created with the project; afterwards they're edited live on the project page.
+  // New projects: milestones are created with the project. Existing ones (`liveMilestones`) save right away, not with the form.
   const [milestones, setMilestones] = useState<Milestone[]>([])
 
   const submit = () =>
     start(async () => {
       try {
-        const res = projectId ? await saveProject({ projectId, fields: f }) : await createProject({ fields: f, milestones: milestones.map(({ id: _id, ...m }) => ({ ...m, description: m.description ?? '' })) })
+        const res = projectId ? await saveProject({ projectId, fields: f }) : await createProject({ fields: f, milestones: milestones.map(({ id: _id, ...m }) => ({ ...m, description: m.description ?? '', deliverable: m.deliverable ?? '' })) })
         if (!res.ok) return void toast.error(res.error)
         if ('changed' in res.data && !res.data.changed) toast.info('No changes')
         else toast.success(projectId ? 'Saved' : 'Project created')
@@ -121,6 +121,13 @@ export function ProjectForm({ projectId, slug, initial, next, onSaved, onCancel,
               }}
               onDelete={(id) => setMilestones((list) => list.filter((x) => x.id !== id))}
             />
+          </section>
+        )}
+        {projectId && liveMilestones && (
+          <section aria-labelledby="ms-heading" className="rounded-xl border border-line p-5">
+            <h2 id="ms-heading" className="mb-1 text-sm text-fg-heading">Milestones</h2>
+            <p className="mb-3 text-sm text-fg-muted">Changes save right away, not with the form.</p>
+            <MilestonesPanel projectId={projectId} milestones={liveMilestones} />
           </section>
         )}
       </aside>

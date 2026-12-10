@@ -17,7 +17,7 @@ const createProjectHref = '/projects/new?' + new URLSearchParams({ next: '/grant
 export default async function ApplyPage({ searchParams }: { searchParams: Promise<{ project?: string | string[] }> }) {
   const user = await requireUser()
   const [projectRows, query] = await Promise.all([getGrantProjects(user.id), searchParams])
-  const projects = projectRows.map(({ id, name, demoLinks, socials }) => ({ id, name, defaults: grantProjectDefaults(demoLinks, socials) }))
+  const projects = projectRows.map(({ id, slug, name, demoLinks, socials, milestones }) => ({ id, slug, name, milestones, defaults: grantProjectDefaults(demoLinks, socials) }))
   const selectedProject = projects.find(({ id }) => id === textParam(query.project))?.id
 
   return (

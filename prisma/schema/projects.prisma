@@ -124,6 +124,8 @@ model ProjectMilestone {
   title       String
   /// Markdown
   description String?
+  /// Markdown: what will be shipped and how to tell it's done (required for a Mini Grant)
+  deliverable String?
   /// Calendar day `YYYY-MM-DD`
   targetDate  String
   /// MILESTONE_STATUS in projects/_lib/rules.ts: planned | in_progress | done | dropped
@@ -132,9 +134,26 @@ model ProjectMilestone {
   doneAt      DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
+  evidence    ProjectMilestoneEvidence[]
+  /// Mini Grant applications that include this milestone (grants.prisma).
+  grantMilestones GrantMilestone[]
 
   @@index([projectId])
   @@map("project_milestones")
+}
+
+/// Proof that a milestone is done: append-only, earlier entries stay. Mini Grant reviewers verify the latest one.
+model ProjectMilestoneEvidence {
+  id           String           @id @default(cuid())
+  milestoneId  String
+  milestone    ProjectMilestone @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+  url          String
+  note         String?
+  createdAt    DateTime         @default(now())
+  grantReviews GrantDelivery[]
+
+  @@index([milestoneId, createdAt])
+  @@map("project_milestone_evidence")
 }
 
 /// What happened to a project in a program (hackathons, Developer Tooling, later grants), for the team's version

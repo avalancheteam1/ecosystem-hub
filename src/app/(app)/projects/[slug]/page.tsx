@@ -18,7 +18,14 @@ import { canEditProject, versionLabel, wasReplaced, type MilestoneStatus } from 
 const VISIBLE_VERSIONS = 3
 
 type Activity = Awaited<ReturnType<typeof listProjectActivityForTeam>>[number]
-type Ctx = { slug: string; listed: string | null; pending: string | null }
+// An open Mini Grant application pins the version it was submitted with. Only the applicant can open it.
+type Grant = { id: string; status: string; projectVersionId: string | null; applicantId: string }
+type Ctx = { slug: string; listed: string | null; pending: string | null; grants: Grant[]; viewerId: string }
+const GRANT_BADGE: Record<string, { label: string; tone: 'info' | 'success' | 'warning' }> = {
+  SUBMITTED: { label: 'In Mini Grant review', tone: 'info' },
+  CHANGES_REQUESTED: { label: 'Mini Grant: changes requested', tone: 'warning' },
+  APPROVED: { label: 'Mini Grant approved', tone: 'success' },
+}
 
 function VersionItem({ v, activities, c }: { v: { id: string; number: number; note: string | null; sealedAt: Date | null; updatedAt: Date; stageEntries: unknown[] }; activities: Activity[]; c: Ctx }) {
   const submitted = activities.length > 0 || v.stageEntries.length > 0
@@ -36,6 +43,10 @@ function VersionItem({ v, activities, c }: { v: { id: string; number: number; no
         <Link href={`/projects/${c.slug}/versions/${v.number}`} className="text-sm text-fg-heading hover:underline">{versionLabel(v)}</Link>
         {live && <Link href={`/tooling/${c.slug}`} className="hover:opacity-80"><StatusPill tone="success">Live on Developer Tooling</StatusPill></Link>}
         {inReview && <Link href="/tooling/submit" className="hover:opacity-80"><StatusPill tone="info">In Developer Tooling review</StatusPill></Link>}
+        {c.grants.filter((g) => g.projectVersionId === v.id && GRANT_BADGE[g.status]).map((g) => {
+          const pill = <StatusPill tone={GRANT_BADGE[g.status]!.tone}>{GRANT_BADGE[g.status]!.label}</StatusPill>
+          return g.applicantId === c.viewerId ? <Link key={g.id} href={`/grants/applications/${g.id}`} className="hover:opacity-80">{pill}</Link> : <span key={g.id}>{pill}</span>
+        })}
       </p>
       {activities.length > 0 ? (
         // What happened to this version in hackathons, Developer Tooling, …, newest first; each opens where it happened.
@@ -72,8 +83,8 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
   if (!project?.currentVersion) notFound()
   const myRole = project.members.find((m) => m.userId === user.id)!.role
   const canEdit = canEditProject(myRole)
-  const ctx: Ctx = { slug, listed: project.toolingListing?.approvedVersionId ?? null, pending: project.toolingListing?.pendingVersionId ?? null }
-  const byVersion = Map.groupBy(await listProjectActivityForTeam(project), (a) => a.versionId ?? '')
+  const ctx: Ctx = { slug, listed: project.toolingListing?.approvedVersionId ?? null, pending: project.toolingListing?.pendingVersionId ?? null, grants: project.grantApplications, viewerId: user.id }
+  const byVersion = Map.groupBy(await listProjectActivityForTeam(project, user.id), (a) => a.versionId ?? '')
   return (
     <div className="grid gap-10 lg:grid-cols-[1fr_340px]">
       <section className="min-w-0 rounded-xl border border-line bg-surface-2 p-6 sm:p-8">
@@ -88,10 +99,10 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
           <h2 className="mb-4 text-lg">Team</h2>
           <TeamPanel projectId={project.id} meId={user.id} members={project.members} invites={myRole === 'owner' ? project.invites : []} />
         </section>
-        <section className="rounded-xl border border-line bg-surface-2 p-6">
+        <section id="milestones" className="scroll-mt-24 rounded-xl border border-line bg-surface-2 p-6">
           <h2 className="mb-1 text-lg">Milestones</h2>
           <p className="mb-4 text-sm text-fg-muted">{canEdit ? 'Your roadmap - changes save right away.' : 'The team’s roadmap.'}</p>
-          <MilestonesPanel projectId={project.id} readOnly={!canEdit} milestones={project.milestones.map((m) => ({ ...m, status: m.status as MilestoneStatus, rendered: m.description && <Markdown className="mt-1.5 text-sm text-fg-muted">{m.description}</Markdown> }))} />
+          <MilestonesPanel projectId={project.id} readOnly={!canEdit} milestones={project.milestones.map((m) => ({ ...m, status: m.status as MilestoneStatus, rendered: m.description && <Markdown className="mt-1.5 text-sm text-fg-muted">{m.description}</Markdown>, renderedDeliverable: m.deliverable && <Markdown className="text-fg-muted">{m.deliverable}</Markdown> }))} />
         </section>
         <section className="rounded-xl border border-line bg-surface-2 p-6">
           <h2 className="mb-1 text-lg">Versions</h2>

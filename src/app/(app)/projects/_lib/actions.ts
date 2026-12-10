@@ -6,6 +6,7 @@ import { after } from 'next/server'
 import { z } from 'zod'
 import { action, ActionError, ForbiddenError } from '@/lib/action'
 import { recordAudit } from '@/lib/audit'
+import { hasOpenGrant, isMilestoneHeld, recordMilestoneDelivery } from '@/lib/project-milestones'
 import { prisma } from '@/lib/db'
 import { brandedShell, button, CELL, esc, PARA, SMALL } from '@/lib/email-template'
 import { sendMail } from '@/lib/mailer'
@@ -13,8 +14,8 @@ import { rateLimit } from '@/lib/rate-limit'
 import { shortId, slugify, withSuffix } from '@/lib/slug'
 import { isOwnUpload } from '@/lib/storage'
 import { IMAGE_KINDS } from '@/lib/image-kinds'
-import { ASSIGNABLE_ROLES, canEditProject, canManageTeam, fieldsOf, MAX_MILESTONES, milestoneDoneAt, planSave, TEAM_ROLES, versionChanged } from './rules'
-import { milestoneSchema, projectFieldsSchema, type ProjectFields } from './schemas'
+import { ASSIGNABLE_ROLES, canEditProject, canManageTeam, fieldsOf, MAX_MILESTONES, milestoneDeliveryError, milestoneDoneAt, planSave, TEAM_ROLES, versionChanged } from './rules'
+import { milestoneSchema, milestoneUpdateSchema, projectFieldsSchema, type ProjectFields } from './schemas'
 
 const siteUrl = () => process.env.NEXT_PUBLIC_SITE_URL || 'https://hub.team1.network'
 const INVITE_DAYS = 14
@@ -70,6 +71,8 @@ function assertOwnImages(f: ProjectFields, projectId: string | null, userId: str
 
 export const createProject = action({ schema: z.object({ fields: projectFieldsSchema, milestones: z.array(milestoneSchema).max(MAX_MILESTONES).default([]) }), permission: 'user' }, async ({ fields, milestones }, user) => {
   assertOwnImages(fields, null, user.id)
+  // Done needs a delivery link, which only the live project page asks for.
+  if (milestones.some((m) => m.status === 'done')) throw new ActionError(milestoneDeliveryError('done', false, false)!)
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
       const project = await prisma.$transaction(async (tx) => {
@@ -147,21 +150,34 @@ async function editableProject(projectId: string, userId: string) {
   return project
 }
 
-export const addMilestone = action({ schema: milestoneSchema.extend({ projectId: z.string().min(1) }), permission: 'user' }, async ({ projectId, ...m }, user) => {
+export const addMilestone = action({ schema: milestoneSchema.extend({ projectId: z.string().min(1), update: milestoneUpdateSchema.optional() }), permission: 'user' }, async ({ projectId, update, ...m }, user) => {
   const project = await editableProject(projectId, user.id)
   if ((await prisma.projectMilestone.count({ where: { projectId } })) >= MAX_MILESTONES) throw new ActionError(`At most ${MAX_MILESTONES} milestones`)
-  const row = await prisma.projectMilestone.create({ data: { projectId, ...m, doneAt: milestoneDoneAt(null, m.status, new Date()) } })
+  const invalid = milestoneDeliveryError(m.status, !!update, false)
+  if (invalid) throw new ActionError(invalid)
+  const row = await prisma.projectMilestone.create({ data: {
+    projectId, ...m, doneAt: milestoneDoneAt(null, m.status, new Date()), ...(update && { evidence: { create: update } }),
+  } })
   await recordAudit({ actorId: user.id, action: 'project.milestone.add', entityType: 'ProjectMilestone', entityId: row.id, after: m })
   revalidatePath(`/projects/${project.slug}`)
   return { id: row.id }
 })
 
-export const updateMilestone = action({ schema: milestoneSchema.extend({ id: z.string().min(1) }), permission: 'user' }, async ({ id, ...m }, user) => {
+/** Updates the milestone; with `update` also adds a delivery link (append-only, earlier ones stay). Done needs one. */
+export const updateMilestone = action({ schema: milestoneSchema.extend({ id: z.string().min(1), update: milestoneUpdateSchema.optional() }), permission: 'user' }, async ({ id, update, ...m }, user) => {
   const cur = await prisma.projectMilestone.findUnique({ where: { id } })
   if (!cur) throw new ActionError('Milestone not found')
   const project = await editableProject(cur.projectId, user.id)
-  await prisma.projectMilestone.update({ where: { id }, data: { ...m, doneAt: milestoneDoneAt(cur, m.status, new Date()) } })
-  await recordAudit({ actorId: user.id, action: 'project.milestone.update', entityType: 'ProjectMilestone', entityId: id, before: { title: cur.title, description: cur.description, targetDate: cur.targetDate, status: cur.status }, after: m })
+  const invalid = milestoneDeliveryError(m.status, !!update, !!await prisma.projectMilestoneEvidence.count({ where: { milestoneId: id } }), cur.status === 'done')
+  if (invalid) throw new ActionError(invalid)
+  const added = await prisma.$transaction(async (tx) => {
+    await tx.projectMilestone.update({ where: { id }, data: { ...m, doneAt: milestoneDoneAt(cur, m.status, new Date()) } })
+    if (!update) return null
+    const evidence = await tx.projectMilestoneEvidence.create({ data: { milestoneId: id, ...update } })
+    await recordMilestoneDelivery(tx, id, cur.projectId, user.id)
+    return evidence
+  })
+  await recordAudit({ actorId: user.id, action: 'project.milestone.update', entityType: 'ProjectMilestone', entityId: id, before: { title: cur.title, description: cur.description, deliverable: cur.deliverable, targetDate: cur.targetDate, status: cur.status }, after: { ...m, ...(added && { evidenceId: added.id }) } })
   revalidatePath(`/projects/${project.slug}`)
 })
 
@@ -169,7 +185,12 @@ export const deleteMilestone = action({ schema: z.object({ id: z.string().min(1)
   const cur = await prisma.projectMilestone.findUnique({ where: { id } })
   if (!cur) throw new ActionError('Milestone not found')
   const project = await editableProject(cur.projectId, user.id)
-  await prisma.projectMilestone.delete({ where: { id } })
+  // An open Mini Grant application holds its milestones. The project lock orders this against a grant submission.
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM projects WHERE id = ${cur.projectId} FOR UPDATE`
+    if (await isMilestoneHeld(tx, id)) throw new ActionError('This milestone is part of a Mini Grant application and can’t be deleted. You can still edit it.')
+    await tx.projectMilestone.delete({ where: { id } })
+  })
   await recordAudit({ actorId: user.id, action: 'project.milestone.delete', entityType: 'ProjectMilestone', entityId: id, before: { title: cur.title, targetDate: cur.targetDate, status: cur.status } })
   revalidatePath(`/projects/${project.slug}`)
 })
@@ -316,6 +337,7 @@ export const deleteProject = action({ schema: z.object({ projectId: z.string().m
   if (!canManageTeam(m.role)) throw new ForbiddenError('Only the owner can delete the project')
   const running = await prisma.submission.count({ where: { projectId, status: 'active', hackathon: { resultsPublishedAt: null, prizes: { none: { publishedAt: { not: null } } } } } })
   if (running) throw new ActionError('This project is in a running hackathon - withdraw the submission first')
+  if (await hasOpenGrant(prisma, projectId)) throw new ActionError('This project has an open Mini Grant application - it can’t be deleted while the grant is in review or approved')
   const r = await prisma.project.updateMany({ where: { id: projectId, archivedAt: null }, data: { archivedAt: new Date() } })
   if (!r.count) throw new ActionError('Project not found')
   await prisma.projectInvite.updateMany({ where: { projectId, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() } })

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { PageHeader } from '@/components/layout/page-header'
+import { Markdown } from '@/components/markdown'
 import { COUNTRIES } from '@/lib/countries'
 import { reportRejectedNext, requireUser } from '@/lib/guards'
 import { textParam } from '@/lib/params'
@@ -8,7 +9,7 @@ import { safeNext } from '@/lib/safe-next'
 import { DeleteProjectButton } from '../../_components/delete-project-button'
 import { ProjectForm } from '../../_components/project-form'
 import { getProjectForMember } from '../../_lib/queries'
-import { canEditProject, canManageTeam, fieldsOf } from '../../_lib/rules'
+import { canEditProject, canManageTeam, fieldsOf, type MilestoneStatus } from '../../_lib/rules'
 
 export const metadata: Metadata = { title: 'Edit project', robots: { index: false } }
 
@@ -24,7 +25,9 @@ export default async function EditProjectPage({ params, searchParams }: { params
   return (
     <div>
       <PageHeader title={`Edit ${v.name}`} description={v.sealedAt ? `Version ${v.number} was submitted, so your changes start version ${v.number + 1} (draft). What you submitted stays exactly as it was.` : 'Changes go into your draft. Anything you already submitted stays exactly as it was.'} />
-      <ProjectForm projectId={project.id} slug={project.slug} initial={initial} next={nextParam ? safeNext(nextParam) : null} countries={COUNTRIES} />
+      <ProjectForm projectId={project.id} slug={project.slug} initial={initial} next={nextParam ? safeNext(nextParam) : null} countries={COUNTRIES}
+        liveMilestones={project.milestones.map((m) => ({ ...m, status: m.status as MilestoneStatus, rendered: m.description && <Markdown className="mt-1.5 text-sm text-fg-muted">{m.description}</Markdown>, renderedDeliverable: m.deliverable && <Markdown className="text-fg-muted">{m.deliverable}</Markdown> }))}
+      />
       {canManageTeam(role) && (
         <section aria-labelledby="danger-zone" className="mt-12 rounded-xl border border-destructive/40 p-6">
           <h2 id="danger-zone" className="text-lg">Danger zone</h2>

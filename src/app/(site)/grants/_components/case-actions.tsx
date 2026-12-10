@@ -1,16 +1,42 @@
 'use client'
 
-import { useId, useState, type FormEvent } from 'react'
-import { Check, PencilLine, X } from 'lucide-react'
+import { useId, useState } from 'react'
+import { Check, Pencil, PencilLine, X } from 'lucide-react'
+import { MILESTONE_STATUS } from '@/app/(app)/projects/_lib/rules'
 import { ConfirmButton } from '@/components/confirm-button'
 import { Field } from '@/components/field'
 import { FormDialog } from '@/components/form-dialog'
+import { MilestoneDialog } from '@/components/milestone-dialog'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useActionToast } from '@/hooks/use-action-toast'
-import { decideGrant, reviewGrantDelivery, submitGrantDelivery, updateGrantVersion, withdrawGrant } from '../_lib/actions'
+import { decideGrant, reviewGrantDelivery, saveGrantProjectMilestone, updateGrantVersion, withdrawGrant } from '../_lib/actions'
 import { DELIVERY_OUTCOMES, GRANT_OUTCOMES } from '../_lib/rules'
+
+type LiveMilestone = { id: string; title: string; description: string | null; deliverable: string | null; targetDate: string; status: string }
+
+/** The project page's "Update" on a milestone of a submitted application: saved on the project, done asks for the delivery link. */
+export function GrantMilestoneUpdateButton({ projectId, milestone, delivered }: { projectId: string; milestone: LiveMilestone; delivered: boolean }) {
+  const { pending, run } = useActionToast()
+  const { id, ...initial } = milestone
+  return (
+    <MilestoneDialog
+      key={JSON.stringify(milestone)}
+      trigger={<Button type="button" variant="outline" size="sm"><Pencil aria-hidden /> Update</Button>}
+      title="Update milestone"
+      description="Saved on your project. The terms submitted with this application stay as they were."
+      initial={initial}
+      statuses={MILESTONE_STATUS}
+      withDelivery
+      delivered={delivered}
+      deliverableRequired
+      pending={pending}
+      onSubmit={(m, update) => run(() => saveGrantProjectMilestone({
+        projectId, id, ...m, status: m.status as keyof typeof MILESTONE_STATUS, description: m.description ?? '', deliverable: m.deliverable ?? '', update,
+      }), 'Milestone saved')}
+    />
+  )
+}
 
 export function WithdrawGrantButton({ id }: { id: string }) {
   const { pending, run } = useActionToast()
@@ -31,27 +57,6 @@ export function UpdateGrantVersionButton({ id, number }: { id: string; number: n
     >
       <p className="text-sm text-fg-body">Version {number} is saved as it is now and replaces your submitted version. Reviewers see it from now on; later edits don&apos;t change it.</p>
     </FormDialog>
-  )
-}
-
-export function SubmitDeliveryForm({ id, milestoneId, returned }: { id: string; milestoneId: string; returned: boolean }) {
-  const labelId = useId()
-  const { pending, run } = useActionToast()
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = event.currentTarget
-    const evidence = String(new FormData(form).get('evidence') ?? '')
-    void run(() => submitGrantDelivery({ id, milestoneId, evidence }), 'Milestone evidence submitted', () => form.reset())
-  }
-
-  return (
-    <form method="post" onSubmit={submit} className="mt-4 space-y-3">
-      <Field id={labelId} label={returned ? 'Updated evidence URL' : 'Evidence URL'} hint="Provide a link that shows the completed work." required>
-        <Input id={labelId} name="evidence" type="url" maxLength={2048} required disabled={pending} />
-      </Field>
-      <Button type="submit" disabled={pending}>{returned ? 'Resubmit evidence' : 'Submit evidence'}</Button>
-    </form>
   )
 }
 
@@ -93,7 +98,7 @@ function ReviewButtons<T extends string>({ choices, pending, submit }: {
 }
 
 const decisionChoices: ReviewChoice<(typeof GRANT_OUTCOMES)[number]>[] = [
-  { outcome: 'APPROVED', label: 'Approve', title: 'Approve application', description: 'Approval is the award decision. The applicant can then submit evidence for each milestone.', icon: <Check aria-hidden /> },
+  { outcome: 'APPROVED', label: 'Approve', title: 'Approve application', description: 'Approval is the award decision. The team then marks each milestone done on their project, with its delivery link.', icon: <Check aria-hidden /> },
   { outcome: 'CHANGES_REQUESTED', label: 'Request changes', title: 'Request changes', description: 'The applicant can revise the application and submit it again.', icon: <PencilLine aria-hidden />, variant: 'outline' },
   { outcome: 'REJECTED', label: 'Not approve', title: 'Not approve application', description: 'Closes this application. The project can apply again with a new application.', icon: <X aria-hidden />, variant: 'outline' },
 ]
@@ -111,18 +116,18 @@ export function GrantDecisionButtons({ id, submittedAt }: { id: string; submitte
 }
 
 const deliveryChoices = (position: number): ReviewChoice<(typeof DELIVERY_OUTCOMES)[number]>[] => [
-  { outcome: 'VERIFIED', label: 'Verify', title: `Verify milestone ${position}`, description: 'Confirms the evidence shows this milestone is done.', icon: <Check aria-hidden /> },
-  { outcome: 'RETURNED', label: 'Return for changes', title: `Return milestone ${position}`, description: 'The applicant can submit updated evidence for this milestone.', icon: <X aria-hidden />, variant: 'outline' },
+  { outcome: 'VERIFIED', label: 'Verify', title: `Verify milestone ${position}`, description: 'Confirms the latest delivery link shows this milestone is delivered.', icon: <Check aria-hidden /> },
+  { outcome: 'RETURNED', label: 'Return for changes', title: `Return milestone ${position}`, description: 'The team can add a newer delivery link to this milestone on their project.', icon: <X aria-hidden />, variant: 'outline' },
 ]
 
-/** Staff review of the latest evidence for one milestone. */
-export function DeliveryReviewButtons({ id, milestoneId, deliveryId, position }: { id: string; milestoneId: string; deliveryId: string; position: number }) {
+/** Staff review of the project milestone's latest evidence (`evidenceId`, the one this page showed). */
+export function DeliveryReviewButtons({ id, milestoneId, evidenceId, position }: { id: string; milestoneId: string; evidenceId: string; position: number }) {
   const { pending, run } = useActionToast()
   return (
     <ReviewButtons
       choices={deliveryChoices(position)}
       pending={pending}
-      submit={(outcome, notes) => run(() => reviewGrantDelivery({ id, milestoneId, deliveryId, outcome, ...notes }), 'Evidence review recorded')}
+      submit={(outcome, notes) => run(() => reviewGrantDelivery({ id, milestoneId, evidenceId, outcome, ...notes }), 'Review recorded')}
     />
   )
 }

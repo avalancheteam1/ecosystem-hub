@@ -1,13 +1,14 @@
 import 'server-only'
 import { Prisma } from '@prisma/client'
-import { canEditProject } from '@/app/(app)/projects/_lib/rules'
+import { canEditProject, MAX_MILESTONES, milestoneDeliveryError, milestoneDoneAt } from '@/app/(app)/projects/_lib/rules'
 import { ActionError, ForbiddenError } from '@/lib/action-error'
 import { recordAudits } from '@/lib/audit'
 import { canReviewGrantProject } from './queries'
 import { prisma } from '@/lib/db'
 import { PROJECT_PROGRAMS, recordProjectActivity, type ProjectActivityEvent } from '@/lib/project-activity'
-import { canEditGrant, canReviewGrant, canSubmitDelivery, canUpdateGrantVersion, canWithdrawGrant, GRANT_SEAL_NOTE, OPEN_GRANT_STATUSES } from './rules'
-import { completeGrantSchema, draftAnswersSchema, type GrantAnswers, type decideGrantSchema, type reviewDeliverySchema, type saveGrantDraftSchema, type submitDeliverySchema } from './schemas'
+import { recordMilestoneDelivery } from '@/lib/project-milestones'
+import { canEditGrant, canReviewGrant, canUpdateGrantVersion, canWithdrawGrant, GRANT_SEAL_NOTE, grantMilestoneState, OPEN_GRANT_STATUSES } from './rules'
+import { completeGrantSchema, draftAnswersSchema, type GrantAnswers, type decideGrantSchema, type grantProjectMilestoneSchema, type reviewDeliverySchema, type saveGrantDraftSchema } from './schemas'
 import type { z } from 'zod'
 
 type Tx = Prisma.TransactionClient
@@ -89,12 +90,55 @@ function amountCents(answers: GrantAnswers) {
   return Math.round(Number(answers.requestedAmount) * 100)
 }
 
-async function saveApplication(tx: Tx, input: z.infer<typeof saveGrantDraftSchema>, actorId: string) {
+/**
+ * The application's milestones are the project's: it stores which ones it picked, in order, with their terms as of this
+ * save (frozen once submitted). Only the project's own milestones can be picked.
+ */
+async function pickedMilestones(tx: Tx, projectId: string, ids: string[], submitting: boolean) {
+  const rows = await tx.projectMilestone.findMany({ where: { id: { in: ids } } })
+  return ids.map((id, position) => {
+    const m = rows.find((row) => row.id === id)
+    if (m && m.projectId !== projectId) throw new ForbiddenError('Milestone not found')
+    if (!m) throw new ActionError(`Milestone ${position + 1} was deleted on the project: reload and choose again`)
+    if (submitting && m.status === 'dropped') throw new ActionError(`Milestone ${position + 1} was dropped on the project: remove it or choose another`)
+    return { position, projectMilestoneId: m.id, title: m.title, description: m.description ?? '', deliverable: m.deliverable ?? '', targetDate: m.targetDate }
+  })
+}
+
+/**
+ * Creates or updates one of the project's milestones from the grant pages, with the project page's rules: done needs
+ * a delivery link, which is append-only and, on an approved application, goes to review.
+ */
+export function writeGrantProjectMilestone(input: z.infer<typeof grantProjectMilestoneSchema>, actorId: string) {
+  return grantTransaction(async (tx, audits) => {
+    const { projectId, id, title, targetDate, status, description, deliverable, update } = input
+    await editableProject(tx, projectId, actorId)
+    const cur = id ? await tx.projectMilestone.findUnique({ where: { id }, include: { _count: { select: { evidence: true } } } }) : null
+    if (cur && cur.projectId !== projectId) throw new ForbiddenError('Milestone not found')
+    if (id && !cur) throw new ActionError('This milestone was deleted on the project: reload to see it')
+    const invalid = milestoneDeliveryError(status, !!update, !!cur?._count.evidence, cur?.status === 'done')
+    if (invalid) throw new ActionError(invalid)
+    const data = { title, targetDate, status, doneAt: milestoneDoneAt(cur, status, new Date()), description: description || null, deliverable }
+    if (cur) {
+      await tx.projectMilestone.update({ where: { id: cur.id }, data })
+      const evidence = update && await tx.projectMilestoneEvidence.create({ data: { milestoneId: cur.id, ...update } })
+      if (evidence) await recordMilestoneDelivery(tx, cur.id, projectId, actorId)
+      audits.push({ actorId, action: 'project.milestone.update', entityType: 'ProjectMilestone', entityId: cur.id, before: { title: cur.title, targetDate: cur.targetDate, status: cur.status }, after: { title, targetDate, status, ...(evidence && { evidenceId: evidence.id }) } })
+      return { id: cur.id }
+    }
+    if (await tx.projectMilestone.count({ where: { projectId } }) >= MAX_MILESTONES) throw new ActionError(`A project can have at most ${MAX_MILESTONES} milestones`)
+    const created = await tx.projectMilestone.create({ data: { projectId, ...data, ...(update && { evidence: { create: update } }) } })
+    audits.push({ actorId, action: 'project.milestone.add', entityType: 'ProjectMilestone', entityId: created.id, after: { title, targetDate, status } })
+    return { id: created.id }
+  })
+}
+
+async function saveApplication(tx: Tx, input: z.infer<typeof saveGrantDraftSchema>, actorId: string, submitting = false) {
   const existing = input.id ? await lockApplication(tx, input.id, actorId) : null
   if (existing && !canEditGrant(existing.status)) throw new ActionError('This application cannot be edited')
   if (existing?.submittedAt && existing.projectId !== input.projectId) throw new ActionError('You cannot change projects after submitting')
   const versionId = await editableProject(tx, input.projectId, actorId)
-  const milestones = input.milestones.map((m, position) => ({ ...m, position }))
+  const milestones = await pickedMilestones(tx, input.projectId, input.milestones, submitting)
   const data = { projectId: input.projectId, answers: input.answers }
   if (existing) await tx.grantMilestone.deleteMany({ where: { applicationId: existing.id } })
   const grant = existing
@@ -115,8 +159,10 @@ export async function writeGrantSubmission(input: z.infer<typeof saveGrantDraftS
   const parsed = completeGrantSchema.safeParse(input)
   if (!parsed.success) throw new ActionError('Complete the required application fields and add one to three milestones before submitting')
   return grantTransaction(async (tx, audits) => {
-    const { grant, versionId } = await saveApplication(tx, { ...input, ...parsed.data }, actorId)
+    const { grant, versionId } = await saveApplication(tx, { ...input, ...parsed.data }, actorId, true)
     const { id } = grant
+    const incomplete = (await tx.grantMilestone.findMany({ where: { applicationId: id }, orderBy: { position: 'asc' } })).findIndex((m) => !m.deliverable.trim())
+    if (incomplete !== -1) throw new ActionError(`Milestone ${incomplete + 1} needs a deliverable: edit it and describe what you will ship`)
     await requireNoOtherGrant(tx, grant.projectId, id)
     const { now, sealed } = await pinVersion(tx, grant, versionId, actorId, audits)
     const updated = await tx.grantApplication.update({ where: { id }, data: { status: 'SUBMITTED', submittedAt: now, projectVersionId: versionId } })
@@ -168,37 +214,26 @@ export function writeGrantDecision(input: z.infer<typeof decideGrantSchema>, act
   })
 }
 
-export function writeGrantDelivery(input: z.infer<typeof submitDeliverySchema>, actorId: string) {
-  return grantTransaction(async (tx, audits) => {
-    const { id, milestoneId, evidence } = input
-    const grant = await lockApplication(tx, id, actorId)
-    const milestone = await tx.grantMilestone.findFirst({ where: { id: milestoneId, applicationId: id } })
-    if (!milestone) throw new ForbiddenError('Milestone not found')
-    if (!canSubmitDelivery(grant.status, milestone.status)) throw new ActionError('This milestone is not accepting evidence')
-    const delivery = await tx.grantDelivery.create({ data: { milestoneId, evidence } })
-    await tx.grantMilestone.update({ where: { id: milestoneId }, data: { status: 'SUBMITTED' } })
-    await tx.grantApplication.update({ where: { id }, data: { updatedAt: new Date() } })
-    await activity(tx, grant, actorId, 'milestone_submitted')
-    audits.push(audit(actorId, 'submit_delivery', id, { milestoneId, deliveryId: delivery.id, status: 'SUBMITTED' }))
-    return { id }
-  })
-}
-
+/** Verifies or returns the project milestone's latest evidence for one milestone of an approved application. */
 export function writeGrantDeliveryReview(input: z.infer<typeof reviewDeliverySchema>, actorId: string) {
   return grantTransaction(async (tx, audits) => {
-    const { id, milestoneId, deliveryId, outcome, note, internalNote } = input
+    const { id, milestoneId, evidenceId, outcome, note, internalNote } = input
     const grant = await lockApplication(tx, id)
     await requireIndependentReviewer(tx, grant, actorId)
-    const milestone = await tx.grantMilestone.findFirst({ where: { id: milestoneId, applicationId: id } })
-    const delivery = milestone && await tx.grantDelivery.findFirst({ where: { id: deliveryId, milestoneId } })
-    if (!milestone || !delivery) throw new ForbiddenError('Milestone evidence not found')
-    if (grant.status !== 'APPROVED' || milestone.status !== 'SUBMITTED' || delivery.status !== 'SUBMITTED') throw new ActionError(STALE)
-    const now = new Date()
-    await tx.grantDelivery.update({ where: { id: deliveryId }, data: { status: outcome, note, internalNote: internalNote || null, reviewedAt: now, reviewerId: actorId } })
-    await tx.grantMilestone.update({ where: { id: milestoneId }, data: { status: outcome } })
-    await tx.grantApplication.update({ where: { id }, data: { updatedAt: now } })
+    const milestone = await tx.grantMilestone.findFirst({
+      where: { id: milestoneId, applicationId: id },
+      select: {
+        deliveries: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: { status: true, evidenceId: true } },
+        projectMilestone: { select: { status: true, evidence: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: { id: true, createdAt: true } } } },
+      },
+    })
+    if (!milestone?.projectMilestone) throw new ForbiddenError('Milestone not found')
+    const evidence = milestone.projectMilestone.evidence[0]
+    if (grant.status !== 'APPROVED' || evidence?.id !== evidenceId || grantMilestoneState(milestone.deliveries[0], evidence, milestone.projectMilestone.status === 'done') !== 'SUBMITTED') throw new ActionError(STALE)
+    const delivery = await tx.grantDelivery.create({ data: { milestoneId, evidenceId, status: outcome, note, internalNote: internalNote || null, reviewerId: actorId } })
+    await tx.grantApplication.update({ where: { id }, data: { updatedAt: new Date() } })
     await activity(tx, grant, actorId, outcome === 'VERIFIED' ? 'milestone_verified' : 'milestone_returned')
-    audits.push(audit(actorId, 'review_delivery', id, { milestoneId, deliveryId, outcome }))
+    audits.push(audit(actorId, 'review_delivery', id, { milestoneId, deliveryId: delivery.id, evidenceId, outcome }))
     return { id }
   })
 }

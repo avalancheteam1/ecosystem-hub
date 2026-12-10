@@ -2,20 +2,16 @@ import { Check, Circle, CornerDownRight } from 'lucide-react'
 import { completeGrantSchema, type GrantAnswers } from '../_lib/schemas'
 
 const answerSchema = completeGrantSchema.shape.answers.shape
-const milestoneSchema = completeGrantSchema.shape.milestones.element
 
 type ChecklistProps = {
   projectChosen: boolean
   projectLocked: boolean
   answers: GrantAnswers
-  milestones: { title: string; description: string }[]
+  milestones: { deliverable: string | null }[]
 }
 
 export function ApplicationChecklist({ projectChosen, projectLocked, answers, milestones }: ChecklistProps) {
   const valid = (field: keyof GrantAnswers) => answerSchema[field].safeParse(answers[field].trim()).success
-  const firstIncomplete = milestones.findIndex((milestone) => !milestoneSchema.safeParse(milestone).success)
-  const milestoneIndex = Math.max(0, firstIncomplete)
-  const milestoneField = milestones[milestoneIndex]?.title.trim() ? 'description' : 'title'
   const amountValid = valid('requestedAmount')
   const checks = [
     { label: 'Choose a Hub project', target: projectLocked ? undefined : 'grant-project', done: projectChosen, hint: 'Use a project you own or can edit.' },
@@ -23,7 +19,7 @@ export function ApplicationChecklist({ projectChosen, projectLocked, answers, mi
     { label: 'Explain what you’ll fund', target: amountValid ? 'fundingUse' : 'requestedAmount', done: amountValid && valid('fundingUse'), hint: 'Ask for $1 to $10,000 and say what the money will help you deliver.' },
     { label: 'Show why your project fits', target: 'fit', done: valid('fit'), hint: 'Explain who benefits and why this work matters to Avalanche.' },
     { label: 'Add your X contact', target: 'xContact', done: valid('xContact'), hint: 'Enter an X handle or profile URL so reviewers can reach you.' },
-    { label: 'Describe your milestones', target: `milestone-${milestoneField}-${milestoneIndex}`, done: milestones.length > 0 && firstIncomplete === -1, hint: 'Give each of your 1–3 milestones a title and a deliverable a reviewer can verify.' },
+    { label: 'Choose your milestones', target: 'grant-milestones', done: milestones.length > 0 && milestones.every((m) => m.deliverable?.trim()), hint: 'Pick 1–3 milestones of your project, each with a deliverable a reviewer can verify.' },
   ]
   const done = checks.filter((step) => step.done).length
   const next = checks.find((step) => !step.done)

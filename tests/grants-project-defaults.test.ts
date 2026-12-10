@@ -8,9 +8,12 @@ it('prefills the first valid project demo and X profile without using links to p
     { tag: 'x', url: 'https://x.com/project/status/123' },
     { tag: 'other', url: 'https://twitter.com/project' },
     { tag: 'x', url: 'https://x.com/other' },
-  ])).toEqual({ demoUrl: 'https://example.com/demo', xContact: 'https://twitter.com/project' })
+    { tag: 'telegram', url: 'https://t.me.evil.example/fake' },
+    { tag: 'other', url: 'https://t.me/project' },
+    { tag: 'telegram', url: 'https://t.me/other' },
+  ])).toEqual({ demoUrl: 'https://example.com/demo', xContact: 'https://twitter.com/project', telegram: 'https://t.me/project' })
 })
 
 it('leaves unavailable project defaults blank', () => {
-  expect(grantProjectDefaults([], null)).toEqual({ demoUrl: '', xContact: '' })
+  expect(grantProjectDefaults([], null)).toEqual({ demoUrl: '', xContact: '', telegram: '' })
 })

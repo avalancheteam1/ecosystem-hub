@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { ASSIGNABLE_ROLES, byActivity, canEditProject, canManageTeam, milestoneDoneAt, missingForSubmission, projectNudge, versionChanged } from '@/app/(app)/projects/_lib/rules'
+import { ASSIGNABLE_ROLES, byActivity, canEditProject, canManageTeam, milestoneDeliveryError, milestoneDoneAt, missingForSubmission, projectNudge, versionChanged } from '@/app/(app)/projects/_lib/rules'
 import { milestoneSchema, projectFieldsSchema, type ProjectFieldsInput } from '@/app/(app)/projects/_lib/schemas'
 
 const base: ProjectFieldsInput = {
@@ -145,7 +145,7 @@ test('archived is a project stage', () => {
 
 test('milestones need a title and a real target date; status defaults to planned', () => {
   const m = milestoneSchema.parse({ title: ' Mainnet ', targetDate: '2027-01-31' })
-  assert.deepEqual(m, { title: 'Mainnet', description: null, targetDate: '2027-01-31', status: 'planned' })
+  assert.deepEqual(m, { title: 'Mainnet', description: null, deliverable: null, targetDate: '2027-01-31', status: 'planned' })
   assert.equal(milestoneSchema.safeParse({ title: '', targetDate: '2027-01-31' }).success, false)
   assert.equal(milestoneSchema.safeParse({ title: 'x', targetDate: '' }).success, false)
   assert.equal(milestoneSchema.safeParse({ title: 'x', targetDate: '2027-01-31', status: 'shipped' }).success, false)
@@ -191,4 +191,14 @@ test('projectNudge: archived silent, then stage, missing fields, staleness, mile
   assert.equal(projectNudge({ ...ok, missing: 1, daysSinceUpdate: 90 }), '1 field missing before you can submit')
   assert.equal(projectNudge({ ...ok, daysSinceUpdate: 90 }), 'No updates in 90 days - still current?')
   assert.equal(projectNudge({ ...ok, nextMilestone: null }), 'Add a milestone to show where it is heading')
+})
+
+test('milestoneDeliveryError: done needs a delivery link, a link needs done', () => {
+  assert.match(milestoneDeliveryError('done', false, false)!, /Add the delivery link/)
+  assert.equal(milestoneDeliveryError('done', true, false), null)
+  // A link from before is enough; so is having been done before delivery links existed.
+  assert.equal(milestoneDeliveryError('done', false, true), null)
+  assert.equal(milestoneDeliveryError('done', false, false, true), null)
+  assert.match(milestoneDeliveryError('in_progress', true, false)!, /only be added to a done milestone/)
+  assert.equal(milestoneDeliveryError('planned', false, true), null)
 })

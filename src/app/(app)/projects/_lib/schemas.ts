@@ -99,7 +99,15 @@ export const milestoneSchema = z.object({
   title: z.string().trim().min(1, 'Title is required').max(120, 'Max 120 characters'),
   /** Markdown */
   description: z.string().trim().max(2000, 'Max 2000 characters').optional().transform((v) => v || null),
+  /** Markdown: what will be shipped. Optional here, required for a Mini Grant. */
+  deliverable: z.string().trim().max(2000, 'Deliverable: max 2000 characters').optional().transform((v) => v || null),
   targetDate: isoDate,
   status: z.enum(Object.keys(MILESTONE_STATUS) as [MilestoneStatus, ...MilestoneStatus[]]).default('planned'),
 })
 export type MilestoneInput = z.input<typeof milestoneSchema>
+
+/** A milestone update: the delivery link (no credentials in it) and an optional note. */
+export const milestoneUpdateSchema = z.object({
+  url: httpUrlFor('Delivery link: ').refine((u) => !URL.canParse(u) || !new URL(u).username && !new URL(u).password, 'Delivery link: remove the username or password from the link'),
+  note: z.string().trim().max(2000, 'Note: max 2000 characters').optional().transform((v) => v || null),
+})

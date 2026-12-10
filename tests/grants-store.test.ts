@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PrismaClient } from '@prisma/client'
 
 vi.mock('server-only', () => ({}))
@@ -17,8 +17,9 @@ const answers = {
   demoUrl: 'https://example.com/demo', requestedAmount: '2000.50', fundingUse: 'Private funding detail', fit: 'We maintain the code',
   xContact: '@private_handle', telegram: '', extraUrl: '',
 }
-const milestones = [{ title: 'Prototype', description: 'Ship a demo' }, { title: 'Docs', description: 'Document the work' }]
-const draft = { projectId, answers, milestones }
+const terms = [{ title: 'Prototype', targetDate: '2027-01-15', description: 'A first demo', deliverable: 'Ship a demo', status: 'planned' as const }, { title: 'Docs', targetDate: '2027-02-15', description: '', deliverable: 'Document the work', status: 'planned' as const }]
+/** `milestones`: the main project's two milestones, recreated before each test. */
+const draft = { projectId, answers, milestones: [] as string[] }
 let prisma: PrismaClient
 let store: typeof import('@/app/(site)/grants/_lib/store')
 let queries: typeof import('@/app/(site)/grants/_lib/queries')
@@ -35,9 +36,28 @@ async function extraProject() {
   return id
 }
 
+/** Two milestones on `project`, created from the application form as an applicant would. */
+async function milestonesOf(project = projectId) {
+  const ids: string[] = []
+  for (const t of terms) ids.push((await store.writeGrantProjectMilestone({ projectId: project, ...t }, owner)).id)
+  return ids
+}
+
+/** Evidence the team adds on the project milestone behind `grantMilestoneId` (projects area). */
+async function addEvidence(grantMilestoneId: string) {
+  const { projectMilestoneId } = await prisma.grantMilestone.findUniqueOrThrow({ where: { id: grantMilestoneId } })
+  await new Promise((resolve) => setTimeout(resolve, 5)) // strictly after any earlier review
+  // As on the project page: a delivery link comes with the done status.
+  await prisma.projectMilestone.update({ where: { id: projectMilestoneId! }, data: { status: 'done' } })
+  return prisma.projectMilestoneEvidence.create({ data: { milestoneId: projectMilestoneId!, url: 'https://example.com/private-evidence' } })
+}
+
+const grantMilestones = (applicationId: string) => prisma.grantMilestone.findMany({ where: { applicationId }, orderBy: { position: 'asc' } })
+
 async function submitted(project = projectId) {
-  const { id } = await store.writeGrantDraft({ ...draft, projectId: project }, owner)
-  await store.writeGrantSubmission({ ...draft, projectId: project, id }, owner)
+  const milestones = project === projectId ? draft.milestones : await milestonesOf(project)
+  const { id } = await store.writeGrantDraft({ ...draft, projectId: project, milestones }, owner)
+  await store.writeGrantSubmission({ ...draft, projectId: project, id, milestones }, owner)
   const row = await prisma.grantApplication.findUniqueOrThrow({ where: { id } })
   return { id, submittedAt: row.submittedAt!.toISOString() }
 }
@@ -68,8 +88,13 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     vi.unstubAllEnvs()
   })
 
+  beforeEach(async () => {
+    draft.milestones = await milestonesOf()
+  })
+
   afterEach(async () => {
     await prisma?.grantApplication.deleteMany({ where: { projectId: { in: projects } } })
+    await prisma?.projectMilestone.deleteMany({ where: { projectId: { in: projects } } })
   })
 
   it('keeps drafts private and prevents unauthorized reads, edits and submission', async () => {
@@ -129,25 +154,58 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     await expect(prisma.project.delete({ where: { id: projectId } })).rejects.toMatchObject({ code: 'P2003' })
   })
 
-  it('approves directly, verifies independent milestones and audits only structured outcomes', async () => {
+  it('uses the project\'s milestones and freezes the submitted terms', async () => {
+    const { id } = await submitted()
+    const live = await prisma.projectMilestone.findMany({ where: { projectId }, orderBy: { targetDate: 'asc' } })
+    expect(live.map(({ title, targetDate, status }) => [title, targetDate, status])).toEqual([['Prototype', '2027-01-15', 'planned'], ['Docs', '2027-02-15', 'planned']])
+    expect((await grantMilestones(id)).map((m) => [m.projectMilestoneId, m.title])).toEqual(live.map((m) => [m.id, m.title]))
+    await store.writeGrantProjectMilestone({ projectId, id: live[0]!.id, ...terms[0]!, title: 'Prototype v2' }, owner)
+    expect((await queries.getReviewGrant(id))?.milestones[0]).toMatchObject({ title: 'Prototype', changed: true, live: { title: 'Prototype v2' } })
+    // Only the project's own milestones, and only by its owners and writers.
+    const other = await extraProject()
+    const [foreign] = await milestonesOf(other)
+    await expect(store.writeGrantDraft({ ...draft, milestones: [foreign!] }, owner)).rejects.toThrow('Milestone not found')
+    await expect(store.writeGrantProjectMilestone({ projectId, id: foreign!, ...terms[0]! }, owner)).rejects.toThrow('Milestone not found')
+    await expect(store.writeGrantProjectMilestone({ projectId, ...terms[0]! }, reader)).rejects.toThrow('Only project owners and writers')
+    // A milestone without a deliverable can be picked in a draft but blocks submission.
+    const bare = await prisma.projectMilestone.create({ data: { projectId: other, title: 'Bare', targetDate: '2027-03-01' } })
+    const { id: partial } = await store.writeGrantDraft({ ...draft, projectId: other, milestones: [bare.id] }, owner)
+    await expect(store.writeGrantSubmission({ ...draft, projectId: other, id: partial, milestones: [bare.id] }, owner)).rejects.toThrow('needs a deliverable')
+    // Done from the grant pages follows the project page's rule: it needs a delivery link.
+    await expect(store.writeGrantProjectMilestone({ projectId, id: live[0]!.id, ...terms[0]!, status: 'done' }, owner)).rejects.toThrow('Add the delivery link')
+    await store.writeGrantProjectMilestone({ projectId, id: live[0]!.id, ...terms[0]!, status: 'done', update: { url: 'https://example.com/release', note: null } }, owner)
+    expect(await prisma.projectMilestoneEvidence.count({ where: { milestoneId: live[0]!.id } })).toBe(1)
+    // A milestone dropped on the project after it was picked blocks submission.
+    await prisma.projectMilestone.update({ where: { id: bare.id }, data: { status: 'dropped', deliverable: 'Ship it' } })
+    await expect(store.writeGrantSubmission({ ...draft, projectId: other, id: partial, milestones: [bare.id] }, owner)).rejects.toThrow('was dropped')
+  })
+
+  it('approves directly, verifies project evidence per milestone and audits only structured outcomes', async () => {
     const sample = await submitted()
     const { id } = sample
-    const m = (await prisma.grantMilestone.findMany({ where: { applicationId: id }, orderBy: { position: 'asc' } })).map(({ id }) => id)
-    const payload = (milestoneId: string) => ({ id, milestoneId, evidence: 'https://example.com/private-evidence' })
-    await expect(store.writeGrantDelivery(payload(m[0]!), owner)).rejects.toThrow('not accepting evidence')
+    const m = (await grantMilestones(id)).map(({ id }) => id)
+    const review = (milestoneId: string, evidenceId: string, outcome: 'VERIFIED' | 'RETURNED') =>
+      store.writeGrantDeliveryReview({ id, milestoneId, evidenceId, outcome, note: 'Private milestone note' }, reviewer)
+    const early = await addEvidence(m[0]!)
+    await expect(review(m[0]!, early.id, 'VERIFIED')).rejects.toThrow('changed since')
     await store.writeGrantDecision({ ...sample, outcome: 'APPROVED', note: 'Private decision note' }, reviewer)
-    await Promise.all(m.map((milestoneId) => store.writeGrantDelivery(payload(milestoneId), owner)))
-    const submissions = await prisma.grantDelivery.findMany({ where: { milestoneId: { in: m } } })
-    const delivery = (milestoneId: string) => ({ id, milestoneId, deliveryId: submissions.find((d) => d.milestoneId === milestoneId)!.id, note: 'Private milestone note' })
-    await store.writeGrantDeliveryReview({ ...delivery(m[0]!), outcome: 'VERIFIED' }, reviewer)
-    await store.writeGrantDeliveryReview({ ...delivery(m[1]!), outcome: 'RETURNED' }, reviewer)
-    await store.writeGrantDelivery(payload(m[1]!), owner)
-    await expect(store.writeGrantDeliveryReview({ ...delivery(m[1]!), outcome: 'VERIFIED' }, reviewer)).rejects.toThrow('changed since')
+    const returned = await addEvidence(m[1]!)
+    await review(m[0]!, early.id, 'VERIFIED')
+    await review(m[1]!, returned.id, 'RETURNED')
+    await expect(review(m[1]!, returned.id, 'VERIFIED')).rejects.toThrow('changed since')
+    await addEvidence(m[1]!)
+    // Only the latest evidence can be reviewed.
+    await expect(review(m[1]!, returned.id, 'VERIFIED')).rejects.toThrow('changed since')
     const result = await queries.getApplicantGrant(owner, id)
     expect(result?.status).toBe('APPROVED')
-    expect(result?.milestones.map(({ status, deliveries }) => [status, deliveries.length])).toEqual([['VERIFIED', 1], ['SUBMITTED', 2]])
+    expect(result?.milestones.map(({ state, evidence, deliveries }) => [state, evidence.length, deliveries.length])).toEqual([['VERIFIED', 1, 1], ['SUBMITTED', 2, 1]])
+    // Set back to in progress, the latest link isn't waiting for review any more.
+    const { projectMilestoneId } = await prisma.grantMilestone.findUniqueOrThrow({ where: { id: m[1]! } })
+    await prisma.projectMilestone.update({ where: { id: projectMilestoneId! }, data: { status: 'in_progress' } })
+    expect((await queries.getApplicantGrant(owner, id))?.milestones[1]?.state).toBe('RETURNED')
+    await prisma.projectMilestone.update({ where: { id: projectMilestoneId! }, data: { status: 'done' } })
     const logs = await prisma.auditLog.findMany({ where: { entityId: id } })
-    expect(logs).toHaveLength(8)
+    expect(logs.map((log) => log.action).toSorted()).toEqual(['grants.decide', 'grants.review_delivery', 'grants.review_delivery', 'grants.save_draft', 'grants.submit'])
     expect(logs.find((log) => log.action === 'grants.decide')?.after).toMatchObject({ outcome: 'APPROVED', amountCents: 200050, decisionId: expect.any(String) })
     expect(JSON.stringify(logs)).not.toMatch(/Private|private_handle|private-evidence/)
   })
@@ -159,13 +217,13 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     await prisma.user.create({ data: { id: reviewerToDelete, name: 'Temporary Grants reviewer', email: reviewerToDelete + '@example.test' } })
     try {
       await store.writeGrantDecision({ ...sample, outcome: 'APPROVED', note: 'Approved', internalNote: 'Staff-only decision remark' }, reviewerToDelete)
-      const milestone = await prisma.grantMilestone.findFirstOrThrow({ where: { applicationId: id } })
-      await store.writeGrantDelivery({ id, milestoneId: milestone.id, evidence: 'https://example.com/evidence' }, owner)
-      const review = await prisma.grantDelivery.findFirstOrThrow({ where: { milestoneId: milestone.id } })
-      await store.writeGrantDeliveryReview({ id, milestoneId: milestone.id, deliveryId: review.id, outcome: 'VERIFIED', note: 'Verified', internalNote: 'Staff-only evidence remark' }, reviewerToDelete)
+      const [milestone] = await grantMilestones(id)
+      const evidence = await addEvidence(milestone!.id)
+      await store.writeGrantDeliveryReview({ id, milestoneId: milestone!.id, evidenceId: evidence.id, outcome: 'VERIFIED', note: 'Verified', internalNote: 'Staff-only evidence remark' }, reviewerToDelete)
+      const review = await prisma.grantDelivery.findFirstOrThrow({ where: { milestoneId: milestone!.id } })
 
       expect(await prisma.grantDecision.findFirstOrThrow({ where: { applicationId: id } })).toMatchObject({ reviewerId: reviewerToDelete })
-      expect(await prisma.grantDelivery.findUniqueOrThrow({ where: { id: review.id } })).toMatchObject({ reviewerId: reviewerToDelete })
+      expect(review).toMatchObject({ reviewerId: reviewerToDelete, evidenceId: evidence.id })
       expect(JSON.stringify(await queries.getApplicantGrant(owner, id))).not.toContain(reviewerToDelete)
       expect(JSON.stringify(await queries.getApplicantGrant(owner, id))).not.toContain('Temporary Grants reviewer')
       const staffView = await queries.getReviewGrant(id)
@@ -176,6 +234,8 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
       await prisma.user.delete({ where: { id: reviewerToDelete } })
       expect(await prisma.grantDecision.findFirstOrThrow({ where: { applicationId: id } })).toMatchObject({ reviewerId: null, outcome: 'APPROVED' })
       expect(await prisma.grantDelivery.findUniqueOrThrow({ where: { id: review.id } })).toMatchObject({ reviewerId: null, status: 'VERIFIED' })
+      // Reviewed evidence can't disappear from under the review.
+      await expect(prisma.projectMilestoneEvidence.delete({ where: { id: evidence.id } })).rejects.toMatchObject({ code: 'P2003' })
     } finally {
       await prisma.auditLog.deleteMany({ where: { entityId: id } })
       await prisma.user.deleteMany({ where: { id: reviewerToDelete } })
@@ -187,10 +247,9 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     const decision = { ...sample, outcome: 'APPROVED', note: 'Approved' } as const
     await expect(store.writeGrantDecision(decision, reader)).rejects.toThrow('cannot review')
     await store.writeGrantDecision(decision, reviewer)
-    const milestone = await prisma.grantMilestone.findFirstOrThrow({ where: { applicationId: sample.id } })
-    await store.writeGrantDelivery({ id: sample.id, milestoneId: milestone.id, evidence: 'https://example.com/evidence' }, owner)
-    const delivery = await prisma.grantDelivery.findFirstOrThrow({ where: { milestoneId: milestone.id } })
-    const evidenceReview = { id: sample.id, milestoneId: milestone.id, deliveryId: delivery.id, outcome: 'VERIFIED', note: 'Verified' } as const
+    const [milestone] = await grantMilestones(sample.id)
+    const evidence = await addEvidence(milestone!.id)
+    const evidenceReview = { id: sample.id, milestoneId: milestone!.id, evidenceId: evidence.id, outcome: 'VERIFIED', note: 'Verified' } as const
     await expect(store.writeGrantDeliveryReview(evidenceReview, reader)).rejects.toThrow('cannot review')
     await store.writeGrantDeliveryReview(evidenceReview, reviewer)
   })
@@ -243,12 +302,12 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
 
   it('counts only applications and milestone evidence waiting on staff', async () => {
     const initial = await queries.getGrantReviewCounts()
-    await store.writeGrantDraft({ ...draft, projectId: await extraProject() }, owner)
+    await store.writeGrantDraft({ ...draft, projectId: await extraProject(), milestones: [] }, owner)
     await submitted(await extraProject())
     const approved = await submitted()
     await store.writeGrantDecision({ ...approved, outcome: 'APPROVED', note: 'Approved' }, reviewer)
-    const milestone = await prisma.grantMilestone.findFirstOrThrow({ where: { applicationId: approved.id } })
-    await store.writeGrantDelivery({ id: approved.id, milestoneId: milestone.id, evidence: 'https://example.com/evidence' }, owner)
+    const [milestone] = await grantMilestones(approved.id)
+    await addEvidence(milestone!.id)
 
     expect(await queries.getGrantReviewCounts()).toEqual({
       applications: initial.applications + 1,

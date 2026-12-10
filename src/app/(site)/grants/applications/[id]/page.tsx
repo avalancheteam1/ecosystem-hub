@@ -13,7 +13,7 @@ import { UpdateGrantVersionButton, WithdrawGrantButton } from '../../_components
 import { GrantCaseDetails, GrantDecisionHistory } from '../../_components/grant-case'
 import { GrantStatusPill } from '../../_components/grant-status'
 import { getSubmittedGrantProject } from '../../_lib/applicant-queries'
-import { getApplicantGrant, type GrantCase } from '../../_lib/queries'
+import { getApplicantGrant, getGrantProjectMilestones, type GrantCase } from '../../_lib/queries'
 import { canEditGrant, canUpdateGrantVersion, canWithdrawGrant } from '../../_lib/rules'
 
 export const metadata: Metadata = { title: 'Grant application', robots: { index: false } }
@@ -26,9 +26,9 @@ function nextStep(grant: GrantCase) {
     case 'REJECTED': return 'The Grants team did not approve this application. See their note below.'
     case 'WITHDRAWN': return 'This application is no longer in review. You can save private edits and resubmit it when you are ready.'
     case 'APPROVED': {
-      if (grant.milestones.every((milestone) => milestone.status === 'VERIFIED')) return 'The Grants team has verified all your milestones.'
-      if (grant.milestones.some((milestone) => milestone.status === 'PENDING' || milestone.status === 'RETURNED')) return 'Submit evidence as you finish each milestone. Check for reviewer notes on any returned evidence.'
-      return 'The Grants team is reviewing your milestone evidence. No action is needed right now.'
+      if (grant.milestones.every((milestone) => milestone.state === 'VERIFIED')) return 'The Grants team has verified all your milestones.'
+      if (grant.milestones.some((milestone) => milestone.state === 'PENDING' || milestone.state === 'RETURNED')) return 'Mark each milestone done on your project with its delivery link as you finish it. Check for reviewer notes on any returned milestone.'
+      return 'The Grants team is reviewing your delivery links. No action is needed right now.'
     }
   }
 }
@@ -39,11 +39,13 @@ export default async function ApplicantGrantPage({ params }: { params: Promise<{
   const grant = await getApplicantGrant(user.id, id)
   if (!grant) notFound()
   // The project can still be sent with a newer version: by (re)submitting, or by updating a submission in review.
-  const projectOpen = grant.status !== 'APPROVED' && grant.status !== 'REJECTED'
-  const changed = !!grant.currentVersion && grant.currentVersion.id !== grant.projectVersionId
-  const submittedProject = grant.decisions.length && grant.projectVersionId
-    ? await getSubmittedGrantProject(grant.projectId, grant.projectVersionId)
-    : null
+  // Editing and newer versions need the applicant on the team; a former member only follows the application.
+  const projectOpen = grant.onTeam && grant.status !== 'APPROVED' && grant.status !== 'REJECTED'
+  const changed = grant.onTeam && !!grant.currentVersion && grant.currentVersion.id !== grant.projectVersionId
+  const [submittedProject, projectMilestones] = await Promise.all([
+    grant.decisions.length && grant.projectVersionId ? getSubmittedGrantProject(grant.projectId, grant.projectVersionId) : null,
+    canEditGrant(grant.status) && grant.onTeam ? getGrantProjectMilestones(grant.projectId) : [],
+  ])
 
   return (
     <div>
@@ -70,7 +72,7 @@ export default async function ApplicantGrantPage({ params }: { params: Promise<{
         <p className="mt-3 text-fg-muted">{nextStep(grant)}</p>
         {grant.submittedVersionNumber && <p className="mt-2 text-sm text-fg-muted">Submitted with version {grant.submittedVersionNumber} of your project.</p>}
         {/* The project moved on since this submission: offer to send the newer version (only while in review). */}
-        {canUpdateGrantVersion(grant.status) && !changed && (
+        {grant.onTeam && canUpdateGrantVersion(grant.status) && !changed && (
           <p className="mt-2 text-sm text-fg-muted">To send a newer version, edit your project. You can then update this submission here.</p>
         )}
         {canUpdateGrantVersion(grant.status) && changed && grant.currentVersion && (
@@ -89,11 +91,13 @@ export default async function ApplicantGrantPage({ params }: { params: Promise<{
         )}
       </div>
       {canEditGrant(grant.status) ? (
-        <GrantApplicationForm projects={[]} application={{
+        // Keyed by the last save: a saved draft remounts with its rows linked to the project milestones it created.
+        <GrantApplicationForm key={grant.updatedAt.toISOString()} projects={[{ id: grant.projectId, slug: grant.projectSlug, name: grant.projectName, milestones: projectMilestones }]} application={{
           id: grant.id,
           projectId: grant.projectId,
           answers: grant.answers,
-          milestones: grant.milestones.map(({ title, description }) => ({ title, description })),
+          // Milestones deleted from the project since the last save drop out.
+          milestones: grant.milestones.flatMap(({ projectMilestoneId, live }) => live && projectMilestoneId ? [projectMilestoneId] : []),
           resubmit: grant.status === 'CHANGES_REQUESTED' || grant.status === 'WITHDRAWN',
           versionNumber: grant.currentVersion?.number,
         }} />

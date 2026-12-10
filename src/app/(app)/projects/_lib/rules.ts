@@ -61,14 +61,15 @@ export const wasReplaced = (v: { sealedAt: Date | null; note: string | null; ent
 /**
  * Where a row of the version history (`ProjectActivity`) links: a hackathon opens its event page; Developer Tooling the
  * public tool page while this version is listed, otherwise the submit page. Grants activity is visible to the team,
- * but the application itself is private to the applicant.
+ * but the application is private to its applicant: it links only for them (`ownGrantIds`: the viewer's applications).
  */
-export function activityHref(a: { program: string; targetId: string | null; versionId: string | null }, c: { projectSlug: string; listedToolingVersionId: string | null; hackathonSlugs: ReadonlyMap<string, string> }): string | null {
+export function activityHref(a: { program: string; targetId: string | null; versionId: string | null }, c: { projectSlug: string; listedToolingVersionId: string | null; hackathonSlugs: ReadonlyMap<string, string>; ownGrantIds: ReadonlySet<string> }): string | null {
   if (a.program === 'hackathon') {
     const slug = a.targetId ? c.hackathonSlugs.get(a.targetId) : undefined
     return slug ? `/events/${slug}` : null
   }
   if (a.program === 'tooling') return a.versionId && a.versionId === c.listedToolingVersionId ? `/tooling/${c.projectSlug}` : '/tooling/submit'
+  if (a.program === 'grants') return a.targetId && c.ownGrantIds.has(a.targetId) ? `/grants/applications/${a.targetId}` : null
   return null
 }
 
@@ -108,6 +109,16 @@ export const MILESTONE_STATUS = {
 export type MilestoneStatus = keyof typeof MILESTONE_STATUS
 
 export const MAX_MILESTONES = 30
+
+/**
+ * Marking a milestone done needs a delivery link (added now or before); a link only goes on a done milestone. A milestone
+ * that was already done (`wasDone`, e.g. from before delivery links existed) can still be edited without one. Null = fine.
+ */
+export function milestoneDeliveryError(status: MilestoneStatus, adding: boolean, delivered: boolean, wasDone = false): string | null {
+  if (status === 'done' && !adding && !delivered && !wasDone) return 'Add the delivery link to mark the milestone as done'
+  if (adding && status !== 'done') return 'A delivery link can only be added to a done milestone'
+  return null
+}
 
 /** doneAt follows the status: stamped when it becomes done, kept while done, cleared otherwise. */
 export function milestoneDoneAt(prev: { status: string; doneAt: Date | null } | null, nextStatus: MilestoneStatus, now: Date): Date | null {

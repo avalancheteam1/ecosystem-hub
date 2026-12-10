@@ -3,7 +3,7 @@ import * as grants from '@/app/(site)/grants/_lib/queries'
 
 const db = vi.hoisted(() => ({
   grantApplication: { findFirst: vi.fn(), findMany: vi.fn(async () => []), count: vi.fn() },
-  grantMilestone: { count: vi.fn() },
+  $queryRaw: vi.fn(),
   projectVersion: { findUnique: vi.fn() },
 }))
 vi.mock('server-only', () => ({}))
@@ -55,9 +55,9 @@ describe('staff Grants case read boundary', () => {
 
   it('counts waiting applications and waiting evidence, not the whole case inventory', async () => {
     const applications = ['SUBMITTED', 'DRAFT', 'APPROVED', 'SUBMITTED', 'CHANGES_REQUESTED']
-    const evidence = ['SUBMITTED', 'VERIFIED', 'PENDING', 'RETURNED']
     db.grantApplication.count.mockImplementation(async ({ where }) => applications.filter((status) => status === where.status).length)
-    db.grantMilestone.count.mockImplementation(async ({ where }) => evidence.filter((status) => status === where.status).length)
+    // Waiting evidence is counted in SQL (covered by the PostgreSQL tests).
+    db.$queryRaw.mockResolvedValue([{ count: 1 }])
     expect(await grants.getGrantReviewCounts()).toEqual({ applications: 2, evidence: 1 })
   })
 })
