@@ -30,6 +30,8 @@ const milestoneIds = z.array(id).max(3).refine((ids) => new Set(ids).size === id
 export const grantProjectMilestoneSchema = z.object({
   projectId: id, id: id.optional(), title: requiredText(120), targetDate: day, status: milestoneSchema.shape.status, description: draftText(2000), deliverable: requiredText(2000),
   update: milestoneUpdateSchema.optional(),
+  // The milestone's `updatedAt` as the form loaded it: a save over a change made elsewhere is refused.
+  loadedAt: z.iso.datetime().optional(),
 })
 
 export const saveGrantDraftSchema = z.object({

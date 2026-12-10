@@ -111,11 +111,12 @@ async function pickedMilestones(tx: Tx, projectId: string, ids: string[], submit
  */
 export function writeGrantProjectMilestone(input: z.infer<typeof grantProjectMilestoneSchema>, actorId: string) {
   return grantTransaction(async (tx, audits) => {
-    const { projectId, id, title, targetDate, status, description, deliverable, update } = input
+    const { projectId, id, title, targetDate, status, description, deliverable, update, loadedAt } = input
     await editableProject(tx, projectId, actorId)
     const cur = id ? await tx.projectMilestone.findUnique({ where: { id }, include: { _count: { select: { evidence: true } } } }) : null
     if (cur && cur.projectId !== projectId) throw new ForbiddenError('Milestone not found')
     if (id && !cur) throw new ActionError('This milestone was deleted on the project: reload to see it')
+    if (cur && loadedAt && cur.updatedAt.toISOString() !== loadedAt) throw new ActionError('This milestone was changed elsewhere. The latest version is loaded now: check it and save again.')
     const invalid = milestoneDeliveryError(status, !!update, !!cur?._count.evidence, cur?.status === 'done')
     if (invalid) throw new ActionError(invalid)
     const data = { title, targetDate, status, doneAt: milestoneDoneAt(cur, status, new Date()), description: description || null, deliverable }

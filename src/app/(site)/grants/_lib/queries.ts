@@ -19,7 +19,7 @@ const decisionSelect = { id: true, outcome: true, note: true, createdAt: true } 
 const deliverySelect = { id: true, evidenceId: true, status: true, note: true, createdAt: true } as const
 const historyOrder = [{ createdAt: 'desc' }, { id: 'desc' }] as const
 const projectMilestoneSelect = {
-  select: { id: true, title: true, description: true, deliverable: true, targetDate: true, status: true, evidence: { orderBy: [...historyOrder], select: { id: true, url: true, note: true, createdAt: true } } },
+  select: { id: true, title: true, description: true, deliverable: true, targetDate: true, status: true, updatedAt: true, evidence: { orderBy: [...historyOrder], select: { id: true, url: true, note: true, createdAt: true } } },
 } satisfies Prisma.ProjectMilestoneDefaultArgs
 const milestoneSelect = {
   id: true, position: true, projectMilestoneId: true, title: true, description: true, deliverable: true, targetDate: true, projectMilestone: projectMilestoneSelect,
@@ -63,7 +63,7 @@ function grantMilestone(m: CaseRow['milestones'][number]) {
   const evidence = live?.evidence ?? []
   return {
     ...terms, deliveries, evidence,
-    live: live && { id: live.id, title: live.title, description: live.description, deliverable: live.deliverable, targetDate: live.targetDate, status: live.status },
+    live: live && { id: live.id, title: live.title, description: live.description, deliverable: live.deliverable, targetDate: live.targetDate, status: live.status, updatedAt: live.updatedAt },
     changed: !!live && milestoneChanged(terms, live),
     state: grantMilestoneState(deliveries[0], evidence[0], live?.status === 'done'),
   }
@@ -85,7 +85,7 @@ export type GrantCase = ReturnType<typeof grantCase>
 
 const projectMilestonesSelect = {
   orderBy: [{ targetDate: 'asc' }, { createdAt: 'asc' }],
-  select: { id: true, title: true, description: true, deliverable: true, targetDate: true, status: true },
+  select: { id: true, title: true, description: true, deliverable: true, targetDate: true, status: true, updatedAt: true },
 } satisfies Prisma.Project$milestonesArgs
 
 /** The milestones an application can pick from, for the applicant's edit form. */

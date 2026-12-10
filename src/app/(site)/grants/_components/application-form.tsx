@@ -10,9 +10,9 @@ import { SectionCard } from '@/components/section-card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
-import { Textarea } from '@/components/ui/textarea'
 import { useActionToast } from '@/hooks/use-action-toast'
 import { MILESTONE_STATUS } from '@/app/(app)/projects/_lib/rules'
+import { MarkdownField } from '@/components/markdown-field'
 import { MilestoneDialog } from '@/components/milestone-dialog'
 import { saveGrantDraft, saveGrantProjectMilestone, submitGrant } from '../_lib/actions'
 import type { GrantProjectDefaults } from '../_lib/project-defaults'
@@ -20,14 +20,14 @@ import { completeGrantSchema, type GrantAnswers } from '../_lib/schemas'
 import { ApplicationChecklist } from './application-checklist'
 import { formatDay as day } from '@/lib/dates'
 
-export type ProjectMilestoneOption = { id: string; title: string; description: string | null; deliverable: string | null; targetDate: string; status: string }
+export type ProjectMilestoneOption = { id: string; title: string; description: string | null; deliverable: string | null; targetDate: string; status: string; updatedAt: Date }
 type GrantProjectOption = { id: string; slug: string; name: string; defaults?: GrantProjectDefaults; milestones: ProjectMilestoneOption[] }
 
 const fields = [
   { key: 'demoUrl', label: 'Working demo URL', type: 'url', max: 2048, required: true },
   { key: 'requestedAmount', label: 'Requested amount (USD)', type: 'decimal', max: 24, required: true },
-  { key: 'fundingUse', label: 'How will you use the funding?', type: 'textarea', max: 2000, required: true },
-  { key: 'fit', label: 'Why is this project a good fit for a Mini Grant?', type: 'textarea', max: 2000, required: true },
+  { key: 'fundingUse', label: 'How will you use the funding?', type: 'markdown', max: 2000, required: true },
+  { key: 'fit', label: 'Why is this project a good fit for a Mini Grant?', type: 'markdown', max: 2000, required: true },
   { key: 'xContact', label: 'X handle or profile URL', type: 'text', max: 100, required: true },
   { key: 'telegram', label: 'Telegram (optional)', type: 'text', max: 100 },
   { key: 'extraUrl', label: 'Additional link (optional)', type: 'url', max: 2048 },
@@ -54,24 +54,28 @@ const GRANT_MILESTONE_STATUSES = { planned: MILESTONE_STATUS.planned, in_progres
 /** The project page's milestone form: creates (no `milestone`) or edits one of the project's milestones, saved right away. */
 function ProjectMilestoneDialog({ projectId, milestone, trigger, onSaved }: { projectId: string; milestone?: ProjectMilestoneOption; trigger: React.ReactNode; onSaved?: (id: string) => void }) {
   const { pending, run } = useActionToast()
+  const router = useRouter()
+  const initial = milestone ? { title: milestone.title, description: milestone.description, deliverable: milestone.deliverable, targetDate: milestone.targetDate, status: milestone.status } : null
   return (
     <MilestoneDialog
       trigger={trigger}
       title={milestone ? 'Update milestone' : 'Add milestone'}
       description="Saved on your project right away: it shows on the project page, and you can use it in later applications."
       submitLabel={milestone ? 'Save milestone' : 'Add to project'}
-      initial={milestone ?? { title: '', description: '', deliverable: '', targetDate: '', status: 'planned' }}
+      initial={initial ?? { title: '', description: '', deliverable: '', targetDate: '', status: 'planned' }}
       statuses={GRANT_MILESTONE_STATUSES}
       deliverableRequired
       pending={pending}
-      onSubmit={(m) => {
+      onSubmit={async (m) => {
         let id = ''
-        return run(async () => {
+        const ok = await run(async () => {
           const status = m.status === 'in_progress' ? 'in_progress' : 'planned'
-          const result = await saveGrantProjectMilestone({ projectId, id: milestone?.id, ...m, status, description: m.description ?? '', deliverable: m.deliverable ?? '' })
+          const result = await saveGrantProjectMilestone({ projectId, id: milestone?.id, loadedAt: milestone?.updatedAt.toISOString(), ...m, status, description: m.description ?? '', deliverable: m.deliverable ?? '' })
           if (result.ok) id = result.data.id
           return result
         }, milestone ? 'Milestone saved' : 'Milestone added to your project', () => onSaved?.(id))
+        if (!ok) router.refresh() // e.g. changed elsewhere: load the latest
+        return ok
       }}
     />
   )
@@ -156,26 +160,26 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
           {fields.map(({ key, label, type, max, ...options }) => {
             const inputValue = {
               value: answers[key],
-              onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+              onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
                 const value = event.target.value
                 setAnswerEdits((edits) => ({ ...edits, [key]: value }))
               },
             }
+            if (type === 'markdown') return (
+              <MarkdownField key={key} id={key} label={label} required hint="Markdown works." minRows={4} maxLength={max} placeholder={placeholders[key]}
+                value={answers[key]} onChange={(value) => setAnswerEdits((edits) => ({ ...edits, [key]: value }))} />
+            )
             return <Field key={key} id={key} label={label} required={'required' in options}>
-              {type === 'textarea' ? (
-                <Textarea id={key} name={key} maxLength={max} required placeholder={placeholders[key]} {...inputValue} />
-              ) : (
-                <Input
-                  id={key}
-                  name={key}
-                  type={type === 'url' ? 'url' : 'text'}
-                  inputMode={type === 'decimal' ? 'decimal' : undefined}
-                  maxLength={max}
-                  required={'required' in options}
-                  placeholder={placeholders[key]}
-                  {...inputValue}
-                />
-              )}
+              <Input
+                id={key}
+                name={key}
+                type={type === 'url' ? 'url' : 'text'}
+                inputMode={type === 'decimal' ? 'decimal' : undefined}
+                maxLength={max}
+                required={'required' in options}
+                placeholder={placeholders[key]}
+                {...inputValue}
+              />
             </Field>
           })}
         </SectionCard>
@@ -208,7 +212,7 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
                           {m.status === 'dropped' && <p className="mt-2 text-sm text-destructive">Dropped on the project: remove it or choose another.</p>}
                         </div>
                         <div className="-mr-2 flex gap-1">
-                          {m.status in GRANT_MILESTONE_STATUSES ? <ProjectMilestoneDialog key={`${m.id}-${m.title}-${m.targetDate}-${m.status}-${m.description}-${m.deliverable}`} projectId={project.id} milestone={m} trigger={<Button type="button" variant="ghost" size="sm"><Pencil aria-hidden /> Update</Button>} /> : (
+                          {m.status in GRANT_MILESTONE_STATUSES ? <ProjectMilestoneDialog key={`${m.id}-${m.updatedAt.toISOString()}`} projectId={project.id} milestone={m} trigger={<Button type="button" variant="ghost" size="sm"><Pencil aria-hidden /> Update</Button>} /> : (
                             <Button asChild variant="ghost" size="sm"><Link href={`/projects/${project.slug}#milestones`} target="_blank">Update on project</Link></Button>
                           )}
                           <Button type="button" variant="ghost" size="sm" onClick={() => setMilestones((ids) => ids.filter((id) => id !== m.id))}>Remove</Button>

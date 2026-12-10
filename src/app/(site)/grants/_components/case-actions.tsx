@@ -1,6 +1,7 @@
 'use client'
 
 import { useId, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { Check, Pencil, PencilLine, X } from 'lucide-react'
 import { MILESTONE_STATUS } from '@/app/(app)/projects/_lib/rules'
 import { ConfirmButton } from '@/components/confirm-button'
@@ -13,12 +14,13 @@ import { useActionToast } from '@/hooks/use-action-toast'
 import { decideGrant, reviewGrantDelivery, saveGrantProjectMilestone, updateGrantVersion, withdrawGrant } from '../_lib/actions'
 import { DELIVERY_OUTCOMES, GRANT_OUTCOMES } from '../_lib/rules'
 
-type LiveMilestone = { id: string; title: string; description: string | null; deliverable: string | null; targetDate: string; status: string }
+type LiveMilestone = { id: string; title: string; description: string | null; deliverable: string | null; targetDate: string; status: string; updatedAt: Date }
 
 /** The project page's "Update" on a milestone of a submitted application: saved on the project, done asks for the delivery link. */
 export function GrantMilestoneUpdateButton({ projectId, milestone, delivered }: { projectId: string; milestone: LiveMilestone; delivered: boolean }) {
   const { pending, run } = useActionToast()
-  const { id, ...initial } = milestone
+  const router = useRouter()
+  const { id, updatedAt, ...initial } = milestone
   return (
     <MilestoneDialog
       key={JSON.stringify(milestone)}
@@ -31,9 +33,13 @@ export function GrantMilestoneUpdateButton({ projectId, milestone, delivered }: 
       delivered={delivered}
       deliverableRequired
       pending={pending}
-      onSubmit={(m, update) => run(() => saveGrantProjectMilestone({
-        projectId, id, ...m, status: m.status as keyof typeof MILESTONE_STATUS, description: m.description ?? '', deliverable: m.deliverable ?? '', update,
-      }), 'Milestone saved')}
+      onSubmit={async (m, update) => {
+        const ok = await run(() => saveGrantProjectMilestone({
+          projectId, id, loadedAt: updatedAt.toISOString(), ...m, status: m.status as keyof typeof MILESTONE_STATUS, description: m.description ?? '', deliverable: m.deliverable ?? '', update,
+        }), 'Milestone saved')
+        if (!ok) router.refresh() // e.g. changed elsewhere: load the latest
+        return ok
+      }}
     />
   )
 }

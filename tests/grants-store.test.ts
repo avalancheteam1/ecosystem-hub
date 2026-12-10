@@ -175,6 +175,10 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     await expect(store.writeGrantProjectMilestone({ projectId, id: live[0]!.id, ...terms[0]!, status: 'done' }, owner)).rejects.toThrow('Add the delivery link')
     await store.writeGrantProjectMilestone({ projectId, id: live[0]!.id, ...terms[0]!, status: 'done', update: { url: 'https://example.com/release', note: null } }, owner)
     expect(await prisma.projectMilestoneEvidence.count({ where: { milestoneId: live[0]!.id } })).toBe(1)
+    // A save over a change made elsewhere (e.g. on the project page) is refused, so it can't undo it.
+    const loaded = await prisma.projectMilestone.findUniqueOrThrow({ where: { id: live[1]!.id } })
+    await prisma.projectMilestone.update({ where: { id: loaded.id }, data: { title: 'Docs v2' } })
+    await expect(store.writeGrantProjectMilestone({ projectId, id: loaded.id, ...terms[1]!, loadedAt: loaded.updatedAt.toISOString() }, owner)).rejects.toThrow('changed elsewhere')
     // A milestone dropped on the project after it was picked blocks submission.
     await prisma.projectMilestone.update({ where: { id: bare.id }, data: { status: 'dropped', deliverable: 'Ship it' } })
     await expect(store.writeGrantSubmission({ ...draft, projectId: other, id: partial, milestones: [bare.id] }, owner)).rejects.toThrow('was dropped')

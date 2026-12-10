@@ -30,8 +30,8 @@ function LinkValue({ value, label, x = false, allowHandle = false }: { value: st
 
 const caseFields = [
   ['requestedAmount', 'Requested amount (USD)'],
-  ['fundingUse', 'Use of funding'],
-  ['fit', 'Why this project is a good fit'],
+  ['fundingUse', 'Use of funding', 'markdown'],
+  ['fit', 'Why this project is a good fit', 'markdown'],
   ['demoUrl', 'Working demo', 'link'],
   ['xContact', 'X contact', 'x'],
   ['telegram', 'Telegram', 'link'],
@@ -86,7 +86,7 @@ export function GrantCaseDetails({ grant, staff = false, canAct, deliveryReviewe
               {caseFields.map(([key, title, link]) => (grant.answers[key] || key !== 'telegram' && key !== 'extraUrl') && (
                 <div key={key} className="min-w-0">
                   <dt className="text-sm text-fg-muted">{title}</dt>
-                  <dd className="mt-1 whitespace-pre-wrap break-words leading-6 text-fg-body">{link ? <LinkValue value={grant.answers[key]} label={title} x={link === 'x'} allowHandle={key === 'telegram'} /> : grant.answers[key] || '-'}</dd>
+                  <dd className="mt-1 whitespace-pre-wrap break-words leading-6 text-fg-body">{link === 'markdown' ? <Markdown className="text-fg-body">{grant.answers[key]}</Markdown> : link ? <LinkValue value={grant.answers[key]} label={title} x={link === 'x'} allowHandle={key === 'telegram'} /> : grant.answers[key] || '-'}</dd>
                 </div>
               ))}
             </dl>
