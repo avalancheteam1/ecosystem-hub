@@ -118,9 +118,9 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
       setError('Choose a project to continue.')
       return
     }
-    const data = new FormData(event.currentTarget)
-    const answers = Object.fromEntries(fields.map(({ key }) => [key, String(data.get(key) ?? '').trim()])) as GrantAnswers
-    const input = { id: application?.id, projectId, answers, milestones }
+    // From state, not FormData: the Markdown fields have no `name`.
+    const trimmed = Object.fromEntries(fields.map(({ key }) => [key, answers[key].trim()])) as GrantAnswers
+    const input = { id: application?.id, projectId, answers: trimmed, milestones }
     if (!isDraft) {
       const parsed = completeGrantSchema.safeParse(input)
       if (!parsed.success) {
@@ -166,7 +166,7 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
               },
             }
             if (type === 'markdown') return (
-              <MarkdownField key={key} id={key} label={label} required hint="Markdown works." minRows={4} maxLength={max} placeholder={placeholders[key]}
+              <MarkdownField key={key} id={key} label={label} required hint="Markdown works." rows={4} maxLength={max} placeholder={placeholders[key]}
                 value={answers[key]} onChange={(value) => setAnswerEdits((edits) => ({ ...edits, [key]: value }))} />
             )
             return <Field key={key} id={key} label={label} required={'required' in options}>

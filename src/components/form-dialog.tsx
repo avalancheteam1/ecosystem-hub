@@ -47,6 +47,9 @@ export function FormDialog({
           className="space-y-4"
           onSubmit={async (e) => {
             e.preventDefault()
+            // The dialog is portalled, but React still bubbles its submit to a form it sits in (e.g. "New milestone"
+            // inside the grant application): that form must not submit too.
+            e.stopPropagation()
             if ((await onSubmit()) !== false) change(false)
           }}
         >
