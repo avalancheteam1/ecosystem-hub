@@ -23,7 +23,7 @@ type Grant = { id: string; status: string; projectVersionId: string | null; appl
 type Ctx = { slug: string; listed: string | null; pending: string | null; grants: Grant[]; viewerId: string }
 const GRANT_BADGE: Record<string, { label: string; tone: 'info' | 'success' | 'warning' }> = {
   SUBMITTED: { label: 'In Mini Grant review', tone: 'info' },
-  CHANGES_REQUESTED: { label: 'Mini Grant: changes requested', tone: 'warning' },
+  CHANGES_REQUESTED: { label: 'Mini Grant: clarification requested', tone: 'warning' },
   APPROVED: { label: 'Mini Grant approved', tone: 'success' },
 }
 
