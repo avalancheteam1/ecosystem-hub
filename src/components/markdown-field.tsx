@@ -6,20 +6,27 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 
-/** Markdown textarea with Write / Preview - use for every Markdown field. */
-/** `minRows`: lines shown while empty (the textarea grows with its content, so `rows` alone doesn't set the height). */
-export function MarkdownField({ id, label, hint, value, onChange, rows = 8, minRows, maxLength, placeholder, required }: {
+/**
+ * Markdown textarea with Write / Preview - use for every Markdown field. Behaves like a textarea: controlled
+ * (`value` + `onChange`) or uncontrolled (`defaultValue`), with `name` it is in the form's FormData, and `required`
+ * is validated by the browser even while Preview is open (the textarea stays mounted, only hidden).
+ * `rows`: lines shown while empty; the textarea grows with its content and Preview keeps the same height.
+ */
+export function MarkdownField({ id, name, label, hint, value, defaultValue, onChange, rows = 8, maxLength, placeholder, required }: {
   id: string
+  name?: string
   label: string
   hint?: string
-  value: string
-  onChange: (v: string) => void
+  value?: string
+  defaultValue?: string
+  onChange?: (v: string) => void
   rows?: number
-  minRows?: number
   maxLength?: number
   placeholder?: string
   required?: boolean
 }) {
+  const [own, setOwn] = useState(defaultValue ?? '')
+  const text = value ?? own
   const [tab, setTab] = useState<'write' | 'preview'>('write')
   // The parser only loads when someone opens Preview (preloaded on hover/focus of the tab). Loaded by hand, not with
   // next/dynamic: a failed download (flaky connection) has to stay in this field. Thrown, it reaches StaleDeployReload,
@@ -31,7 +38,8 @@ export function MarkdownField({ id, label, hint, value, onChange, rows = 8, minR
     setFailed(false)
     void import('@/components/markdown').then(setMd, () => setFailed(true))
   }
-  const over = !!maxLength && value.length > maxLength
+  const over = !!maxLength && text.length > maxLength
+  const minHeight = `calc(${rows}lh + 1rem)`
   return (
     <div className="space-y-2">
       <div className="flex items-end justify-between gap-3">
@@ -44,15 +52,20 @@ export function MarkdownField({ id, label, hint, value, onChange, rows = 8, minR
           ))}
         </div>
       </div>
-      {tab === 'write' ? (
-        // ponytail: no native maxLength - it silently cuts off pastes; the counter turns red and the server rejects instead.
-        <Textarea id={id} value={value} onChange={(e) => onChange(e.target.value)} rows={rows} aria-invalid={over || undefined} placeholder={placeholder} required={required} style={minRows ? { minHeight: `calc(${minRows}lh + 1rem)` } : undefined} className="font-mono text-[13px] leading-relaxed" />
-      ) : (
-        <div className="min-h-32 rounded-lg border border-line bg-surface-1 p-4" style={{ minHeight: `${rows * 1.6}rem` }}>
-          {!value.trim() ? (
+      {/* ponytail: no native maxLength - it silently cuts off pastes; the counter turns red and the server rejects instead. */}
+      <Textarea
+        id={id} name={name} value={text} onChange={(e) => { setOwn(e.target.value); onChange?.(e.target.value) }}
+        // An invalid field while Preview is open: show Write so the browser can point at it.
+        onInvalid={() => setTab('write')}
+        hidden={tab === 'preview'} rows={rows} aria-invalid={over || undefined} placeholder={placeholder} required={required}
+        style={{ minHeight }} className={cn('font-mono text-[13px] leading-relaxed', tab === 'preview' && 'hidden')}
+      />
+      {tab === 'preview' && (
+        <div className="rounded-lg border border-line bg-surface-1 p-4" style={{ minHeight }}>
+          {!text.trim() ? (
             <p className="text-sm text-fg-faint">Nothing to preview yet.</p>
           ) : md ? (
-            <md.Markdown>{value}</md.Markdown>
+            <md.Markdown>{text}</md.Markdown>
           ) : failed ? (
             <div role="alert" className="space-y-3 text-sm text-fg-muted">
               <p>The preview didn&apos;t load - check your connection. Your text is safe.</p>
@@ -67,7 +80,7 @@ export function MarkdownField({ id, label, hint, value, onChange, rows = 8, minR
         <p className="text-xs text-fg-faint">{hint ? `${hint} ` : ''}Markdown: **bold**, *italic*, [link](https://…), - lists, ## headings.</p>
         {maxLength && (
           <span aria-live="polite" className={cn('shrink-0 text-xs tabular-nums', over ? 'text-destructive' : 'text-fg-faint')}>
-            {value.length.toLocaleString('en-US')}/{maxLength.toLocaleString('en-US')}{over && ' - too long'}
+            {text.length.toLocaleString('en-US')}/{maxLength.toLocaleString('en-US')}{over && ' - too long'}
           </span>
         )}
       </div>

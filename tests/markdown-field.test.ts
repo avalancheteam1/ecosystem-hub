@@ -39,3 +39,36 @@ test('a failed preview load stays in the field and can be retried', async () => 
     vi.unstubAllGlobals()
   }
 })
+
+// It has to behave like a textarea in a form: in FormData by `name`, uncontrolled with `defaultValue`, and `required`
+// still enforced while Preview is open (the textarea used to be unmounted there).
+test('works like a textarea in a form, also while Preview is open', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  parser.fail = false
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  try {
+    const field = (defaultValue: string) => createElement('form', null, createElement(MarkdownField, { id: 'fit', name: 'fit', label: 'Fit', required: true, defaultValue }))
+    await act(() => root.render(field('Builders **love** it')))
+    const form = host.querySelector('form')!
+    assert.equal(new FormData(form).get('fit'), 'Builders **love** it')
+    await act(async () => { host.querySelectorAll<HTMLElement>('[role="tab"]')[1]!.click() })
+    assert.equal(host.querySelector('.markdown')?.textContent, 'Builders **love** it')
+    assert.equal(new FormData(form).get('fit'), 'Builders **love** it')
+
+    await act(() => root.unmount())
+    const again = createRoot(host)
+    await act(() => again.render(field('')))
+    await act(async () => { host.querySelectorAll<HTMLElement>('[role="tab"]')[1]!.click() })
+    const form2 = host.querySelector('form')!
+    let valid = true
+    await act(async () => { valid = form2.checkValidity() })
+    assert.equal(valid, false)
+    // The invalid field brings Write back so the browser can point at it.
+    assert.equal(host.querySelector('textarea')!.hidden, false)
+    await act(() => again.unmount())
+  } finally {
+    host.remove()
+    vi.unstubAllGlobals()
+  }
+})
