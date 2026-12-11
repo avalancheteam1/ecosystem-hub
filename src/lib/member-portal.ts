@@ -53,7 +53,7 @@ export async function refreshPortalProfile(userId: string): Promise<void> {
       prisma.portalChapterMembership.deleteMany({ where: { userId } }),
       prisma.portalChapterMembership.createMany({ data: data.chapters.map((c) => ({ userId, chapterSlug: c.slug, chapterName: c.name, lead: c.lead, primary: c.primary })) }),
     ])
-    await ensureChapterGroups(data.chapters.filter((c) => c.live)) // non-live chapters never get a group
+    await ensureChapterGroups(data.chapters.filter((c) => c.live)) // pre/planned groups come from the daily chapter-groups-sync (this response has no status to tell archived apart)
   } catch (err) {
     logger.error({ err }, '[member-portal] profile refresh failed')
   }

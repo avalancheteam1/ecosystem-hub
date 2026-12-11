@@ -25,6 +25,7 @@ const hackathon: ViewProps['h'] = {
   registrationOpensAt: null, registrationClosesAt: null, teamSizeMin: 1, teamSizeMax: null,
   maxParticipants: null, allowMultipleSubmissions: true, requireTrackSelection: true,
   requireApproval: false, prizePool: null, resourceLinks: [], showBuilderHubLinks: false,
+  optionalProjectFields: ['videoUrl'],
   timezone: 'UTC', status: 'published', resultsPublishedAt: null, createdAt: now, updatedAt: now,
   tracks: [], prizes: [], stages: [], fields: [], _count: { participants: 2, submissions: 0 },
   hasPublishedResults: false, joined: false, registration: null,

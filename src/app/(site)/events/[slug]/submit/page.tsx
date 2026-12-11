@@ -10,6 +10,7 @@ import { prisma } from '@/lib/db'
 import { requireUser } from '@/lib/guards'
 import { getMySubmissions, getPublicHackathon, getTeamRegistrations, listPendingTeamInvites } from '../../_lib/hackathons/queries'
 import { advancedStageIds, pickOpenStage } from '../../_lib/hackathons/rules'
+import { registrationStatusLabel } from '../../_lib/hackathons/submission-presentation'
 import { canChooseTracks, teamIssues } from '../../_lib/hackathons/submissions'
 import { getPublicEvent } from '../../_lib/queries'
 import { SubmitForm } from './submit-form'
@@ -35,7 +36,7 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
   if (!event) notFound()
   const h = await getPublicHackathon(event.id, user.id)
   if (!h) notFound()
-  if (!h.joined) return <Notice slug={slug} title="Join first">Join the hackathon before you submit.</Notice>
+  if (!h.joined) return <Notice slug={slug} title={registrationStatusLabel(h.registration)}>{h.registration === 'pending' ? 'Wait for the organisers to approve your registration before submitting.' : h.registration === 'rejected' ? 'Your registration was not approved.' : 'Register for the hackathon before you submit.'}</Notice>
   const now = new Date()
   const [myProjects, mines, me] = await Promise.all([listMyProjects(user.id, TEAM_ROLES), getMySubmissions(h.id, user.id, true), prisma.user.findUnique({ where: { id: user.id }, select: { country: true } })])
   const eligibleMines = mines.filter((m) => m.status !== 'withdrawn')
@@ -76,7 +77,7 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
           submitPath={`/events/${slug}/submit`}
           hackathonId={h.id}
           stageId={stage.id}
-          projects={projects.map((p) => ({ id: p.id, slug: p.slug, name: p.currentVersion?.name ?? '', tagline: p.currentVersion?.shortDescription ?? '', imageUrl: p.currentVersion?.logoUrl ?? p.currentVersion?.coverUrl ?? null, maturity: p.currentVersion?.maturity ?? null, versionNumber: p.currentVersion?.number ?? 0, sealed: !!p.currentVersion?.sealedAt, members: p._count.members, submittedVersion: submittedTo(p.id), missing: p.currentVersion ? missingForSubmission(p.currentVersion) : [] }))}
+          projects={projects.map((p) => ({ id: p.id, slug: p.slug, name: p.currentVersion?.name ?? '', tagline: p.currentVersion?.shortDescription ?? '', imageUrl: p.currentVersion?.logoUrl ?? p.currentVersion?.coverUrl ?? null, maturity: p.currentVersion?.maturity ?? null, versionNumber: p.currentVersion?.number ?? 0, sealed: !!p.currentVersion?.sealedAt, members: p._count.members, submittedVersion: submittedTo(p.id), missing: p.currentVersion ? missingForSubmission(p.currentVersion, h.optionalProjectFields) : [] }))}
           projectId={projectId}
           hackathonName={event.name}
           confirmation={selectedVersion && team ? { versionId: selectedVersion.id, updatedAt: selectedVersion.updatedAt.toISOString(), teamUserIds: team.team.map((m) => m.userId) } : null}
@@ -100,6 +101,7 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
           initialPreexisting={entry?.preexistingIdea ?? false}
           initialBuilt={entry?.builtDuringEvent ?? ''}
           submittedVersion={mine?.status === 'active' ? entry?.projectVersion.number ?? null : null}
+          optionalProjectFields={h.optionalProjectFields}
           countries={COUNTRIES}
           defaultCountry={me?.country ?? null}
         />

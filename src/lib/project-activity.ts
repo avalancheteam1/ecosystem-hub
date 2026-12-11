@@ -33,6 +33,7 @@ export const PROJECT_ACTIVITY_EVENTS = {
   unadvanced: 'Advance taken back',
   disqualified: 'Disqualified',
   reinstated: 'Reinstated',
+  team_corrected: 'Submitted team corrected',
 } as const
 export type ProjectActivityEvent = keyof typeof PROJECT_ACTIVITY_EVENTS
 

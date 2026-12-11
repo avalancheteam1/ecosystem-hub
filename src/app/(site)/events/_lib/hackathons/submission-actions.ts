@@ -9,8 +9,9 @@ import { hackathonTargetName, recordProjectActivity } from '@/lib/project-activi
 import { buildAnswersSchema, stageState } from './rules'
 import { matchesSubmissionConfirmation } from './submission-confirmation'
 import { sponsorPrizeSelectionSchema } from './sponsor-prizes'
+import { submissionTeamWhere } from './submission-team'
 import { canChooseTracks, canSubmitToStage, checkTrackSelection, MAX_SUBMISSION_TRACKS } from './submissions'
-import { canEditProject, missingForSubmission, planSeal, submissionNote, TEAM_ROLES } from '@/app/(app)/projects/_lib/rules'
+import { canEditProject, missingForSubmission, planSeal, submissionNote } from '@/app/(app)/projects/_lib/rules'
 
 /** Submit (or update) a project to a stage: pins the project's CURRENT version and the team. */
 export const submitToStage = action(
@@ -59,13 +60,13 @@ export const submitToStage = action(
       await tx.$queryRaw`SELECT id FROM project_versions WHERE id = ${project.currentVersionId} FOR UPDATE`
       const current = await tx.projectVersion.findUniqueOrThrow({ where: { id: project.currentVersionId } })
       if (!matchesSubmissionConfirmation(current, team, confirmation)) throw new ActionError('The project or team changed. Reload and confirm the current version before submitting.')
-      const missing = missingForSubmission(current)
+      const missing = missingForSubmission(current, h.optionalProjectFields)
       if (missing.length) throw new ActionError(`Complete your project first - missing: ${missing.join(', ')}`)
       await tx.$queryRaw`SELECT id FROM hackathon_submissions WHERE "hackathonId" = ${hackathonId} AND "projectId" = ${projectId} FOR UPDATE`
       const [submission, participants, clash] = await Promise.all([
         tx.submission.findUnique({ where: { hackathonId_projectId: { hackathonId, projectId } }, include: { entries: { select: { stageId: true, advancedAt: true } } } }),
         tx.participant.findMany({ where: { hackathonId, status: { in: ['active', 'rejected'] }, userId: { in: team } }, select: { userId: true, status: true } }),
-        h.allowMultipleSubmissions ? null : tx.submission.findFirst({ where: { hackathonId, status: 'active', projectId: { not: projectId }, project: { members: { some: { userId: { in: team }, role: { in: TEAM_ROLES } } } } }, select: { id: true } }),
+        h.allowMultipleSubmissions ? null : tx.submission.findFirst({ where: { hackathonId, status: 'active', projectId: { not: projectId }, ...submissionTeamWhere(team) }, select: { id: true } }),
       ])
       const prev = h.stages[idx - 1]
       const check = canSubmitToStage({
