@@ -23,7 +23,6 @@ async function authorizeOwner(kind: ImageKind, ownerId: string, user: CurrentUse
   switch (kind) {
     case 'avatar':
       return user.id
-    case 'earn-logo':
     case 'earn-cover':
       if (!can(user, 'earn.publish')) throw new ForbiddenError('Forbidden')
       if (!z.uuid().safeParse(ownerId).success) throw new ActionError('Invalid bounty for image upload')

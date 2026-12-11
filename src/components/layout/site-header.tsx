@@ -16,8 +16,8 @@ type HeaderProps = { loadAccountLinks: (user: CurrentUser) => Promise<AccountLin
 
 /** What the account menu shows for `user`. */
 async function userMenuUser(user: CurrentUser): Promise<UserMenuUser> {
-  const [roles, showApplications] = await Promise.all([getHackathonRoles(user.id), isFlagOn('grants')])
-  return { name: user.name, email: user.email, image: user.image, showAdmin: holdsAny(user), showJudging: !!roles.judge, showManage: !!roles.organizer || can(user, 'hackathons.manage'), showApplications }
+  const roles = await getHackathonRoles(user.id)
+  return { name: user.name, email: user.email, image: user.image, showAdmin: holdsAny(user), showJudging: !!roles.judge, showManage: !!roles.organizer || can(user, 'hackathons.manage') }
 }
 
 /** Signed-in-only desktop links. */

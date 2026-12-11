@@ -16,7 +16,7 @@ import { lockBounty } from './write-lock'
 
 const publisherAuditFields = {
   title: true, category: true, reward: true, deadline: true, hubModule: true,
-  organizationId: true, logoUrl: true, coverUrl: true, githubIssueUrl: true, publishedAt: true, termsVersion: true,
+  organizationId: true, coverUrl: true, githubIssueUrl: true, publishedAt: true, termsVersion: true,
 } satisfies Prisma.EarnBountySelect
 
 type PublisherAuditFields = Prisma.EarnBountyGetPayload<{ select: typeof publisherAuditFields }>
@@ -26,9 +26,9 @@ const publisherStageFields = {
   requiresPullRequest: true, submissionPolicy: true, approvalLimit: true,
 } satisfies Prisma.EarnStageSelect
 
-function publisherAuditSnapshot({ title, category, reward, deadline, hubModule, organizationId, logoUrl, coverUrl, githubIssueUrl, publishedAt, termsVersion }: PublisherAuditFields, revision: number, stages: Array<{ title: string; approvalLimit: number | null }>) {
+function publisherAuditSnapshot({ title, category, reward, deadline, hubModule, organizationId, coverUrl, githubIssueUrl, publishedAt, termsVersion }: PublisherAuditFields, revision: number, stages: Array<{ title: string; approvalLimit: number | null }>) {
   return {
-    title, category, reward, deadline: isEarnDeadlineSet(deadline) ? deadline.toISOString() : null, hubModule, organizationId, logoUrl, coverUrl, githubIssueUrl,
+    title, category, reward, deadline: isEarnDeadlineSet(deadline) ? deadline.toISOString() : null, hubModule, organizationId, coverUrl, githubIssueUrl,
     publishedAt: publishedAt?.toISOString() ?? null, termsVersion, revision,
     stages: stages.map(({ title, approvalLimit }) => ({ title, approvalLimit })),
   }
@@ -39,15 +39,12 @@ function requirePublicationFields(bounty: unknown) {
   if (!parsed.success) throw new ActionError(parsed.error.issues[0]?.message ?? 'Complete the bounty brief before publishing or saving live.')
 }
 
-async function validateAttribution(tx: Prisma.TransactionClient, bountyId: string, draft: { organizationId?: string; logoUrl?: string | null; coverUrl?: string | null }) {
+async function validateAttribution(tx: Prisma.TransactionClient, bountyId: string, draft: { organizationId?: string; coverUrl?: string | null }) {
   if (draft.organizationId !== undefined) {
     const org = await tx.organization.findUnique({ where: { id: draft.organizationId }, select: { type: true, hidden: true } })
     if (!org || org.hidden || !EARN_ORG_TYPES.some((type) => type === org.type)) {
       throw new ActionError('Choose an eligible Earn organization.')
     }
-  }
-  if (draft.logoUrl && !isOwnUpload(draft.logoUrl, IMAGE_KINDS['earn-logo'].category, bountyId)) {
-    throw new ActionError('Upload the logo for this bounty.')
   }
   if (draft.coverUrl && !isOwnUpload(draft.coverUrl, IMAGE_KINDS['earn-cover'].category, bountyId)) {
     throw new ActionError('Upload the cover for this bounty.')
@@ -65,7 +62,7 @@ export const createBountyDraft = action(
       if (stages.length) await tx.earnStage.createMany({ data: stages.map((stage, index) => ({ ...stage, bountyId: id, position: index + 1 })) })
       await recordAudit({
         actorId: user.id, action: 'earn.draft.create', entityType: 'EarnBounty', entityId: id,
-        after: publisherAuditSnapshot({ ...draft, organizationId, logoUrl: draft.logoUrl ?? null, coverUrl: draft.coverUrl ?? null, publishedAt: null, termsVersion: 1 }, 1, stages),
+        after: publisherAuditSnapshot({ ...draft, organizationId, coverUrl: draft.coverUrl ?? null, publishedAt: null, termsVersion: 1 }, 1, stages),
       }, tx)
     })
     revalidatePath('/admin/earn')
@@ -177,7 +174,6 @@ export const saveBountyDraft = action(
         after: publisherAuditSnapshot({
           ...draft,
           organizationId: draft.organizationId ?? before.organizationId,
-          logoUrl: draft.logoUrl === undefined ? before.logoUrl : draft.logoUrl,
           coverUrl: draft.coverUrl === undefined ? before.coverUrl : draft.coverUrl,
           publishedAt: before.publishedAt,
           termsVersion: before.termsVersion + Number(termsChanged),
