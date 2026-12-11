@@ -118,7 +118,7 @@ describe('native Earn publishing boundaries', () => {
     try {
       state.findOrganization.mockResolvedValue(before)
       const logoUrl = upload(id)
-      for (const invalid of [upload('other-org'), upload(id, IMAGE_KINDS['earn-logo'].category), logoUrl.replace('uploads.example.test', 'external.example.test')]) {
+      for (const invalid of [upload('other-org'), upload(id, 'earn-logos'), logoUrl.replace('uploads.example.test', 'external.example.test')]) {
         expect(await updateEarnOrganization({ id, logoUrl: invalid })).toEqual({ ok: false, error: 'Choose a logo uploaded for this organization.' })
       }
       expect(state.updateOrganization).not.toHaveBeenCalled()
@@ -548,29 +548,17 @@ describe('native Earn publishing boundaries', () => {
       expect(state.auditLogCreate).not.toHaveBeenCalled()
     })
 
-    it.each([
-      { label: 'optional null', owner: id, category: 'earn', empty: true, valid: true },
-      { label: 'owned upload', owner: id, category: 'earn', empty: false, valid: true },
-      { label: 'foreign upload', owner: '17f149fa-6932-4c27-85f5-096379ba4db6', category: 'earn', empty: false, valid: false },
-      { label: 'wrong category', owner: id, category: 'sponsor', empty: false, valid: false },
-    ])('US-11 saves only an optional own Earn logo ($label)', async ({ owner, category, empty, valid }) => {
-      const earnCategory = Object.entries(IMAGE_KINDS).find(([key]) => key === 'earn-logo')?.[1].category ?? 'earn-logos'
-      const folder = category === 'earn' ? earnCategory : IMAGE_KINDS['sponsor-logo'].category
+    it('rejects bounty-level logo writes, including a legacy upload owned by the bounty', async () => {
       vi.stubEnv('STORAGE_PROVIDER', 'local')
       vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://uploads.example.test')
-      const logoUrl = empty ? null : `https://uploads.example.test/uploads/${folder}/${owner}/169afc2b-3647-4743-a4a2-a62fedaf6309.png`
       try {
-        const branded = { ...draft, logoUrl }
-        const result = await createBountyDraft({ id, draft: branded })
-        if (valid) {
-          expect(result).toEqual({ ok: true, data: { id } })
-          expect(state.createBounty).toHaveBeenCalledWith({ data: expect.objectContaining({ id, logoUrl }), skipDuplicates: true })
-        } else {
-          expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/logo|upload/i) })
-          expect(result).not.toMatchObject({ error: expect.stringMatching(/unrecognized key/i) })
-          expect(state.createBounty).not.toHaveBeenCalled()
-          expect(state.auditLogCreate).not.toHaveBeenCalled()
+        const ownedLogo = `https://uploads.example.test/uploads/earn-logos/${id}/169afc2b-3647-4743-a4a2-a62fedaf6309.png`
+        for (const logoUrl of [ownedLogo, null]) {
+          const branded = { ...draft, logoUrl }
+          expect(await createBountyDraft({ id, draft: branded })).toMatchObject({ ok: false, error: expect.stringMatching(/logoUrl/) })
+          expect(await saveBountyDraft({ id, revision: 1, draft: branded })).toMatchObject({ ok: false, error: expect.stringMatching(/logoUrl/) })
         }
+        expect(state.transaction).not.toHaveBeenCalled()
       } finally {
         vi.unstubAllEnvs()
       }

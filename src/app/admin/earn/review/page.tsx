@@ -13,7 +13,7 @@ import { EARN_PAGE_SIZE } from '@/app/(site)/earn/_lib/rules'
 import { bountyIdSchema } from '@/app/(site)/earn/_lib/schemas'
 import { submissionLabels } from '@/app/(site)/earn/_lib/stage-rules'
 import { EARN_REVIEW_SORTS, listReviewQueue } from '@/app/(site)/earn/_lib/workflow-queries'
-import { ReviewStatusFilter } from './status-filter'
+import { ReviewStatusFilter } from '@/components/review-status-filter'
 
 export const metadata: Metadata = { title: 'Earn review queue' }
 
@@ -52,8 +52,8 @@ export default async function ReviewQueue({ searchParams }: { searchParams: Prom
       <PageHeader title="Earn review queue" description="Review work for a specific submission revision." />
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <SearchForm q={q} placeholder="Search contributor, bounty or stage" keep={keep} className="mb-0 flex-1 basis-56" />
-        <ReviewStatusFilter active={filter} options={filterKeys.map((item) => ({
-          value: item, label: filters[item], href: href({ status: item === 'open' ? undefined : item }),
+        <ReviewStatusFilter label={filters[filter]} ariaLabel={`Filter by status: ${filters[filter]}`} scroll={false} options={filterKeys.map((item) => ({
+          label: filters[item], active: item === filter, href: href({ status: item === 'open' ? undefined : item }),
         }))} />
         {bounty && <FilterChip href={href({ bounty: undefined })} active={false}>Clear bounty filter</FilterChip>}
       </div>
