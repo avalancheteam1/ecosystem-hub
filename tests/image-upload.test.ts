@@ -5,13 +5,13 @@ import { validateImageBuffer } from '@/lib/image-upload'
 import { IMAGE_KINDS } from '@/lib/image-kinds'
 import { isOwnUploadKey } from '@/lib/storage/keys'
 
-const upload = vi.hoisted(() => ({ user: null as unknown, put: vi.fn(), audit: vi.fn() }))
+const upload = vi.hoisted(() => ({ user: null as unknown, put: vi.fn(), audit: vi.fn(), findOrganization: vi.fn() }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/session', () => ({ getCurrentUser: async () => upload.user }))
 vi.mock('@/lib/security-events', () => ({ securityEvent: vi.fn() }))
 vi.mock('@/lib/monitoring', () => ({ captureError: vi.fn() }))
 vi.mock('next/headers', () => ({ headers: async () => new Headers() }))
-vi.mock('@/lib/db', () => ({ prisma: { auditLog: { create: upload.audit } } }))
+vi.mock('@/lib/db', () => ({ prisma: { auditLog: { create: upload.audit }, organization: { findUnique: upload.findOrganization } } }))
 vi.mock('@/lib/storage', async (original) => ({
   ...await original<typeof import('@/lib/storage')>(),
   getStorage: () => ({ put: upload.put, publicUrl: (key: string) => `https://uploads.example.test/${key}` }),
@@ -47,14 +47,13 @@ test('enforces aspect (2% slack for non-square), max/min dimension and bytes', (
   assert.equal(validateImageBuffer(png(400, 400), { aspect: 1, maxDimension: 1000, maxBytes: 10 }).ok, false)
 })
 
-describe('US-11 Earn logo upload', () => {
-  const owner = '83a2f90c-8226-400c-8df0-19fe4827db49'
-  const otherBounty = '17f149fa-6932-4c27-85f5-096379ba4db6'
+describe('Earn issuer logo upload', () => {
+  const owner = 'synthetic-issuer'
   const publisher = { id: 'synthetic-publisher', isSuperAdmin: false, permissions: new Set(['earn.publish']) }
 
-  function logoForm(width: number, height: number, ownerId = owner) {
+  function logoForm(width: number, height: number, kind = 'earn-organization-logo', ownerId = owner) {
     const form = new FormData()
-    form.set('kind', 'earn-logo')
+    form.set('kind', kind)
     form.set('ownerId', ownerId)
     form.set('file', new File([new Uint8Array(png(width, height))], 'synthetic.png', { type: 'image/png' }))
     return form
@@ -63,23 +62,32 @@ describe('US-11 Earn logo upload', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     upload.user = publisher
+    upload.findOrganization.mockResolvedValue({ id: owner })
   })
 
-  test('registers an independent square logo kind in shared image rules', () => {
-    const rules = Object.entries(IMAGE_KINDS).find(([kind]) => kind === 'earn-logo')?.[1]
+  test('registers a square issuer logo kind in shared image rules', () => {
+    const rules = IMAGE_KINDS['earn-organization-logo']
     expect(rules).toMatchObject({ aspect: 1 })
-    expect(rules?.category).not.toBe(IMAGE_KINDS['sponsor-logo'].category)
+    expect(rules.category).not.toBe(IMAGE_KINDS['sponsor-logo'].category)
   })
 
-  test('stores a publisher upload under the preallocated bounty owner and Earn category', async () => {
+  test('rejects new uploads using the legacy bounty logo kind', async () => {
+    const form = logoForm(400, 400, 'earn-logo', '83a2f90c-8226-400c-8df0-19fe4827db49')
+    expect(await uploadImage(form)).toEqual({ ok: false, error: 'Invalid upload' })
+    expect(upload.put).not.toHaveBeenCalled()
+    expect(upload.audit).not.toHaveBeenCalled()
+  })
+
+  test('stores a publisher upload under the eligible organization and issuer logo category', async () => {
     const result = await uploadImage(logoForm(400, 400))
     expect(result).toMatchObject({ ok: true })
     if (!result.ok) return
-    const category = Object.entries(IMAGE_KINDS).find(([kind]) => kind === 'earn-logo')![1].category
+    expect(upload.findOrganization).toHaveBeenCalledWith({ where: { id: owner, type: { in: ['team1', 'chapter', 'partner'] } }, select: { id: true } })
+    const category = IMAGE_KINDS['earn-organization-logo'].category
     const { key } = upload.put.mock.calls[0][0]
     expect(result.data.url).toBe(`https://uploads.example.test/${key}`)
     expect(isOwnUploadKey(key, category, owner)).toBe(true)
-    expect(isOwnUploadKey(key, category, otherBounty)).toBe(false)
+    expect(isOwnUploadKey(key, category, 'another-issuer')).toBe(false)
     expect(isOwnUploadKey(key, IMAGE_KINDS['sponsor-logo'].category, owner)).toBe(false)
     expect(upload.audit).toHaveBeenCalledOnce()
   })

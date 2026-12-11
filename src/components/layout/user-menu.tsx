@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ClipboardCheck, FileText, FolderGit2, LayoutDashboard, LogOut, Shield, Trophy, UserRound } from 'lucide-react'
+import { ClipboardCheck, FolderGit2, LayoutDashboard, LogOut, Shield, Trophy, UserRound } from 'lucide-react'
 import { initials } from '@/lib/utils'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
@@ -15,8 +15,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 
-export type UserMenuUser = { name: string; email: string; image: string | null; showAdmin: boolean; showJudging: boolean; showManage: boolean; showApplications: boolean }
-export type AccountLink = { href: string; label: string; icon: ReactNode }
+export type UserMenuUser = { name: string; email: string; image: string | null; showAdmin: boolean; showJudging: boolean; showManage: boolean }
+export type AccountLink = { href: string; label: string; icon: ReactNode; className?: string }
 
 export function UserMenu({ user, extraLinks }: { user: UserMenuUser; extraLinks: AccountLink[] }) {
   const router = useRouter()
@@ -43,13 +43,8 @@ export function UserMenu({ user, extraLinks }: { user: UserMenuUser; extraLinks:
         <DropdownMenuItem asChild>
           <Link href="/projects"><FolderGit2 aria-hidden /> Your projects</Link>
         </DropdownMenuItem>
-        {user.showApplications && (
-          <DropdownMenuItem asChild>
-            <Link href="/grants/applications"><FileText aria-hidden /> Your Mini Grant applications</Link>
-          </DropdownMenuItem>
-        )}
-        {extraLinks.map(({ href, label, icon }) => (
-          <DropdownMenuItem key={href} asChild className="min-h-11">
+        {extraLinks.map(({ href, label, icon, className }) => (
+          <DropdownMenuItem key={href} asChild className={className}>
             <Link href={href}>{icon} {label}</Link>
           </DropdownMenuItem>
         ))}
