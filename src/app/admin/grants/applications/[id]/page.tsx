@@ -6,7 +6,7 @@ import { GrantDecisionButtons } from '@/app/(site)/grants/_components/case-actio
 import { GrantCaseDetails, GrantDecisionHistory } from '@/app/(site)/grants/_components/grant-case'
 import { GrantStatusPill } from '@/app/(site)/grants/_components/grant-status'
 import { canReviewGrantProject, getNextReviewGrant, getReviewGrant } from '@/app/(site)/grants/_lib/queries'
-import { grantReviewParams, grantReviewStageLabels } from '@/app/(site)/grants/_lib/review'
+import { grantReviewFrom, grantReviewParams, grantReviewStageLabels } from '@/app/(site)/grants/_lib/review'
 import { canReviewGrant, grantStatusLabels } from '@/app/(site)/grants/_lib/rules'
 import { PROJECT_ROLES, type ProjectRole } from '@/app/(app)/projects/_lib/rules'
 import { BackLink } from '@/components/back-link'
@@ -19,7 +19,6 @@ import { Button } from '@/components/ui/button'
 import { formatUtc } from '@/lib/dates'
 import { prisma } from '@/lib/db'
 import { requirePermission } from '@/lib/guards'
-import { fromParam } from '@/lib/params'
 
 export const metadata: Metadata = { title: 'Review grant application' }
 
@@ -32,7 +31,7 @@ export default async function StaffGrantPage({ params, searchParams }: {
   const grant = await getReviewGrant(id)
   if (!grant) notFound()
   const canAct = await canReviewGrantProject(prisma, grant, reviewer.id)
-  const backQuery = fromParam(from)
+  const backQuery = grantReviewFrom(from)
   const fromQuery = new URLSearchParams(backQuery)
   const context = grantReviewParams(Object.fromEntries(fromQuery))
   const winnersQuery = new URLSearchParams(fromQuery)

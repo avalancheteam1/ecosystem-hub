@@ -1,4 +1,4 @@
-import { pageParam, textParam } from '@/lib/params'
+import { fromParam, pageParam, textParam } from '@/lib/params'
 import { GRANT_STATUSES } from './rules'
 
 export const GRANT_REVIEW_STATUSES = GRANT_STATUSES.filter((status) => status !== 'DRAFT')
@@ -10,6 +10,11 @@ export const grantReviewStageLabels: Record<GrantReviewStage, string> = {
 }
 
 export type ReviewParams = Partial<Record<'stage' | 'status' | 'q' | 'page' | 'batch', string | string[]>>
+
+export function grantReviewFrom(value?: string | string[]) {
+  // Percent encoding can use nine characters per search code unit, plus the other filters.
+  return fromParam(value, 1024)
+}
 
 const quarterKey = /^(?!0000)(\d{4})-Q([1-4])$/
 const quarterMonths = ['01', '04', '07', '10']
