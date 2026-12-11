@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { unstable_cache } from 'next/cache'
+import { grantShortlistAuditVisibility } from '@/app/(site)/grants/review-visibility'
 import { DataTable } from '@/components/data-table'
 import { FilterChip } from '@/components/filter-chip'
 import { PageHeader } from '@/components/layout/page-header'
@@ -13,15 +13,8 @@ export const metadata: Metadata = { title: 'Audit log' }
 
 const PAGE_SIZE = 100
 
-// The type chips: a distinct over the whole log, so cached for 5 minutes (a new type shows up after that).
-const auditEntityTypes = unstable_cache(
-  () => prisma.auditLog.findMany({ distinct: ['entityType'], select: { entityType: true }, orderBy: { entityType: 'asc' } }),
-  ['audit-entity-types'],
-  { revalidate: 300 },
-)
-
 export default async function AuditPage({ searchParams }: { searchParams: Promise<{ q?: string | string[]; type?: string | string[]; page?: string | string[] }> }) {
-  await requireSuperAdmin()
+  const { id } = await requireSuperAdmin()
   const sp = await searchParams
   const type = textParam(sp.type)
   const q = textParam(sp.q)
@@ -29,7 +22,8 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   // ponytail: unindexed ILIKE over the log - fine at this size; add a trigram index if the log grows into millions.
   const search = q ? { OR: [{ action: i }, { entityType: i }, { entityId: i }, { actor: { is: { OR: [{ name: i }, { email: i }] } } }] } : {}
   const page = pageParam(sp.page)
-  const where = { AND: [type ? { entityType: type } : {}, search] }
+  const visibility = await grantShortlistAuditVisibility(id)
+  const where = { AND: [visibility, type ? { entityType: type } : {}, search] }
   const [rows, types, total] = await Promise.all([
     prisma.auditLog.findMany({
       where,
@@ -38,7 +32,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       take: PAGE_SIZE + 1,
       include: { actor: { select: { name: true, email: true } } },
     }),
-    auditEntityTypes(),
+    prisma.auditLog.groupBy({ by: ['entityType'], where: visibility, orderBy: { entityType: 'asc' } }),
     prisma.auditLog.count({ where }),
   ])
   const entries = rows.slice(0, PAGE_SIZE)

@@ -232,6 +232,21 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     expect(audits).toHaveLength(2)
   })
 
+  it('hides shortlist audit entries from the applicant and teammate without losing other entries', async () => {
+    const { grantShortlistAuditVisibility } = await import('@/app/(site)/grants/review-visibility')
+    const sample = await submitted()
+    await store.writeGrantShortlist({ ...sample, expectedShortlistedAt: null, shortlisted: true }, reviewer)
+
+    for (const [userId, visible] of [[owner, false], [reader, false], [reviewer, true]] as const) {
+      const where = { AND: [await grantShortlistAuditVisibility(userId), { entityId: sample.id, action: 'grants.shortlist' }] }
+      expect(await prisma.auditLog.count({ where })).toBe(visible ? 1 : 0)
+      expect(await prisma.auditLog.findMany({ where })).toHaveLength(visible ? 1 : 0)
+      expect(await prisma.auditLog.count({
+        where: { AND: [await grantShortlistAuditVisibility(userId), { entityId: sample.id, action: 'grants.submit' }] },
+      })).toBe(1)
+    }
+  })
+
   it('serializes competing shortlist and decision writes and allows rejection without shortlist', async () => {
     const { hasOpenGrant, isMilestoneHeld } = await import('@/lib/project-milestones')
     const sample = await submitted()
@@ -252,6 +267,21 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     await store.writeGrantWithdrawal(sample.id, owner)
     expect(await queries.getReviewGrant(sample.id)).toMatchObject({ status: 'WITHDRAWN', shortlistedAt: null })
     await expect(store.writeGrantShortlist(mark, reviewer)).rejects.toThrow('changed since')
+  })
+
+  it('requires a fresh shortlist after a withdrawal by the previous app version', async () => {
+    const sample = await submitted()
+    await store.writeGrantShortlist({ ...sample, expectedShortlistedAt: null, shortlisted: true }, reviewer)
+    // The previous app changes only status when withdrawing.
+    const withdrawn = await prisma.grantApplication.update({ where: { id: sample.id }, data: { status: 'WITHDRAWN' } })
+    expect(withdrawn.shortlistedAt).toBeNull()
+
+    await store.writeGrantSubmission({ ...draft, id: sample.id }, owner)
+    const current = await prisma.grantApplication.findUniqueOrThrow({ where: { id: sample.id } })
+    expect(current).toMatchObject({ status: 'SUBMITTED', shortlistedAt: null, reviewBatchStart: withdrawn.reviewBatchStart })
+    await expect(store.writeGrantDecision({
+      id: sample.id, submittedAt: current.submittedAt!.toISOString(), outcome: 'APPROVED', note: 'Approve after resubmission.',
+    }, reviewer)).rejects.toThrow('Shortlist')
   })
 
   it('requires a shortlist for approval and keeps it through a clarification and reply', async () => {
