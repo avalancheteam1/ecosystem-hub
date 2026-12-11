@@ -12,6 +12,7 @@ import { requireUser } from '@/lib/guards'
 import { pageParam, sortParams, textParam } from '@/lib/params'
 import { utcToZoned } from '@/lib/timezones'
 import { cn } from '@/lib/utils'
+import { ProjectRequirements } from '../_components/project-requirements'
 import { FieldList } from '../_components/field-editor'
 import { ApprovalSettings, RegistrationDetails, RegistrationTable, ReviewButtons } from '../_components/registration-controls'
 
@@ -128,9 +129,12 @@ export default async function RegistrationPage({ params, searchParams }: {
       </div>
 
       {settings ? (
-        <div className="grid items-start gap-6 lg:grid-cols-2">
+        <div className="grid items-start gap-6 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:items-stretch">
           <SectionCard title="Approval" description="Decide who gets in.">
             <ApprovalSettings hackathonId={h.id} requireApproval={h.requireApproval} inviteUrl={inviteUrl} />
+          </SectionCard>
+          <SectionCard title="Built-in project questions" description="Checked fields are required for submission. Project stage is always required when saving a project." className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
+            <ProjectRequirements hackathonId={h.id} optional={h.optionalProjectFields} />
           </SectionCard>
           <SectionCard title="Registration questions" description="Asked when a builder registers. Their name and email come from their account - don't ask again.">
             <FieldList hackathonId={h.id} stageId={null} fields={h.fields} emptyText="No questions - registering is one click." />

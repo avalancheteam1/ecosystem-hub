@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { ASSIGNABLE_ROLES, byActivity, canEditProject, canManageTeam, milestoneDeliveryError, milestoneDoneAt, missingForSubmission, projectNudge, versionChanged } from '@/app/(app)/projects/_lib/rules'
+import { ASSIGNABLE_ROLES, byActivity, canEditProject, canManageTeam, fieldsOf, milestoneDeliveryError, milestoneDoneAt, missingForSubmission, projectNudge, versionChanged } from '@/app/(app)/projects/_lib/rules'
 import { milestoneSchema, projectFieldsSchema, type ProjectFieldsInput } from '@/app/(app)/projects/_lib/schemas'
 
 const base: ProjectFieldsInput = {
@@ -22,8 +22,20 @@ test('links: http(s) only, no duplicates, video hosts restricted, Loom not a dem
   assert.equal(parse({ githubRepos: ['javascript:alert(1)'] }).success, false)
   assert.equal(parse({ githubRepos: ['https://github.com/a/b', 'https://GITHUB.com/a/b'] }).success, false)
   assert.equal(parse({ videoUrl: 'https://evil.io/v' }).success, false)
-  assert.equal(parse({ videoUrl: 'https://youtu.be/abc' }).success, true)
+  assert.equal(parse({ videoUrl: 'https://youtu.be/dQw4w9WgXcQ' }).success, true)
+  assert.equal(parse({ videoUrl: 'ftp://youtu.be/dQw4w9WgXcQ' }).success, false)
   assert.equal(parse({ demoLinks: ['https://www.loom.com/share/x'] }).success, false)
+})
+
+test.each([
+  'https://youtube.com/live/dQw4w9WgXcQ',
+  'http://youtu.be/dQw4w9WgXcQ',
+  'https://vimeo.com/channels/staffpicks/123456789',
+  'https://loom.com/share/product-demo-0123456789abcdef0123456789abcdef',
+])('keeps the existing video URL when saving an unrelated draft edit: %s', (videoUrl) => {
+  const project = fieldsOf({ ...projectFieldsSchema.parse(base), videoUrl })
+  const saved = projectFieldsSchema.parse({ ...project, shortDescription: 'Updated short description' })
+  assert.equal(saved.videoUrl, videoUrl)
 })
 
 test('limits from builders-hub: name 60, short 280, 5 screenshots, other category needs text', () => {
@@ -37,6 +49,7 @@ test('limits from builders-hub: name 60, short 280, 5 screenshots, other categor
 
 test('project stage is required and limited to the known stages', () => {
   assert.equal(parse({ maturity: undefined }).success, false)
+  assert.equal(parse({ maturity: null as never }).success, false)
   assert.equal(parse({ maturity: '' as never }).success, false)
   assert.equal(projectFieldsSchema.parse({ ...base, maturity: 'mvp' }).maturity, 'mvp')
   assert.equal(parse({ maturity: 'unicorn' as never }).success, false)
@@ -66,6 +79,22 @@ test('submission readiness lists what is missing (builders-hub required set)', (
   const rest = { maturity: 'mvp', fullDescription: 'x', techDescription: 'y', techStack: ['Solidity'], githubRepos: ['https://github.com/a/b'] }
   assert.deepEqual(missingForSubmission({ ...rest, demoLinks: [], websiteUrl: 'https://a.io' }), [], 'a website stands in for a demo link')
   assert.deepEqual(missingForSubmission({ ...rest, demoLinks: [], websiteUrl: null }), ['Website or demo link'])
+})
+
+test('hackathon overrides waive only the configured requirements and can require a direct demo video', () => {
+  const project = { ...projectFieldsSchema.parse(base), fullDescription: '', websiteUrl: 'https://example.com' }
+  assert.deepEqual(missingForSubmission(project), ['Full description'])
+  assert.deepEqual(missingForSubmission(project, ['fullDescription']), ['Demo video'])
+  assert.deepEqual(missingForSubmission({ ...project, videoUrl: 'https://www.youtube.com/' }, ['fullDescription']), ['Demo video'])
+  assert.deepEqual(missingForSubmission({ ...project, videoUrl: 'https://vimeo.com/123456789' }, ['fullDescription']), [])
+  assert.deepEqual(missingForSubmission({ ...project, maturity: null }, ['maturity', 'fullDescription', 'videoUrl']), [])
+})
+
+test('a saved channel link is allowed when video is optional but does not count as a required video', () => {
+  const project = projectFieldsSchema.parse({ ...base, websiteUrl: 'https://example.com', videoUrl: 'https://youtube.com/@channel' })
+  assert.deepEqual(missingForSubmission(project), [])
+  assert.deepEqual(missingForSubmission(project, []), ['Demo video'])
+  assert.deepEqual(missingForSubmission({ ...project, videoUrl: 'https://youtube.com/live/dQw4w9WgXcQ' }, []), [])
 })
 
 test('saving: no-op when unchanged, edit the draft in place, or start a new draft after a sealed version', async () => {
