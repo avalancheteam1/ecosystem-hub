@@ -220,6 +220,15 @@ export async function listSubmissions(hackathonId: string, q?: string, filters: 
   })
 }
 
+/** Recent correction reasons for the organiser view, after getManagedHackathon checks access. */
+export async function listTeamCorrections(hackathonId: string, projectId: string) {
+  return prisma.projectActivity.findMany({
+    where: { projectId, program: 'hackathon', targetId: hackathonId, event: 'team_corrected' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20,
+    select: { id: true, createdAt: true, targetName: true, reason: true },
+  })
+}
+
 /** Hackathons the user judges, with their assignment progress. */
 export async function listJudgeHackathons(userId: string) {
   await ensureAllJudgesAssigned({ hackathon: { judges: { some: { userId } } } })

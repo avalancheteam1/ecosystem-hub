@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation'
 import { BackLink } from '@/components/back-link'
-import { getManagedHackathon, getRegistrations } from '@/app/(site)/events/_lib/hackathons/queries'
+import { getManagedHackathon, getRegistrations, listTeamCorrections } from '@/app/(site)/events/_lib/hackathons/queries'
+import { stageState } from '@/app/(site)/events/_lib/hackathons/rules'
 import { managedSubmissionStatusLabel, registrationStatusLabel } from '@/app/(site)/events/_lib/hackathons/submission-presentation'
 import type { SubmittedMember } from '@/app/(site)/events/_lib/hackathons/submission-team'
 import { AnswerList } from '@/components/answer-fields'
@@ -27,11 +28,9 @@ export default async function SubmissionPage({ params, searchParams }: { params:
   })
   if (!s) notFound()
   const registrations = await getRegistrations(h.id, s.entries.flatMap((entry) => (entry.teamSnapshot as SubmittedMember[]).map((m) => m.userId)))
-  const corrections = await prisma.projectActivity.findMany({
-    where: { projectId: s.projectId, program: 'hackathon', targetId: h.id, event: 'team_corrected' },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20,
-    select: { id: true, createdAt: true, targetName: true, reason: true },
-  })
+  const corrections = await listTeamCorrections(h.id, s.projectId)
+  const canCorrectTeam = s.status === 'active'
+  const now = new Date()
   return (
     <div className="space-y-8">
       <BackLink href={`/manage/hackathons/${h.id}/submissions${fromParam((await searchParams).from)}`}>Submissions</BackLink>
@@ -42,13 +41,18 @@ export default async function SubmissionPage({ params, searchParams }: { params:
         const team = e.teamSnapshot as SubmittedMember[]
         const showScores = !!st.judgingClosedAt
         return (
-          <SectionCard key={st.id} title={`${st.name} - version ${e.projectVersion.number}`} actions={e.advancedAt ? <StatusPill tone="success">Advanced</StatusPill> : undefined}>
+          <SectionCard
+            key={st.id}
+            title={`${st.name} - version ${e.projectVersion.number}`}
+            description={canCorrectTeam && stageState(st, now) === 'open' ? 'Resubmitting to this stage replaces any team correction with the current project team.' : undefined}
+            actions={e.advancedAt ? <StatusPill tone="success">Advanced</StatusPill> : undefined}
+          >
             <div className="mb-6 space-y-3">
               <h3 className="text-sm font-medium">Submitted team</h3>
               <ul className="flex flex-wrap gap-3 text-sm">
                 {team.map((m) => <li key={m.userId} className="flex items-center gap-2">{m.name}<StatusPill tone={registrations.get(m.userId) === 'active' ? 'success' : 'warning'}>{registrationStatusLabel(registrations.get(m.userId))}</StatusPill></li>)}
               </ul>
-              {s.status === 'active' && <SubmissionTeamEditor hackathonId={h.id} entryId={e.id} stageLabel={`${st.name} (${h.stages.indexOf(st) + 1})`} members={team} />}
+              {canCorrectTeam && <SubmissionTeamEditor hackathonId={h.id} entryId={e.id} stageLabel={`${st.name} (${h.stages.indexOf(st) + 1})`} members={team} allowMultipleSubmissions={h.allowMultipleSubmissions} />}
             </div>
             <div className="grid gap-10 lg:grid-cols-[1fr_320px]">
               <div className="min-w-0 space-y-8">

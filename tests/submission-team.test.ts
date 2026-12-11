@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { planTeamCorrection, teamCorrectionSchema, unavailableBuilder } from '@/app/(site)/events/_lib/hackathons/submission-team'
+import { planTeamCorrection, submissionTeamWhere, teamCorrectionSchema, unavailableBuilder } from '@/app/(site)/events/_lib/hackathons/submission-team'
 import { managedSubmissionStatusLabel, registrationStatusLabel } from '@/app/(site)/events/_lib/hackathons/submission-presentation'
 
 const original = [{ userId: 'a', name: 'A' }, { userId: 'b', name: 'B' }]
@@ -25,6 +25,16 @@ test('rejects duplicate add with generic error and enforces size bounds and vali
   expect(planTeamCorrection(original, { add, removeUserId: '' }, limits).ok).toBe(false)
   expect(planTeamCorrection(original, { add: null, removeUserId: 'a' }, limits).ok).toBe(false)
   expect(planTeamCorrection(original, { add, removeUserId: 'unknown' }, limits).ok).toBe(false)
+})
+
+test('one-submission clashes include live editors or any builder in any submitted stage roster', () => {
+  expect(submissionTeamWhere(['a', 'c'])).toEqual({ OR: [
+    { project: { members: { some: { userId: { in: ['a', 'c'] }, role: { in: ['owner', 'writer'] } } } } },
+    { entries: { some: { OR: [
+      { teamSnapshot: { array_contains: [{ userId: 'a' }] } },
+      { teamSnapshot: { array_contains: [{ userId: 'c' }] } },
+    ] } } },
+  ] })
 })
 
 test('labels organiser statuses without displaying internal keys', () => {

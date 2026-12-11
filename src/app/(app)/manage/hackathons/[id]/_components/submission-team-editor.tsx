@@ -11,7 +11,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { useActionToast } from '@/hooks/use-action-toast'
 
-export function SubmissionTeamEditor({ hackathonId, entryId, stageLabel, members }: { hackathonId: string; entryId: string; stageLabel: string; members: SubmittedMember[] }) {
+export function SubmissionTeamEditor({ hackathonId, entryId, stageLabel, members, allowMultipleSubmissions }: { hackathonId: string; entryId: string; stageLabel: string; members: SubmittedMember[]; allowMultipleSubmissions: boolean }) {
   const id = useId()
   const [addEmail, setAddEmail] = useState('')
   const [removeUserId, setRemoveUserId] = useState('')
@@ -35,7 +35,11 @@ export function SubmissionTeamEditor({ hackathonId, entryId, stageLabel, members
       <Field id={`${id}-add`} label="Add a builder (optional)" hint="Enter the email of a builder already registered and approved for this hackathon.">
         <Input id={`${id}-add`} type="email" autoComplete="off" value={addEmail} onChange={(e) => setAddEmail(e.target.value)} maxLength={320} />
       </Field>
-      <Field id={`${id}-remove`} label="Remove or replace a member (optional)">
+      <Field
+        id={`${id}-remove`}
+        label="Remove or replace a member (optional)"
+        hint={allowMultipleSubmissions ? undefined : 'If a builder has left the project team, remove them from every submitted stage roster that still lists them so they can submit with another team.'}
+      >
         <NativeSelect id={`${id}-remove`} value={removeUserId} onChange={(e) => setRemoveUserId(e.target.value)}>
           <option value="">Keep all current members</option>
           {members.map((m) => <option key={m.userId} value={m.userId}>{m.name}</option>)}
