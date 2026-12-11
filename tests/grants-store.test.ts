@@ -128,7 +128,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     expect(applicantMatches).toMatchObject({ rows: [expect.objectContaining({ id: older.id })], total: 1 })
     expect(await queries.listReviewGrants({ reviewerId: reviewer, q: owner, status: 'SUBMITTED', page: 2 })).toEqual({ rows: [], total: 1 })
     expect(await queries.listReviewGrants({ reviewerId: reviewer, q: `${owner}%` })).toEqual({ rows: [], total: 0 })
-    const context = { id: current.id, submittedAt: new Date(current.submittedAt), status: 'SUBMITTED', q: owner } as const
+    const context = { id: current.id, submittedAt: new Date(current.submittedAt), reviewBatchStart: review!.reviewBatchStart, status: 'SUBMITTED', q: owner } as const
     expect(await queries.getNextReviewGrant({ ...context, reviewerId: reviewer })).toEqual({ id: older.id })
     expect(await queries.getNextReviewGrant({ ...context, reviewerId: owner })).toBeNull()
     expect(await queries.getNextReviewGrant({ ...context, reviewerId: reviewer, status: 'REJECTED' })).toBeNull()
@@ -157,9 +157,43 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
         total: 1,
       })
       expect(await queries.listReviewGrants({ ...filters, page: 2 })).toEqual({ rows: [], total: 1 })
-      expect(await queries.getNextReviewGrant({ ...filters, id: first.id, submittedAt: new Date('2027-04-01T00:00:00.001Z') })).toBeNull()
+      expect(await queries.getNextReviewGrant({
+        ...filters, id: first.id, reviewBatchStart: new Date('2027-01-01T00:00:00.000Z'), submittedAt: new Date('2027-04-01T00:00:00.001Z'),
+      })).toBeNull()
       expect(await queries.getApplicantGrant(owner, first.id)).not.toHaveProperty('batch')
       expect((await queries.listApplicantGrants(owner))[0]).not.toHaveProperty('reviewBatchStart')
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('advances in queue order across original batches and Unassigned', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-01T12:00:00Z'))
+    try {
+      const earlierBatch = await submitted()
+      await store.writeGrantDecision({ ...earlierBatch, outcome: 'CHANGES_REQUESTED', note: 'Clarify the scope.' }, reviewer)
+      clock.mockReturnValue(Date.parse('2027-04-10T12:00:00Z'))
+      const sameBatchNext = await submitted(await extraProject())
+      clock.mockReturnValue(Date.parse('2027-04-19T12:00:00Z'))
+      const unassigned = await submitted(await extraProject())
+      await prisma.grantApplication.update({ where: { id: unassigned.id }, data: { reviewBatchStart: null } })
+      clock.mockReturnValue(Date.parse('2027-04-20T12:00:00Z'))
+      const sameBatchFirst = await submitted(await extraProject())
+      clock.mockReturnValue(Date.parse('2027-05-01T12:00:00Z'))
+      await store.writeGrantSubmission({ ...draft, id: earlierBatch.id }, owner)
+
+      const scope = { reviewerId: reviewer, q: owner }
+      const next = async (id: string) => {
+        const { reviewBatchStart, submittedAt } = await prisma.grantApplication.findUniqueOrThrow({ where: { id } })
+        return queries.getNextReviewGrant({ ...scope, id, reviewBatchStart, submittedAt: submittedAt! })
+      }
+      expect((await queries.listReviewGrants(scope)).rows.map(({ id }) => id)).toEqual([
+        sameBatchFirst.id, sameBatchNext.id, earlierBatch.id, unassigned.id,
+      ])
+      expect(await next(sameBatchFirst.id)).toEqual({ id: sameBatchNext.id })
+      expect(await next(sameBatchNext.id)).toEqual({ id: earlierBatch.id })
+      expect(await next(earlierBatch.id)).toEqual({ id: unassigned.id })
+      expect(await next(unassigned.id)).toEqual({ id: sameBatchFirst.id })
     } finally {
       clock.mockRestore()
     }

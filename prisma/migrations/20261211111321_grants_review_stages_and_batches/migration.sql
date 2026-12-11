@@ -1,7 +1,8 @@
 BEGIN;
 
 -- AlterTable
-ALTER TABLE "grant_applications" ADD COLUMN     "reviewBatchStart" TIMESTAMP(3);
+ALTER TABLE "grant_applications" ADD COLUMN     "reviewBatchStart" TIMESTAMP(3),
+ADD COLUMN     "shortlistedAt" TIMESTAMP(3);
 
 -- Prisma stores these timestamps as UTC. The earliest submission event is the
 -- historical source, since the current submittedAt can reflect a newer version.

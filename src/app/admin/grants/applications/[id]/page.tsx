@@ -41,7 +41,7 @@ export default async function StaffGrantPage({ params, searchParams }: {
   winnersQuery.delete('page')
   const latestDecision = grant.decisions[0]
   const next = canAct && grant.submittedAt && latestDecision?.outcome === grant.status
-    ? await getNextReviewGrant({ id, submittedAt: grant.submittedAt, reviewerId: reviewer.id, ...context })
+    ? await getNextReviewGrant({ id, submittedAt: grant.submittedAt, reviewBatchStart: grant.reviewBatchStart, reviewerId: reviewer.id, ...context })
     : null
   const nextHref = next && `/admin/grants/applications/${next.id}${backQuery ? `?from=${encodeURIComponent(backQuery)}` : ''}`
   const reviewAt = canAct && canReviewGrant(grant.status) ? grant.submittedAt : null
