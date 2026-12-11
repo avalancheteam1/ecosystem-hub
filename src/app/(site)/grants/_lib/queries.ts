@@ -1,7 +1,7 @@
 import 'server-only'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
-import { draftAnswersSchema, type GrantAnswers } from './schemas'
+import { draftAnswersSchema, storedGrantDraftFundingSchema, type GrantAnswers } from './schemas'
 import { canActOnGrant, grantMilestoneState, milestoneChanged, OPEN_GRANT_STATUSES, type GrantStatus } from './rules'
 import { getSubmittedGrantProject } from './applicant-queries'
 
@@ -22,7 +22,7 @@ const projectMilestoneSelect = {
   select: { id: true, title: true, description: true, deliverable: true, targetDate: true, status: true, updatedAt: true, evidence: { orderBy: [...historyOrder], select: { id: true, url: true, note: true, createdAt: true } } },
 } satisfies Prisma.ProjectMilestoneDefaultArgs
 const milestoneSelect = {
-  id: true, position: true, projectMilestoneId: true, title: true, description: true, deliverable: true, targetDate: true, fundingRequested: true, requestedAmount: true, projectMilestone: projectMilestoneSelect,
+  id: true, position: true, projectMilestoneId: true, title: true, description: true, deliverable: true, targetDate: true, fundingRequested: true, requestedAmountCents: true, projectMilestone: projectMilestoneSelect,
 } satisfies Prisma.GrantMilestoneSelect
 const reviewerSelect = { select: { name: true } } as const
 
@@ -116,10 +116,11 @@ export async function getApplicantGrant(userId: string, id: string) {
   const row = await prisma.grantApplication.findFirst({ where: { id, applicantId: userId }, select: caseSelect })
   if (!row) return null
   const grant = grantCase(row, true)
+  const { draftFunding } = storedGrantDraftFundingSchema.parse(row.answers)
   // Live project data (milestones as edited since, delivery links) is team-only, like the project page: an applicant
   // who left the team sees the terms saved with the application.
   const onTeam = !!await prisma.projectMember.findUnique({ where: { projectId_userId: { projectId: row.projectId, userId } }, select: { userId: true } })
-  return { ...grant, onTeam, milestones: onTeam ? grant.milestones : grant.milestones.map((m) => ({ ...m, live: null, evidence: [], changed: false })) }
+  return { ...grant, draftFunding, onTeam, milestones: onTeam ? grant.milestones : grant.milestones.map((m) => ({ ...m, live: null, evidence: [], changed: false })) }
 }
 
 function reviewWhere(status?: GrantStatus, q?: string): Prisma.GrantApplicationWhereInput {

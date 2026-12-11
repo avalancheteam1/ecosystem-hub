@@ -113,8 +113,8 @@ export function GrantCaseDetails({ grant, staff = false, canAct, deliveryReviewe
                         </div>
                       </div>
                       {milestone.fundingRequested === false && <p className="mt-1 text-sm text-fg-muted">{milestone.live?.status === 'done' ? 'Completed · evidence only' : 'No funding requested'}</p>}
-                      {milestone.fundingRequested && milestone.requestedAmount && Number.isFinite(Number(milestone.requestedAmount)) && (
-                        <p className="mt-1 text-sm text-fg-body">Requested funding: {usd.format(Number(milestone.requestedAmount))}</p>
+                      {milestone.requestedAmountCents !== null && (
+                        <p className="mt-1 text-sm text-fg-body">Requested funding: {usd.format(milestone.requestedAmountCents / 100)}</p>
                       )}
                       {milestone.targetDate && <p className="meta mt-1">Target {day(milestone.targetDate)}</p>}
                       {milestone.description && <Markdown className="mt-2 text-fg-muted">{milestone.description}</Markdown>}

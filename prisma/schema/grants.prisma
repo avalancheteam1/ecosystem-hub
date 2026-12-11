@@ -59,8 +59,8 @@ model GrantMilestone {
   targetDate         String?
   /// Null on legacy applications. False marks a milestone included without a request for funding.
   fundingRequested   Boolean?
-  /// Submitted USD amount or the applicant’s unfinished draft input.
-  requestedAmount    String?
+  /// Submitted USD amount in cents. Draft allocations live in the application answers.
+  requestedAmountCents Int?
   deliveries         GrantDelivery[]
 
   @@unique([applicationId, position])

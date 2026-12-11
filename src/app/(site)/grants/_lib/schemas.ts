@@ -33,9 +33,16 @@ const milestoneIds = z.array(id).max(3).refine((ids) => new Set(ids).size === id
 const milestoneFunding = z.array(z.object({ milestoneId: id, amount: draftText(24) })).max(3)
 export type MilestoneFunding = z.infer<typeof milestoneFunding>
 
-// While editing, allow a cleared field and a decimal that is still being typed.
-export function acceptsGrantAmountInput(value: string) {
-  return /^\d*\.?\d*$/.test(value)
+export const storedGrantDraftFundingSchema = z.object({ draftFunding: milestoneFunding.optional() })
+
+export function acceptsGrantAmountInput(value: string, previous = '', inputType?: string) {
+  if (/^\d*(?:\.\d*)?$/.test(value)) return true
+  // Let an applicant delete characters from an old draft even if some invalid characters remain.
+  const removed = previous.length - value.length
+  if (!inputType?.startsWith('delete') || removed <= 0) return false
+  let start = 0
+  while (start < value.length && value[start] === previous[start]) start++
+  return previous.slice(start + removed) === value.slice(start)
 }
 
 export function grantAmountCents(value: string) {

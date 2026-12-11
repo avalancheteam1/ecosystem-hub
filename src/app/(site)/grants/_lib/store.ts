@@ -111,8 +111,8 @@ async function pickedMilestones(tx: Tx, projectId: string, ids: string[], fundin
     if (submitting && !m.deliverable?.trim()) throw new ActionError(`Milestone ${position + 1} needs a deliverable: edit it and explain how we can verify it`)
     return {
       position, projectMilestoneId: m.id, title: m.title, description: m.description ?? '', deliverable: m.deliverable ?? '', targetDate: m.targetDate,
-      fundingRequested: funding ? requested !== undefined : null,
-      requestedAmount: submitting && funded.size === 1 && requested !== undefined ? request : requested ?? null,
+      fundingRequested: submitting ? requested !== undefined : null,
+      requestedAmountCents: submitting && requested !== undefined ? grantAmountCents(funded.size === 1 ? request : requested) : null,
     }
   })
 }
@@ -154,12 +154,13 @@ async function saveApplication(tx: Tx, input: z.infer<typeof saveGrantDraftSchem
   const versionId = await editableProject(tx, input.projectId, actorId)
   if (submitting) await requireNoOtherGrant(tx, input.projectId, existing?.id)
   const milestones = await pickedMilestones(tx, input.projectId, input.milestones, input.funding, input.answers.requestedAmount, submitting)
-  const data = { projectId: input.projectId, answers: input.answers }
+  const answers = !submitting && input.funding !== undefined ? { ...input.answers, draftFunding: input.funding } : input.answers
+  const data = { projectId: input.projectId, answers }
   if (existing) await tx.grantMilestone.deleteMany({ where: { applicationId: existing.id } })
   const grant = existing
     ? await tx.grantApplication.update({ where: { id: existing.id }, data: { ...data, milestones: { create: milestones } } })
     : await tx.grantApplication.create({ data: { ...data, applicantId: actorId, milestones: { create: milestones } } })
-  return { grant, versionId }
+  return { grant, versionId, milestones }
 }
 
 export function writeGrantDraft(input: z.infer<typeof saveGrantDraftSchema>, actorId: string) {
@@ -179,13 +180,15 @@ export async function writeGrantSubmission(input: z.infer<typeof saveGrantDraftS
       : 'Complete the required application fields and add one to three milestones before submitting')
   }
   return grantTransaction(async (tx, audits) => {
-    const { grant, versionId } = await saveApplication(tx, { ...input, ...parsed.data }, actorId, true)
+    const { grant, versionId, milestones } = await saveApplication(tx, { ...input, ...parsed.data }, actorId, true)
     const { id } = grant
     const { now, sealed } = await pinVersion(tx, grant, versionId, actorId, audits)
     const updated = await tx.grantApplication.update({ where: { id }, data: { status: 'SUBMITTED', submittedAt: now, projectVersionId: versionId } })
     if (grant.projectVersionId && grant.projectVersionId !== versionId) await activity(tx, grant, actorId, 'replaced')
     await activity(tx, updated, actorId, 'submitted')
-    audits.push(audit(actorId, 'submit', id, { projectId: grant.projectId, projectVersionId: versionId, amountCents: amountCents(parsed.data.answers), status: updated.status, sealed }))
+    const funding = milestones.flatMap(({ projectMilestoneId, requestedAmountCents }) =>
+      requestedAmountCents === null ? [] : [{ projectMilestoneId, amountCents: requestedAmountCents }])
+    audits.push(audit(actorId, 'submit', id, { projectId: grant.projectId, projectVersionId: versionId, amountCents: amountCents(parsed.data.answers), funding, status: updated.status, sealed }))
     return { id }
   })
 }

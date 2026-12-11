@@ -125,19 +125,46 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     const input = { ...draft, funding: [{ milestoneId: planned, amount: '1000.' }] }
     const { id } = await store.writeGrantDraft(input, owner)
     expect(await queries.getApplicantGrant(owner, id)).toMatchObject({
-      milestones: [{ fundingRequested: true, requestedAmount: '1000.' }, { fundingRequested: false, requestedAmount: null }],
+      draftFunding: [{ milestoneId: planned, amount: '1000.' }],
+      milestones: [{ fundingRequested: null, requestedAmountCents: null }, { fundingRequested: null, requestedAmountCents: null }],
     })
     await expect(store.writeGrantSubmission({ ...input, id, funding: [{ milestoneId: completed, amount: '' }] }, owner)).rejects.toThrow('already complete')
     await store.writeGrantSubmission({ ...input, id }, owner)
     const review = await queries.getReviewGrant(id)
     expect(review).toMatchObject({ answers: { demoInstructions: answers.demoInstructions, expectedOutcome: answers.expectedOutcome },
-      milestones: [{ fundingRequested: true, requestedAmount: '2000.50' }, { fundingRequested: false, requestedAmount: null }],
+      milestones: [{ fundingRequested: true, requestedAmountCents: 200050 }, { fundingRequested: false, requestedAmountCents: null }],
+    })
+    const submitted = await prisma.grantApplication.findUniqueOrThrow({ where: { id } })
+    expect(submitted.answers).not.toHaveProperty('draftFunding')
+    expect(await prisma.auditLog.findFirst({ where: { entityId: id, action: 'grants.submit' } })).toMatchObject({
+      after: { amountCents: 200050, funding: [{ projectMilestoneId: planned, amountCents: 200050 }] },
     })
     const before = await queries.getGrantReviewCounts()
     await store.writeGrantDecision({ id, submittedAt: review!.submittedAt!.toISOString(), outcome: 'APPROVED', note: 'Approved' }, reviewer)
     expect((await queries.getGrantReviewCounts()).evidence).toBe(before.evidence)
+    await store.writeGrantProjectMilestone({
+      ...terms[1], projectId, id: completed, status: 'done', update: { url: 'https://example.test/workshop-follow-up', note: null },
+    }, owner)
+    expect(await prisma.projectMilestoneEvidence.count({ where: { milestoneId: completed } })).toBe(2)
+    expect(await prisma.projectActivity.count({ where: { targetId: id, program: 'grants', event: 'milestone_submitted' } })).toBe(0)
+    await store.writeGrantProjectMilestone({
+      ...terms[0], projectId, id: planned, status: 'done', update: { url: 'https://example.test/new-release', note: null },
+    }, owner)
+    expect(await prisma.projectActivity.count({ where: { targetId: id, program: 'grants', event: 'milestone_submitted' } })).toBe(1)
     const evidence = review!.milestones[1].evidence[0]
     await expect(store.writeGrantDeliveryReview({ id, milestoneId: review!.milestones[1].id, evidenceId: evidence.id, outcome: 'VERIFIED', note: 'Skip' }, reviewer)).rejects.toThrow('Milestone not found')
+  })
+
+  it('audits the exact split across multiple funded milestones', async () => {
+    const [first, second] = draft.milestones
+    const funding = [{ milestoneId: first, amount: '1000.20' }, { milestoneId: second, amount: '1000.30' }]
+    const { id } = await store.writeGrantSubmission({ ...draft, funding }, owner)
+    expect((await grantMilestones(id)).map((milestone) => milestone.requestedAmountCents)).toEqual([100020, 100030])
+    expect(await prisma.auditLog.findFirst({ where: { entityId: id, action: 'grants.submit' } })).toMatchObject({
+      after: { amountCents: 200050, funding: [
+        { projectMilestoneId: first, amountCents: 100020 }, { projectMilestoneId: second, amountCents: 100030 },
+      ] },
+    })
   })
 
   it('searches and advances the staff queue and reads attribution without the audit trail', async () => {

@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useState, type FormEvent } from 'react'
+import { useState, type ChangeEvent, type FormEvent } from 'react'
 import { Pencil, Plus } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import { Field } from '@/components/field'
@@ -22,6 +22,7 @@ import { ApplicationChecklist } from './application-checklist'
 import { formatDay as day } from '@/lib/dates'
 
 export type ProjectMilestoneOption = { id: string; title: string; description: string | null; deliverable: string | null; targetDate: string; status: string; updatedAt: Date }
+const amountInputHint = 'Use digits and a decimal point, for example 1500.00.'
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
 type GrantProjectOption = { id: string; slug: string; name: string; defaults?: GrantProjectDefaults; milestones: ProjectMilestoneOption[] }
@@ -106,6 +107,7 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
   const [milestones, setMilestones] = useState<string[]>(application?.milestones ?? [])
   const [allocations, setAllocations] = useState<Record<string, string | null>>(application?.funding ?? {})
   const [error, setError] = useState('')
+  const [amountInputError, setAmountInputError] = useState<string>()
   const [choice, setChoice] = useState('')
   const picked = milestones.flatMap((id) => project?.milestones.find((m) => m.id === id) ?? [])
   const funding = picked.flatMap(({ id, status }) => (status === 'planned' || status === 'in_progress') && allocations[id] !== null
@@ -115,6 +117,13 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
   const allocated = funding.reduce((sum, { amount }) => sum + (grantAmountCents(amount) ?? 0), 0)
   const budgetError = grantBudgetError(answers.requestedAmount.trim(), funding)
   const unused = project?.milestones.filter(({ id, status }) => status !== 'dropped' && !milestones.includes(id)) ?? []
+  function editAmount(event: ChangeEvent<HTMLInputElement>, previous: string, save: (value: string) => void) {
+    const { id, value } = event.currentTarget
+    const inputType = (event.nativeEvent as InputEvent).inputType
+    setAmountInputError(acceptsGrantAmountInput(value) ? undefined : id)
+    if (acceptsGrantAmountInput(value, previous, inputType)) save(value)
+  }
+
   function pick(id: string) {
     setError('')
     setMilestones((ids) => ids.includes(id) || ids.length >= 3 ? ids : [...ids, id])
@@ -129,6 +138,7 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
   function chooseProject(id: string) {
     setError('')
     setProjectId(id)
+    setAmountInputError(undefined)
     setMilestones([])
     setAllocations({})
     setChoice('')
@@ -187,10 +197,10 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
           {fields.map(({ key, label, type, max, ...options }) => {
             const inputValue = {
               value: answers[key],
-              onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-                const value = event.target.value
-                if (type === 'decimal' && !acceptsGrantAmountInput(value)) return
-                setAnswerEdits((edits) => ({ ...edits, [key]: value }))
+              onChange: (event: ChangeEvent<HTMLInputElement>) => {
+                const save = (value: string) => setAnswerEdits((edits) => ({ ...edits, [key]: value }))
+                if (type === 'decimal') editAmount(event, answers[key], save)
+                else save(event.currentTarget.value)
               },
             }
             if (type === 'markdown') return (
@@ -203,11 +213,13 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
                 name={key}
                 type={type === 'url' ? 'url' : 'text'}
                 inputMode={type === 'decimal' ? 'decimal' : undefined}
+                aria-describedby={amountInputError === key ? `${key}-format` : undefined}
                 maxLength={max}
                 required={'required' in options}
                 placeholder={placeholders[key]}
                 {...inputValue}
               />
+              {amountInputError === key && <p id={`${key}-format`} role="status" className="text-sm text-destructive">{amountInputHint}</p>}
             </Field>
           })}
         </SectionCard>
@@ -263,10 +275,9 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
                           {funding.length > 1 && allocations[m.id] !== null && (
                             <Field id={`grant-amount-${m.id}`} label="Requested for this milestone (USD)" required>
                               <Input id={`grant-amount-${m.id}`} className="max-w-40" inputMode="decimal" placeholder="1500.00" maxLength={24} required value={allocations[m.id] ?? ''}
-                                onChange={(event) => {
-                                  const value = event.target.value
-                                  if (acceptsGrantAmountInput(value)) setAllocations((values) => ({ ...values, [m.id]: value }))
-                                }} />
+                                aria-describedby={amountInputError === `grant-amount-${m.id}` ? `grant-amount-${m.id}-format` : undefined}
+                                onChange={(event) => editAmount(event, allocations[m.id] ?? '', (value) => setAllocations((values) => ({ ...values, [m.id]: value })))} />
+                              {amountInputError === `grant-amount-${m.id}` && <p id={`grant-amount-${m.id}-format`} role="status" className="text-sm text-destructive">{amountInputHint}</p>}
                             </Field>
                           )}
                         </div>

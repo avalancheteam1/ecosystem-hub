@@ -96,7 +96,6 @@ it('derives a milestone from its latest evidence and latest review', () => {
   expect(milestoneChanged({ ...terms, deliverable: 'Ship more' }, live)).toBe(true)
 })
 
-
 it('accepts in-progress USD edits and rejects mixed text and currency symbols', () => {
   for (const value of ['', '0', '1500', '1500.', '1500.50', '.5']) {
     expect(acceptsGrantAmountInput(value)).toBe(true)
@@ -104,4 +103,7 @@ it('accepts in-progress USD edits and rejects mixed text and currency symbols', 
   for (const value of ['abc', '1500x', '1e3', '1,500', '$1500', '1.2.3', '-500']) {
     expect(acceptsGrantAmountInput(value)).toBe(false)
   }
+  expect(acceptsGrantAmountInput('1,50', '1,500', 'deleteContentBackward')).toBe(true)
+  expect(acceptsGrantAmountInput('2x', '1,500', 'insertFromPaste')).toBe(false)
+  expect(acceptsGrantAmountInput('abc', '1,500', 'deleteContentBackward')).toBe(false)
 })

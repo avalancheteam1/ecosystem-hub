@@ -47,6 +47,15 @@ export default async function ApplicantGrantPage({ params }: { params: Promise<{
     canEditGrant(grant.status) && grant.onTeam ? getGrantProjectMilestones(grant.projectId) : [],
   ])
 
+  const draftAmounts = grant.draftFunding === undefined
+    ? undefined
+    : new Map(grant.draftFunding.map(({ milestoneId, amount }) => [milestoneId, amount]))
+  const funding = Object.fromEntries(grant.milestones.flatMap(({ projectMilestoneId, live, fundingRequested, requestedAmountCents }) => {
+    if (!projectMilestoneId || !live) return []
+    if (draftAmounts) return [[projectMilestoneId, draftAmounts.get(projectMilestoneId) ?? null]]
+    return fundingRequested === null ? [] : [[projectMilestoneId, fundingRequested && requestedAmountCents !== null ? String(requestedAmountCents / 100) : null]]
+  }))
+
   return (
     <div>
       <BackLink href="/grants/applications">Back to applications</BackLink>
@@ -98,8 +107,7 @@ export default async function ApplicantGrantPage({ params }: { params: Promise<{
           answers: grant.answers,
           // Milestones deleted from the project since the last save drop out.
           milestones: grant.milestones.flatMap(({ projectMilestoneId, live }) => live && projectMilestoneId ? [projectMilestoneId] : []),
-          funding: Object.fromEntries(grant.milestones.flatMap(({ projectMilestoneId, fundingRequested, requestedAmount }) =>
-            projectMilestoneId && fundingRequested !== null ? [[projectMilestoneId, fundingRequested ? requestedAmount ?? '' : null]] : [])),
+          funding,
           resubmit: grant.status === 'CHANGES_REQUESTED' || grant.status === 'WITHDRAWN',
           versionNumber: grant.currentVersion?.number,
         }} />
