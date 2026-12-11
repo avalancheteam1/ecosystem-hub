@@ -4,11 +4,11 @@ import { DemoVideoPreview } from '@/components/demo-video-preview'
 import { expect, test } from 'vitest'
 import { videoPreview } from '@/lib/demo-video'
 
-test('[US-12.2] preserves Vimeo unlisted access hashes in the local preview link', () => {
+test('preserves Vimeo unlisted access hashes in the preview link', () => {
   expect(videoPreview('https://player.vimeo.com/video/123456789?h=abc123def&autoplay=1')?.url).toBe('https://vimeo.com/123456789/abc123def')
   expect(videoPreview('https://vimeo.com/123456789/abc123def')?.url).toBe('https://vimeo.com/123456789/abc123def')
 })
-test('[US-12.2] Vimeo preview drops unrelated and invalid hash query values', () => {
+test('Vimeo preview drops unrelated and invalid hash query values', () => {
   expect(videoPreview('https://player.vimeo.com/video/123456789?h=%3Cinvalid%3E&autoplay=1')?.url).toBe('https://vimeo.com/123456789')
 })
 
@@ -17,12 +17,25 @@ test('recognizes direct YouTube and Loom videos without carrying unrelated query
   expect(videoPreview('https://www.loom.com/embed/0123456789abcdef0123456789abcdef')?.url).toBe('https://www.loom.com/share/0123456789abcdef0123456789abcdef')
 })
 
+test.each([
+  'https://www.youtube.com/live/dQw4w9WgXcQ?si=tracking',
+  'http://youtu.be/dQw4w9WgXcQ',
+])('links to the canonical HTTPS YouTube watch page: %s', (url) => {
+  expect(videoPreview(url)?.url).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+})
+
 test('does not preview a provider homepage, a spoofed hostname, or a credentialed URL', () => {
   expect(videoPreview('https://www.youtube.com/')).toBeNull()
   expect(videoPreview('https://youtube.com.example.org/watch?v=dQw4w9WgXcQ')).toBeNull()
   expect(videoPreview('https://user@youtu.be/dQw4w9WgXcQ')).toBeNull()
 })
 
+test('a saved version can still show a provider link that has no canonical preview', () => {
+  const url = 'https://vimeo.com/channels/staffpicks/123456789'
+  const html = renderToStaticMarkup(createElement(DemoVideoPreview, { url, allowLegacyLink: true }))
+  expect(html.match(/<a\s/g)).toHaveLength(1)
+  expect(html).toContain(`href="${url}"`)
+})
 
 test('demo video shows one link and announces the new tab', () => {
   const html = renderToStaticMarkup(createElement(DemoVideoPreview, { url: 'https://youtu.be/dQw4w9WgXcQ' }))

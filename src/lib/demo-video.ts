@@ -4,11 +4,11 @@ export const DEMO_VIDEO_HINT = 'Use a direct YouTube, Loom or Vimeo video link, 
 export function videoPreview(value: string): { provider: string; id: string; url: string } | null {
   let u: URL
   try { u = new URL(value.trim()) } catch { return null }
-  if (u.protocol !== 'https:' || u.username || u.password || u.port) return null
+  if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.username || u.password || u.port) return null
   const host = u.hostname.toLowerCase().replace(/^www\./, '')
   const path = u.pathname.replace(/\/$/, '')
   if (['youtube.com', 'm.youtube.com', 'youtu.be'].includes(host)) {
-    const id = host === 'youtu.be' ? path.slice(1) : path === '/watch' ? u.searchParams.get('v') : path.match(/^\/(?:shorts|embed)\/([\w-]{11})$/)?.[1] ?? null
+    const id = host === 'youtu.be' ? path.slice(1) : path === '/watch' ? u.searchParams.get('v') : path.match(/^\/(?:shorts|embed|live)\/([\w-]{11})$/)?.[1] ?? null
     if (id && /^[\w-]{11}$/.test(id)) return { provider: 'YouTube', id, url: `https://www.youtube.com/watch?v=${id}` }
   }
   if (host === 'loom.com') {
