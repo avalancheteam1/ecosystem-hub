@@ -256,25 +256,34 @@ export async function getHackathonStats(hackathonId: string) {
   return { participants, submissions }
 }
 
-function sharedDraftWhere(hackathonId: string): Prisma.HackathonProjectWhereInput {
+function sharedDraftWhere(hackathonId: string): Prisma.HackathonSharedDraftWhereInput {
   return { hackathonId, project: { archivedAt: null, currentVersionId: { not: null }, submissions: { none: { hackathonId, entries: { some: {} } } } } }
+}
+
+/** Live drafts the viewer can stop sharing, even after their registration or the submission window ends. */
+export async function listMySharedDrafts(hackathonId: string, userId: string) {
+  return prisma.hackathonSharedDraft.findMany({
+    where: { ...sharedDraftWhere(hackathonId), AND: { project: { members: { some: { userId, role: { in: TEAM_ROLES } } } } } },
+    orderBy: [{ createdAt: 'desc' }, { projectId: 'asc' }],
+    select: { projectId: true, project: { select: { slug: true, currentVersion: { select: { name: true } } } } },
+  })
 }
 
 /** These reads are organiser-only: the caller must first check access with getManagedHackathon. */
 export async function listManagedDrafts(hackathonId: string, skip: number, take: number) {
   const where = sharedDraftWhere(hackathonId)
   const [drafts, total] = await prisma.$transaction([
-    prisma.hackathonProject.findMany({
+    prisma.hackathonSharedDraft.findMany({
       where, skip, take, orderBy: [{ createdAt: 'desc' }, { projectId: 'asc' }],
       select: { projectId: true, createdAt: true, project: { select: { currentVersion: { select: { name: true } } } } },
     }),
-    prisma.hackathonProject.count({ where }),
+    prisma.hackathonSharedDraft.count({ where }),
   ])
   return { drafts, total }
 }
 
 export async function getManagedDraft(hackathonId: string, projectId: string) {
-  return prisma.hackathonProject.findFirst({
+  return prisma.hackathonSharedDraft.findFirst({
     where: { ...sharedDraftWhere(hackathonId), projectId },
     select: { project: { select: {
       currentVersion: true,

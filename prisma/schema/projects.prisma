@@ -16,7 +16,7 @@ model Project {
   members     ProjectMember[]
   invites     ProjectInvite[]
   submissions Submission[]
-  hackathonDrafts HackathonProject[]
+  hackathonDrafts HackathonSharedDraft[]
   milestones  ProjectMilestone[]
   grantApplications GrantApplication[]
   toolingListing ToolingListing?

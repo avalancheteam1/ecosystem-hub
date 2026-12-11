@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import Link from 'next/link'
 import type { Event as DbEvent } from '@prisma/client'
 import { ArrowUpRight, ExternalLink, Trophy } from 'lucide-react'
-import type { getMySubmissions, PublicHackathon } from '@/app/(site)/events/_lib/hackathons/queries'
+import type { getMySubmissions, listMySharedDrafts, PublicHackathon } from '@/app/(site)/events/_lib/hackathons/queries'
 import { advancedStageIds, pickOpenStage, placeTitle, stageState } from '@/app/(site)/events/_lib/hackathons/rules'
 import { EventCover } from '@/components/event-cover'
 import { Markdown } from '@/components/markdown'
@@ -13,9 +13,10 @@ import { BUILDER_HUB_LINKS } from '@/lib/builder-hub'
 import { formatEventDate, formatEventRange, formatShortDate, formatTime } from '@/lib/dates'
 import { readLinks } from '@/lib/link-schemas'
 import { cn } from '@/lib/utils'
-import { LeaveHackathonButton, WithdrawSubmissionButton } from './participant-buttons'
+import { LeaveHackathonButton, StopSharingDraftButton, WithdrawSubmissionButton } from './participant-buttons'
 
 type Mine = Awaited<ReturnType<typeof getMySubmissions>>
+type SharedDrafts = Awaited<ReturnType<typeof listMySharedDrafts>>
 const Dot = () => <span className="text-brand">.</span>
 
 /** lumaUrl null = private portal event (link hidden). */
@@ -42,7 +43,22 @@ function nextStep(event: Event, h: PublicHackathon, signedIn: boolean, mine: Min
   return { href: signedIn ? joinHref : `/sign-in?next=${joinHref}`, label: 'Register for Hackathon' }
 }
 
-export function HackathonView({ event, h, signedIn, mine, share, manage }: { event: Event; h: PublicHackathon; signedIn: boolean; mine: Mine; share: ReactNode; manage?: ReactNode }) {
+function TeamSection({ label, project, action, children }: { label: string; project: { slug: string; currentVersion: { name: string } | null }; action: ReactNode; children: ReactNode }) {
+  return (
+    <section aria-label={label} className="border-y border-line py-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h2 className="min-w-0 break-words text-xl">Your team: {project.currentVersion?.name}</h2>
+        <div className="flex flex-wrap items-center gap-3">
+          {action}
+          <Link href={`/projects/${project.slug}`} className="group inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg-heading">Open project <ArrowUpRight className="arrow-nudge size-3.5" aria-hidden /></Link>
+        </div>
+      </div>
+      {children}
+    </section>
+  )
+}
+
+export function HackathonView({ event, h, signedIn, mine, sharedDrafts, share, manage }: { event: Event; h: PublicHackathon; signedIn: boolean; mine: Mine; sharedDrafts: SharedDrafts; share: ReactNode; manage?: ReactNode }) {
   const now = new Date()
   const step = nextStep(event, h, signedIn, mine, now)
   const results = h.prizes.flatMap((p) => p.awards.map((a) => ({ p, a })))
@@ -123,14 +139,8 @@ export function HackathonView({ event, h, signedIn, mine, share, manage }: { eve
 
       <div className="container-page space-y-24 py-16 sm:py-24 [&>section]:scroll-mt-32">
         {mine.map((mine) => (
-          <section key={mine.id} aria-label={`Your submission: ${mine.project.currentVersion?.name}`} className="border-y border-line py-6">
-            <div className="flex flex-wrap items-baseline justify-between gap-3">
-              <h2 className="text-xl">Your team: {mine.project.currentVersion?.name}</h2>
-              <div className="flex flex-wrap items-center gap-3">
-                {mine.status === 'active' && withdrawable && <WithdrawSubmissionButton submissionId={mine.id} name={mine.project.currentVersion?.name ?? 'this project'} />}
-                <Link href={`/projects/${mine.project.slug}`} className="group inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg-heading">Open project <ArrowUpRight className="arrow-nudge size-3.5" aria-hidden /></Link>
-              </div>
-            </div>
+          <TeamSection key={mine.id} label={`Your submission: ${mine.project.currentVersion?.name}`} project={mine.project}
+            action={mine.status === 'active' && withdrawable && <WithdrawSubmissionButton submissionId={mine.id} name={mine.project.currentVersion?.name ?? 'this project'} />}>
             <ol className="mt-5 grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
               {h.stages.map((s) => {
                 const e = mine.entries.find((x) => x.stageId === s.id)
@@ -143,7 +153,14 @@ export function HackathonView({ event, h, signedIn, mine, share, manage }: { eve
                 )
               })}
             </ol>
-          </section>
+          </TeamSection>
+        ))}
+
+        {sharedDrafts.map(({ projectId, project }) => (
+          <TeamSection key={projectId} label={`Your shared draft: ${project.currentVersion?.name}`} project={project}
+            action={<StopSharingDraftButton hackathonId={h.id} projectId={projectId} name={project.currentVersion?.name ?? 'this project'} />}>
+            <p className="mt-1 text-fg-muted">Shared with organisers only. Judges cannot see this draft.</p>
+          </TeamSection>
         ))}
 
         {results.length > 0 && (

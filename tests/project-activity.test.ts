@@ -19,6 +19,12 @@ test('teamActivityView: draft sharing and milestone delivery name the team membe
   assert.equal(teamActivityView(row({ program: 'grants', event: 'milestone_submitted' }), names).by, 'Ada')
 })
 
+test('teamActivityView: revoking a hackathon draft names the team member', () => {
+  assert.deepEqual(teamActivityView(row({ program: 'hackathon', event: 'draft_unshared' }), names), {
+    event: 'Stopped sharing draft', program: 'Hackathon', by: 'Ada', reason: null,
+  })
+})
+
 test('teamActivityView: an internal reason never reaches the team', () => {
   assert.equal(teamActivityView(row({ event: 'rejected', reason: 'Needs docs' }), names).reason, 'Needs docs')
   assert.equal(teamActivityView(row({ event: 'rejected', reason: 'Looks like a rug', reasonInternal: true }), names).reason, null)

@@ -16,6 +16,7 @@ export type ProjectProgram = keyof typeof PROJECT_PROGRAMS
 /** What can happen. Keys are persisted - only add. */
 export const PROJECT_ACTIVITY_EVENTS = {
   draft_shared: 'Draft shared with organisers',
+  draft_unshared: 'Stopped sharing draft',
   submitted: 'Submitted',
   approved: 'Approved and live',
   grant_approved: 'Grant approved',
@@ -36,7 +37,7 @@ export const PROJECT_ACTIVITY_EVENTS = {
 export type ProjectActivityEvent = keyof typeof PROJECT_ACTIVITY_EVENTS
 
 /** Done by the team itself (their name is shown); `replaced` follows from another event (no one shown); the rest is the program's staff. */
-const TEAM_EVENTS: ReadonlySet<string> = new Set<ProjectActivityEvent>(['draft_shared', 'submitted', 'withdrawn', 'unlisted', 'milestone_submitted'])
+const TEAM_EVENTS: ReadonlySet<string> = new Set<ProjectActivityEvent>(['draft_shared', 'draft_unshared', 'submitted', 'withdrawn', 'unlisted', 'milestone_submitted'])
 const NO_ACTOR: ReadonlySet<string> = new Set<ProjectActivityEvent>(['replaced'])
 
 export type ProjectActivityInput = {

@@ -5,9 +5,10 @@ import { afterEach, beforeEach, test, vi } from 'vitest'
 import { HackathonView } from '@/app/(site)/events/_components/hackathon/hackathon-view'
 import { formatEventRange } from '@/lib/dates'
 
-// The unrelated participant controls require the Next router and server actions.
+// The participant controls require the Next router and server actions.
 vi.mock('@/app/(site)/events/_components/hackathon/participant-buttons', () => ({
   LeaveHackathonButton: () => null,
+  StopSharingDraftButton: ({ projectId }: { projectId: string }) => createElement('button', { 'data-project': projectId }, 'Stop sharing'),
   WithdrawSubmissionButton: () => null,
 }))
 
@@ -35,9 +36,9 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-function render(overrides: Partial<ViewProps['h']>, signedIn = false) {
+function render(overrides: Partial<ViewProps['h']>, signedIn = false, sharedDrafts: ViewProps['sharedDrafts'] = []) {
   return renderToStaticMarkup(createElement(HackathonView, {
-    event, h: { ...hackathon, ...overrides }, signedIn, mine: [], share: null,
+    event, h: { ...hackathon, ...overrides }, signedIn, mine: [], sharedDrafts, share: null,
   }))
 }
 
@@ -76,4 +77,14 @@ test.each([
   ['active', 'Submissions are closed. Results are coming.'],
 ] as const)('signed-in %s registration status takes precedence over a closed and full event', (registration, message) => {
   assertUnavailable(render({ registration, joined: registration === 'active', registrationClosesAt: now, maxParticipants: 2 }, true), message)
+})
+
+test('a shared draft can be managed when registration and submissions are closed', () => {
+  const html = render({ registration: 'withdrawn', registrationClosesAt: now }, true, [
+    { projectId: 'draft-id', project: { slug: 'fixture-draft', currentVersion: { name: 'Fixture Draft' } } },
+  ])
+  assertUnavailable(html, 'Registration is closed.')
+  assert.match(html, /aria-label="Your shared draft: Fixture Draft"/)
+  assert.match(html, /data-project="draft-id">Stop sharing/)
+  assert.doesNotMatch(html, /Submit your project/)
 })

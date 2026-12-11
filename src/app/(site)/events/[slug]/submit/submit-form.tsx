@@ -23,6 +23,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useActionToast } from '@/hooks/use-action-toast'
 import { PROJECT_MATURITY, type ProjectMaturity } from '@/lib/project-maturity'
 import { cn } from '@/lib/utils'
+import { StopSharingDraftButton } from '../../_components/hackathon/participant-buttons'
 
 type ProjectOption = { id: string; slug: string; name: string; tagline: string; imageUrl: string | null; maturity: string | null; versionNumber: number; sealed: boolean; members: number; submittedVersion: number | null; missing: string[] }
 
@@ -140,9 +141,12 @@ export function SubmitForm(props: {
         setPreview({ confirmation: props.confirmation, name: project.name, number: project.versionNumber, teamNames: props.teamNames, links: props.projectLinks })
       }}
     >
-      {project && <div role="status" className="rounded-lg border border-line p-4 text-sm">
-        <p className="font-medium text-fg-heading">{submissionStatusLabel(props.submissionStatus, props.submittedAtLabel)}</p>
-        {props.draftShared && <p className="mt-1 text-fg-muted">Shared with organisers only. Judges cannot see this draft.</p>}
+      {project && <div className="rounded-lg border border-line p-4 text-sm">
+        <div role="status">
+          <p className="font-medium text-fg-heading">{submissionStatusLabel(props.submissionStatus, props.submittedAtLabel)}</p>
+          {props.draftShared && <p className="mt-1 text-fg-muted">Shared with organisers only. Judges cannot see this draft.</p>}
+        </div>
+        {props.draftShared && <StopSharingDraftButton hackathonId={props.hackathonId} projectId={projectId} name={project.name} disabled={pending} />}
       </div>}
       <fieldset>
         <div className="mb-3 flex items-center justify-between gap-3">
@@ -256,7 +260,7 @@ export function SubmitForm(props: {
         <Button ref={submitButton} type="submit" size="lg" disabled={pending || !props.confirmation || !!project?.missing.length || props.submissionStatus === 'disqualified'}>{props.submittedVersion ? 'Update submission' : 'Submit project'}</Button>
         {project && !props.submissionStatus && !props.draftShared && (
           <ConfirmButton destructive={false} disabled={pending} size="default"
-            message="Share this project's current version and team with the organisers? They can see later edits until you submit. This does not submit the project."
+            message="Share this project's current version and team with the organisers? They can see later edits until you submit or stop sharing. This does not submit the project."
             onConfirm={() => void run(() => saveHackathonDraft({ hackathonId: props.hackathonId, projectId }), 'Draft shared. Your project is not submitted.')}>
             Share draft with organisers
           </ConfirmButton>

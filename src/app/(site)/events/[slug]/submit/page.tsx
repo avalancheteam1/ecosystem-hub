@@ -60,7 +60,7 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
     prisma.formField.findMany({ where: { stageId: stage.id }, orderBy: { order: 'asc' } }),
     projectId ? getTeamRegistrations(h.id, projectId) : null,
     projectId ? listPendingTeamInvites(projectId, user.id) : [],
-    projectId && !submission ? prisma.hackathonProject.findUnique({ where: { hackathonId_projectId: { hackathonId: h.id, projectId } }, select: { projectId: true } }) : null,
+    projectId && !submission ? prisma.hackathonSharedDraft.findUnique({ where: { hackathonId_projectId: { hackathonId: h.id, projectId } }, select: { projectId: true } }) : null,
   ])
   // Told up front, with names - not as an error after the whole form is filled in.
   const issues = team ? teamIssues({ ...team, teamSizeMin: h.teamSizeMin, teamSizeMax: h.teamSizeMax }) : { blockers: [], warnings: [] }

@@ -46,7 +46,7 @@ model Hackathon {
   fields       FormField[]
   participants Participant[]
   submissions  Submission[]
-  draftProjects HackathonProject[]
+  draftProjects HackathonSharedDraft[]
 
   @@map("hackathons")
 }
@@ -306,7 +306,7 @@ model Award {
 }
 
 /// A project explicitly shared with the organisers before it becomes a submission.
-model HackathonProject {
+model HackathonSharedDraft {
   hackathonId String
   hackathon   Hackathon @relation(fields: [hackathonId], references: [id], onDelete: Cascade)
   projectId   String
