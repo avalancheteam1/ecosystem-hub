@@ -86,7 +86,7 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-44">
                   {filters.map(({ href, label, active }) => (
-                    <DropdownMenuItem key={href} asChild className="min-h-10">
+                    <DropdownMenuItem key={href} asChild className="min-h-11">
                       <Link href={href} aria-current={active ? 'true' : undefined}>
                         <Check aria-hidden className={active ? undefined : 'invisible'} /> {label}
                       </Link>

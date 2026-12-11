@@ -1,7 +1,6 @@
 import 'server-only'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
-import { independentReviewerWhere } from '../review-visibility'
 import { draftAnswersSchema, type GrantAnswers } from './schemas'
 import { canActOnGrant, grantMilestoneState, milestoneChanged, OPEN_GRANT_STATUSES, type GrantStatus } from './rules'
 import { getSubmittedGrantProject } from './applicant-queries'
@@ -129,6 +128,10 @@ export async function getApplicantGrant(userId: string, id: string) {
 }
 
 type ReviewScope = { reviewerId: string; stage?: GrantReviewStage; status?: GrantStatus; q?: string; batch?: string }
+
+function independentReviewerWhere(reviewerId: string): Prisma.GrantApplicationWhereInput {
+  return { applicantId: { not: reviewerId }, project: { members: { none: { userId: reviewerId } } } }
+}
 
 function reviewWhere({ reviewerId, stage, status, q, batch }: ReviewScope): Prisma.GrantApplicationWhereInput {
   const contains = q?.replaceAll('\0', '').replace(/[\\%_]/g, '\\$&')

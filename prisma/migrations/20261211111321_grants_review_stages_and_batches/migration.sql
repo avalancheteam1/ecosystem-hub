@@ -48,4 +48,21 @@ FOR EACH ROW EXECUTE FUNCTION set_grant_review_batch();
 -- CreateIndex
 CREATE INDEX "grant_applications_reviewBatchStart_submittedAt_idx" ON "grant_applications"("reviewBatchStart" DESC, "submittedAt" DESC);
 
+-- Legacy Audit readers query only audit_logs. Keep private shortlist history
+-- in its own table so mixed deployments and binary rollbacks cannot expose it.
+CREATE TABLE "grant_shortlist_audits" (
+    "id" TEXT NOT NULL,
+    "applicationId" TEXT NOT NULL,
+    "actorId" TEXT,
+    "shortlisted" BOOLEAN NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "grant_shortlist_audits_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "grant_shortlist_audits_applicationId_fkey" FOREIGN KEY ("applicationId") REFERENCES "grant_applications"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "grant_shortlist_audits_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+
+CREATE INDEX "grant_shortlist_audits_applicationId_idx" ON "grant_shortlist_audits"("applicationId");
+CREATE INDEX "grant_shortlist_audits_actorId_idx" ON "grant_shortlist_audits"("actorId");
+CREATE INDEX "grant_shortlist_audits_createdAt_idx" ON "grant_shortlist_audits"("createdAt");
+
 COMMIT;

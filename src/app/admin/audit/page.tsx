@@ -1,13 +1,12 @@
 import type { Metadata } from 'next'
-import { grantShortlistAuditVisibility } from '@/app/(site)/grants/review-visibility'
 import { DataTable } from '@/components/data-table'
 import { FilterChip } from '@/components/filter-chip'
 import { PageHeader } from '@/components/layout/page-header'
 import { SearchForm } from '@/components/layout/search-form'
 import { Pager } from '@/components/layout/pager'
-import { prisma } from '@/lib/db'
 import { requireSuperAdmin } from '@/lib/guards'
 import { pageParam, textParam } from '@/lib/params'
+import { listAuditEntries } from './_lib/queries'
 
 export const metadata: Metadata = { title: 'Audit log' }
 
@@ -18,23 +17,8 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams
   const type = textParam(sp.type)
   const q = textParam(sp.q)
-  const i = { contains: q, mode: 'insensitive' as const }
-  // ponytail: unindexed ILIKE over the log - fine at this size; add a trigram index if the log grows into millions.
-  const search = q ? { OR: [{ action: i }, { entityType: i }, { entityId: i }, { actor: { is: { OR: [{ name: i }, { email: i }] } } }] } : {}
   const page = pageParam(sp.page)
-  const visibility = await grantShortlistAuditVisibility(id)
-  const where = { AND: [visibility, type ? { entityType: type } : {}, search] }
-  const [rows, types, total] = await Promise.all([
-    prisma.auditLog.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE + 1,
-      include: { actor: { select: { name: true, email: true } } },
-    }),
-    prisma.auditLog.groupBy({ by: ['entityType'], where: visibility, orderBy: { entityType: 'asc' } }),
-    prisma.auditLog.count({ where }),
-  ])
+  const { rows, types, total } = await listAuditEntries(id, { type, q, page, pageSize: PAGE_SIZE })
   const entries = rows.slice(0, PAGE_SIZE)
   return (
     <>
@@ -62,7 +46,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           className: 'align-top',
           cells: {
             when: e.createdAt.toISOString().slice(0, 16).replace('T', ' '),
-            who: e.actor ? e.actor.name : <span className="text-fg-faint">system or deleted user</span>,
+            who: e.actorName ?? <span className="text-fg-faint">system or deleted user</span>,
             action: (
               <>
                 <code>{e.action}</code>
