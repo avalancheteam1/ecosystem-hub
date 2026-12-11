@@ -60,7 +60,7 @@ export const submitToStage = action(
       await tx.$queryRaw`SELECT id FROM project_versions WHERE id = ${project.currentVersionId} FOR UPDATE`
       const current = await tx.projectVersion.findUniqueOrThrow({ where: { id: project.currentVersionId } })
       if (!matchesSubmissionConfirmation(current, team, confirmation)) throw new ActionError('The project or team changed. Reload and confirm the current version before submitting.')
-      const missing = missingForSubmission(current)
+      const missing = missingForSubmission(current, h.optionalProjectFields)
       if (missing.length) throw new ActionError(`Complete your project first - missing: ${missing.join(', ')}`)
       await tx.$queryRaw`SELECT id FROM hackathon_submissions WHERE "hackathonId" = ${hackathonId} AND "projectId" = ${projectId} FOR UPDATE`
       const [submission, participants, clash] = await Promise.all([
