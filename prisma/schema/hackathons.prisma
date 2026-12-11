@@ -315,5 +315,5 @@ model HackathonSharedDraft {
 
   @@id([hackathonId, projectId])
   @@index([projectId])
-  @@map("hackathon_projects")
+  @@map("hackathon_shared_drafts")
 }
