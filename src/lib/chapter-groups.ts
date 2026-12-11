@@ -7,7 +7,7 @@ import { chapterGroupSlug } from '@/lib/groups'
 import { logger } from '@/lib/logger'
 import { PORTAL_URL } from '@/lib/portal-url'
 
-/** Create/rename the automatic group of each (live) chapter. Never deletes (keeps stats history). */
+/** Create/rename the automatic group of each chapter (live, pre, planned). Never deletes (keeps stats history). */
 export async function ensureChapterGroups(chapters: { slug: string; name: string }[]): Promise<void> {
   if (!chapters.length) return
   const existing = await prisma.group.findMany({ select: { id: true, slug: true, name: true, portalChapterSlug: true } })
@@ -28,15 +28,24 @@ export async function ensureChapterGroups(chapters: { slug: string; name: string
   }
 }
 
-/** Public chapter directory (anonymous) for chapter groups (chapter-groups-sync job). Throws on failure. */
+/**
+ * Portal chapter directory for chapter groups (chapter-groups-sync job). With MEMBER_PORTAL_API_KEY
+ * (needs scope `chapters:read:all`) it holds live, pre and planned chapters, so a member whose primary
+ * chapter isn't live yet still has a group; without the key, live only. Never archived. Throws on failure.
+ */
 export async function listPortalChapters(): Promise<{ slug: string; name: string }[]> {
-  const res = await fetch(`${PORTAL_URL}/api/v1/chapters`, { signal: AbortSignal.timeout(10_000) })
+  const key = process.env.MEMBER_PORTAL_API_KEY
+  const res = await fetch(`${PORTAL_URL}/api/v1/chapters`, {
+    headers: key ? { authorization: `Bearer ${key}` } : {},
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10_000),
+  })
   if (!res.ok) throw new Error(`Member portal answered ${res.status}`)
   const body = z.object({ data: z.array(z.object({ slug: z.string(), name: z.string() })) }).parse(await res.json())
   return body.data
 }
 
-/** Mirror the public chapter directory into chapter groups. Throws on failure. */
+/** Mirror the portal chapter directory into chapter groups. Throws on failure. */
 export async function syncChapterGroups(): Promise<{ chapters: number }> {
   const chapters = await listPortalChapters()
   await ensureChapterGroups(chapters)
