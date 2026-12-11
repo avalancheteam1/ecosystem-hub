@@ -57,6 +57,10 @@ model GrantMilestone {
   deliverable        String            @default("")
   /// Calendar day `YYYY-MM-DD`
   targetDate         String?
+  /// Null on legacy applications. False marks a milestone included without a request for funding.
+  fundingRequested   Boolean?
+  /// Submitted USD amount or the applicant’s unfinished draft input.
+  requestedAmount    String?
   deliveries         GrantDelivery[]
 
   @@unique([applicationId, position])

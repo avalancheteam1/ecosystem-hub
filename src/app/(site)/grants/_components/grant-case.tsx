@@ -28,11 +28,17 @@ function LinkValue({ value, label, x = false, allowHandle = false }: { value: st
   )
 }
 
+const optionalAnswers = new Set(['demoInstructions', 'expectedOutcome', 'fit', 'traction', 'telegram', 'extraUrl'])
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
+
 const caseFields = [
   ['requestedAmount', 'Requested amount (USD)'],
   ['fundingUse', 'Use of funding', 'markdown'],
   ['fit', 'Why this project is a good fit', 'markdown'],
   ['demoUrl', 'Working demo', 'link'],
+  ['demoInstructions', 'How to try the demo', 'markdown'],
+  ['expectedOutcome', 'Expected outcome', 'markdown'],
+  ['traction', 'Current usage or traction', 'markdown'],
   ['xContact', 'X contact', 'x'],
   ['telegram', 'Telegram', 'link'],
   ['extraUrl', 'Additional link', 'link'],
@@ -83,7 +89,7 @@ export function GrantCaseDetails({ grant, staff = false, canAct, deliveryReviewe
         <>
           <SectionCard title="Application details" className="@container">
             <dl className="grid gap-x-6 gap-y-4 @sm:grid-cols-2 @2xl:grid-cols-3">
-              {caseFields.map(([key, title, link]) => (grant.answers[key] || key !== 'telegram' && key !== 'extraUrl') && (
+              {caseFields.map(([key, title, link]) => (grant.answers[key] || !optionalAnswers.has(key)) && (key !== 'fit' || !grant.answers.expectedOutcome) && (
                 <div key={key} className="min-w-0">
                   <dt className="text-sm text-fg-muted">{title}</dt>
                   <dd className="mt-1 whitespace-pre-wrap break-words leading-6 text-fg-body">{link === 'markdown' ? <Markdown className="text-fg-body">{grant.answers[key]}</Markdown> : link ? <LinkValue value={grant.answers[key]} label={title} x={link === 'x'} allowHandle={key === 'telegram'} /> : grant.answers[key] || '-'}</dd>
@@ -92,27 +98,32 @@ export function GrantCaseDetails({ grant, staff = false, canAct, deliveryReviewe
             </dl>
           </SectionCard>
           {grant.milestones.length > 0 && (
-            <SectionCard title="Milestones" description={grant.status === 'APPROVED' ? 'The team marks milestones done on the project, with a delivery link; the latest link is reviewed here.' : undefined}>
+            <SectionCard title="Milestones" description={grant.status === 'APPROVED' ? 'The team marks funded milestones done on the project, with a delivery link; the latest link is reviewed here.' : undefined}>
               <ol className="space-y-4">
                 {grant.milestones.map((milestone, index) => {
                   const latest = milestone.evidence[0]
+                  const reviewsDelivery = milestone.fundingRequested !== false
                   return (
                     <li key={milestone.id} className="rounded-lg border border-line p-4">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <h3 className="text-base">{index + 1}. {milestone.title}</h3>
                         <div className="flex flex-wrap items-center gap-2">
-                          {grant.status === 'APPROVED' && <MilestoneStatus status={milestone.state} />}
-                          {!staff && canAct && milestone.live && open && <GrantMilestoneUpdateButton projectId={grant.projectId} milestone={milestone.live} delivered={milestone.evidence.length > 0} />}
+                          {reviewsDelivery && grant.status === 'APPROVED' && <MilestoneStatus status={milestone.state} />}
+                          {reviewsDelivery && !staff && canAct && milestone.live && open && <GrantMilestoneUpdateButton projectId={grant.projectId} milestone={milestone.live} delivered={milestone.evidence.length > 0} />}
                         </div>
                       </div>
+                      {milestone.fundingRequested === false && <p className="mt-1 text-sm text-fg-muted">{milestone.live?.status === 'done' ? 'Completed · evidence only' : 'No funding requested'}</p>}
+                      {milestone.fundingRequested && milestone.requestedAmount && Number.isFinite(Number(milestone.requestedAmount)) && (
+                        <p className="mt-1 text-sm text-fg-body">Requested funding: {usd.format(Number(milestone.requestedAmount))}</p>
+                      )}
                       {milestone.targetDate && <p className="meta mt-1">Target {day(milestone.targetDate)}</p>}
                       {milestone.description && <Markdown className="mt-2 text-fg-muted">{milestone.description}</Markdown>}
-                      {milestone.deliverable && <div className="mt-2"><p className="text-sm text-fg-heading">Deliverable</p><Markdown className="text-fg-body">{milestone.deliverable}</Markdown></div>}
+                      {milestone.deliverable && <div className="mt-2"><p className="text-sm text-fg-heading">{milestone.fundingRequested === null ? 'Deliverable' : 'Deliverable and how we’ll verify it'}</p><Markdown className="text-fg-body">{milestone.deliverable}</Markdown></div>}
                       {milestone.changed && grant.status !== 'DRAFT' && (
                         <p className="mt-2 text-sm text-fg-muted">Edited on the project since it was submitted. The terms above are the submitted ones.</p>
                       )}
                       {milestone.evidence.length > 0 && (
-                        <ol aria-label="Delivery links" className="mt-4 space-y-3 border-t border-line pt-4">
+                        <ol aria-label={reviewsDelivery ? 'Delivery links' : 'Evidence links'} className="mt-4 space-y-3 border-t border-line pt-4">
                           {milestone.evidence.map((evidence) => (
                             <li key={evidence.id} className="space-y-2 border-l border-line pl-3 text-sm">
                               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -137,12 +148,12 @@ export function GrantCaseDetails({ grant, staff = false, canAct, deliveryReviewe
                           ))}
                         </ol>
                       )}
-                      {!staff && canAct && grant.status === 'APPROVED' && (milestone.state === 'PENDING' || milestone.state === 'RETURNED') && (
+                      {reviewsDelivery && !staff && canAct && grant.status === 'APPROVED' && (milestone.state === 'PENDING' || milestone.state === 'RETURNED') && (
                         <p className="mt-4 text-sm text-fg-muted">
                           {milestone.state === 'RETURNED' ? 'Use Update to add a newer delivery link.' : 'When it’s done, use Update to set it to Done and add the delivery link.'} It then comes back here for review.
                         </p>
                       )}
-                      {staff && canAct && grant.status === 'APPROVED' && milestone.state === 'SUBMITTED' && latest && (
+                      {reviewsDelivery && staff && canAct && grant.status === 'APPROVED' && milestone.state === 'SUBMITTED' && latest && (
                         <div className="mt-4 border-t border-line pt-4">
                           <DeliveryReviewButtons key={latest.id} id={grant.id} milestoneId={milestone.id} evidenceId={latest.id} position={index + 1} />
                         </div>

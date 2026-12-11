@@ -7,19 +7,21 @@ type ChecklistProps = {
   projectChosen: boolean
   projectLocked: boolean
   answers: GrantAnswers
+  budgetError: string | null
   milestones: { deliverable: string | null }[]
 }
 
-export function ApplicationChecklist({ projectChosen, projectLocked, answers, milestones }: ChecklistProps) {
+export function ApplicationChecklist({ projectChosen, projectLocked, answers, milestones, budgetError }: ChecklistProps) {
   const valid = (field: keyof GrantAnswers) => answerSchema[field].safeParse(answers[field].trim()).success
   const amountValid = valid('requestedAmount')
   const checks = [
     { label: 'Choose a Hub project', target: projectLocked ? undefined : 'grant-project', done: projectChosen, hint: 'Use a project you own or can edit.' },
     { label: 'Link a working demo', target: 'demoUrl', done: valid('demoUrl'), hint: 'Share an HTTP or HTTPS link reviewers can open.' },
     { label: 'Explain what you’ll fund', target: amountValid ? 'fundingUse' : 'requestedAmount', done: amountValid && valid('fundingUse'), hint: 'Ask for $1 to $10,000 and say what the money will help you deliver.' },
-    { label: 'Show why your project fits', target: 'fit', done: valid('fit'), hint: 'Explain who benefits and why this work matters to Avalanche.' },
+    { label: 'Explain how to try the demo', target: 'demoInstructions', done: valid('demoInstructions'), hint: 'Tell reviewers what to try and what they should see.' },
+    { label: 'Describe the expected outcome', target: 'expectedOutcome', done: valid('expectedOutcome'), hint: 'Give one target and say how you’ll verify it.' },
     { label: 'Add your X contact', target: 'xContact', done: valid('xContact'), hint: 'Enter an X handle or profile URL so reviewers can reach you.' },
-    { label: 'Choose your milestones', target: 'grant-milestones', done: milestones.length > 0 && milestones.every((m) => m.deliverable?.trim()), hint: 'Pick 1–3 milestones of your project, each with a deliverable a reviewer can verify.' },
+    { label: 'Choose funded milestones and allocate the budget', target: 'grant-milestones', done: !budgetError && milestones.every((m) => m.deliverable?.trim()), hint: budgetError ?? 'Each milestone needs a deliverable a reviewer can verify.' },
   ]
   const done = checks.filter((step) => step.done).length
   const next = checks.find((step) => !step.done)

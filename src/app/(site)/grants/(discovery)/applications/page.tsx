@@ -4,6 +4,7 @@ import { DataTable } from '@/components/data-table'
 import { Button } from '@/components/ui/button'
 import { requireUser } from '@/lib/guards'
 import { GrantStatusPill } from '../../_components/grant-status'
+import { grantSubmissionRequirements } from '../../_lib/rules'
 import { listApplicantGrants } from '../../_lib/queries'
 
 export const metadata: Metadata = { title: 'Your Mini Grant applications', robots: { index: false } }
@@ -18,6 +19,7 @@ export default async function ApplicantGrantList() {
         <div>
           <h2 id="your-applications-heading" className="text-3xl tracking-tight">Your Mini Grant applications</h2>
           <p className="mt-2 text-fg-muted">Resume a draft, check a decision, or follow the deliveries of an approved milestone.</p>
+          <p className="mt-2 max-w-2xl text-sm text-fg-muted">{grantSubmissionRequirements}</p>
         </div>
         <Button asChild><Link href="/grants/mini-grants/apply">New application</Link></Button>
       </div>

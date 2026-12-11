@@ -8,7 +8,7 @@ import { prisma } from '@/lib/db'
 import { PROJECT_PROGRAMS, recordProjectActivity, type ProjectActivityEvent } from '@/lib/project-activity'
 import { recordMilestoneDelivery } from '@/lib/project-milestones'
 import { canEditGrant, canReviewGrant, canUpdateGrantVersion, canWithdrawGrant, GRANT_SEAL_NOTE, grantMilestoneState, OPEN_GRANT_STATUSES } from './rules'
-import { completeGrantSchema, draftAnswersSchema, type GrantAnswers, type decideGrantSchema, type grantProjectMilestoneSchema, type reviewDeliverySchema, type saveGrantDraftSchema } from './schemas'
+import { completeGrantSchema, draftAnswersSchema, grantAmountCents, type GrantAnswers, type MilestoneFunding, type decideGrantSchema, type grantProjectMilestoneSchema, type reviewDeliverySchema, type saveGrantDraftSchema } from './schemas'
 import type { z } from 'zod'
 
 type Tx = Prisma.TransactionClient
@@ -37,10 +37,9 @@ async function editableProject(tx: Tx, projectId: string, userId: string) {
 
 /**
  * One open application per project (`OPEN_GRANT_STATUSES`), checked on submission so a private draft can never block
- * teammates. Locks the project so parallel submissions can't both pass.
+ * teammates. The caller locks the project before checking.
  */
-async function requireNoOtherGrant(tx: Tx, projectId: string, ownId: string) {
-  await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId} FOR UPDATE`
+async function requireNoOtherGrant(tx: Tx, projectId: string, ownId: string | undefined) {
   const other = await tx.grantApplication.findFirst({
     where: { projectId, status: { in: [...OPEN_GRANT_STATUSES] }, id: { not: ownId } }, select: { id: true },
   })
@@ -87,21 +86,34 @@ async function pinVersion(tx: Tx, grant: { id: string; projectId: string; submit
 }
 
 function amountCents(answers: GrantAnswers) {
-  return Math.round(Number(answers.requestedAmount) * 100)
+  return grantAmountCents(answers.requestedAmount) ?? 0
 }
 
 /**
  * The application's milestones are the project's: it stores which ones it picked, in order, with their terms as of this
  * save (frozen once submitted). Only the project's own milestones can be picked.
  */
-async function pickedMilestones(tx: Tx, projectId: string, ids: string[], submitting: boolean) {
+async function pickedMilestones(tx: Tx, projectId: string, ids: string[], funding: MilestoneFunding | undefined, request: string, submitting: boolean) {
+  if (submitting) {
+    await tx.$queryRaw`SELECT id FROM project_milestones WHERE "projectId" = ${projectId} AND id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`
+  }
+  const funded = new Map(funding?.map(({ milestoneId, amount }) => [milestoneId, amount]))
   const rows = await tx.projectMilestone.findMany({ where: { id: { in: ids } } })
   return ids.map((id, position) => {
     const m = rows.find((row) => row.id === id)
     if (m && m.projectId !== projectId) throw new ForbiddenError('Milestone not found')
     if (!m) throw new ActionError(`Milestone ${position + 1} was deleted on the project: reload and choose again`)
     if (submitting && m.status === 'dropped') throw new ActionError(`Milestone ${position + 1} was dropped on the project: remove it or choose another`)
-    return { position, projectMilestoneId: m.id, title: m.title, description: m.description ?? '', deliverable: m.deliverable ?? '', targetDate: m.targetDate }
+    const requested = funded.get(id)
+    if (submitting && requested !== undefined && m.status !== 'planned' && m.status !== 'in_progress') {
+      throw new ActionError(`Milestone ${position + 1} is already complete and can only be included as evidence`)
+    }
+    if (submitting && !m.deliverable?.trim()) throw new ActionError(`Milestone ${position + 1} needs a deliverable: edit it and explain how we can verify it`)
+    return {
+      position, projectMilestoneId: m.id, title: m.title, description: m.description ?? '', deliverable: m.deliverable ?? '', targetDate: m.targetDate,
+      fundingRequested: funding ? requested !== undefined : null,
+      requestedAmount: submitting && funded.size === 1 && requested !== undefined ? request : requested ?? null,
+    }
   })
 }
 
@@ -138,8 +150,10 @@ async function saveApplication(tx: Tx, input: z.infer<typeof saveGrantDraftSchem
   const existing = input.id ? await lockApplication(tx, input.id, actorId) : null
   if (existing && !canEditGrant(existing.status)) throw new ActionError('This application cannot be edited')
   if (existing?.submittedAt && existing.projectId !== input.projectId) throw new ActionError('You cannot change projects after submitting')
+  if (submitting) await tx.$queryRaw`SELECT id FROM projects WHERE id = ${input.projectId} FOR UPDATE`
   const versionId = await editableProject(tx, input.projectId, actorId)
-  const milestones = await pickedMilestones(tx, input.projectId, input.milestones, submitting)
+  if (submitting) await requireNoOtherGrant(tx, input.projectId, existing?.id)
+  const milestones = await pickedMilestones(tx, input.projectId, input.milestones, input.funding, input.answers.requestedAmount, submitting)
   const data = { projectId: input.projectId, answers: input.answers }
   if (existing) await tx.grantMilestone.deleteMany({ where: { applicationId: existing.id } })
   const grant = existing
@@ -158,13 +172,15 @@ export function writeGrantDraft(input: z.infer<typeof saveGrantDraftSchema>, act
 
 export async function writeGrantSubmission(input: z.infer<typeof saveGrantDraftSchema>, actorId: string) {
   const parsed = completeGrantSchema.safeParse(input)
-  if (!parsed.success) throw new ActionError('Complete the required application fields and add one to three milestones before submitting')
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    throw new ActionError(issue?.path[0] === 'funding' && issue.code === 'custom'
+      ? issue.message
+      : 'Complete the required application fields and add one to three milestones before submitting')
+  }
   return grantTransaction(async (tx, audits) => {
     const { grant, versionId } = await saveApplication(tx, { ...input, ...parsed.data }, actorId, true)
     const { id } = grant
-    const incomplete = (await tx.grantMilestone.findMany({ where: { applicationId: id }, orderBy: { position: 'asc' } })).findIndex((m) => !m.deliverable.trim())
-    if (incomplete !== -1) throw new ActionError(`Milestone ${incomplete + 1} needs a deliverable: edit it and describe what you will ship`)
-    await requireNoOtherGrant(tx, grant.projectId, id)
     const { now, sealed } = await pinVersion(tx, grant, versionId, actorId, audits)
     const updated = await tx.grantApplication.update({ where: { id }, data: { status: 'SUBMITTED', submittedAt: now, projectVersionId: versionId } })
     if (grant.projectVersionId && grant.projectVersionId !== versionId) await activity(tx, grant, actorId, 'replaced')
@@ -223,12 +239,12 @@ export function writeGrantDeliveryReview(input: z.infer<typeof reviewDeliverySch
     await requireIndependentReviewer(tx, grant, actorId)
     const milestone = await tx.grantMilestone.findFirst({
       where: { id: milestoneId, applicationId: id },
-      select: {
+      select: { fundingRequested: true,
         deliveries: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: { status: true, evidenceId: true } },
         projectMilestone: { select: { status: true, evidence: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: { id: true, createdAt: true } } } },
       },
     })
-    if (!milestone?.projectMilestone) throw new ForbiddenError('Milestone not found')
+    if (!milestone?.projectMilestone || milestone.fundingRequested === false) throw new ForbiddenError('Milestone not found')
     const evidence = milestone.projectMilestone.evidence[0]
     if (grant.status !== 'APPROVED' || evidence?.id !== evidenceId || grantMilestoneState(milestone.deliveries[0], evidence, milestone.projectMilestone.status === 'done') !== 'SUBMITTED') throw new ActionError(STALE)
     const delivery = await tx.grantDelivery.create({ data: { milestoneId, evidenceId, status: outcome, note, internalNote: internalNote || null, reviewerId: actorId } })

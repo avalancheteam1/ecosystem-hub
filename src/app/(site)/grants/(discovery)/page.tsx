@@ -16,10 +16,10 @@ export const metadata: Metadata = {
 }
 
 const steps = [
-  ['Prepare your Hub project', 'Choose a project you own or can edit and have a working demo link ready.'],
-  ['Propose your milestones', 'Explain why your project is a good fit for a Mini Grant, how much funding you are requesting, and what you plan to deliver.'],
+  ['Prepare your Hub project', 'Choose a project you own or can edit and have a working demo and short instructions ready.'],
+  ['Propose your milestones', 'Set a measurable outcome, choose at least one milestone with work still to do, and split the request if you’re funding more than one.'],
   ['Check your application', 'Open Your Mini Grant applications from the account menu to follow the review and see any next steps. Your submission uses a saved version of your project, so later project edits do not change it.'],
-  ['Show what you delivered', 'If your application is approved, set each milestone to Done on your project and add the delivery link. Reviewers verify each milestone separately and can ask for a newer link.'],
+  ['Show what you delivered', 'If your application is approved, set each funded milestone to Done on your project and add the delivery link. Reviewers verify each funded milestone separately and can ask for a newer link.'],
 ]
 
 function ProgramArtwork({ src, status, open = false, action }: { src: string; status: string; open?: boolean; action?: ReactNode }) {

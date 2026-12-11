@@ -26,8 +26,8 @@ function nextStep(grant: GrantCase) {
     case 'REJECTED': return 'The Grants team did not approve this application. See their note below.'
     case 'WITHDRAWN': return 'This application is no longer in review. You can save private edits and resubmit it when you are ready.'
     case 'APPROVED': {
-      if (grant.milestones.every((milestone) => milestone.state === 'VERIFIED')) return 'The Grants team has verified all your milestones.'
-      if (grant.milestones.some((milestone) => milestone.state === 'PENDING' || milestone.state === 'RETURNED')) return 'Mark each milestone done on your project with its delivery link as you finish it. Check for reviewer notes on any returned milestone.'
+      if (grant.milestones.filter((milestone) => milestone.fundingRequested !== false).every((milestone) => milestone.state === 'VERIFIED')) return 'The Grants team has verified all your funded milestones.'
+      if (grant.milestones.some((milestone) => milestone.fundingRequested !== false && (milestone.state === 'PENDING' || milestone.state === 'RETURNED'))) return 'Mark each funded milestone done on your project with its delivery link as you finish it. Check for reviewer notes on any returned milestone.'
       return 'The Grants team is reviewing your delivery links. No action is needed right now.'
     }
   }
@@ -98,6 +98,8 @@ export default async function ApplicantGrantPage({ params }: { params: Promise<{
           answers: grant.answers,
           // Milestones deleted from the project since the last save drop out.
           milestones: grant.milestones.flatMap(({ projectMilestoneId, live }) => live && projectMilestoneId ? [projectMilestoneId] : []),
+          funding: Object.fromEntries(grant.milestones.flatMap(({ projectMilestoneId, fundingRequested, requestedAmount }) =>
+            projectMilestoneId && fundingRequested !== null ? [[projectMilestoneId, fundingRequested ? requestedAmount ?? '' : null]] : [])),
           resubmit: grant.status === 'CHANGES_REQUESTED' || grant.status === 'WITHDRAWN',
           versionNumber: grant.currentVersion?.number,
         }} />
