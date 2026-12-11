@@ -2,8 +2,8 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Check, ChevronDown } from 'lucide-react'
 import { GrantStatusPill } from '@/app/(site)/grants/_components/grant-status'
-import { getGrantReviewStageCounts, GRANT_REVIEW_PAGE_SIZE, listReviewGrants } from '@/app/(site)/grants/_lib/queries'
-import { GRANT_REVIEW_STAGES, GRANT_REVIEW_STATUSES, grantReviewParams, grantReviewStageLabels, type ReviewParams } from '@/app/(site)/grants/_lib/review'
+import { getGrantReviewStageCounts, GRANT_REVIEW_PAGE_SIZE, listGrantReviewBatches, listReviewGrants } from '@/app/(site)/grants/_lib/queries'
+import { GRANT_REVIEW_STAGES, GRANT_REVIEW_STATUSES, grantReviewBatch, grantReviewBatchStart, grantReviewParams, grantReviewStageLabels, type ReviewParams } from '@/app/(site)/grants/_lib/review'
 import { grantStatusLabels } from '@/app/(site)/grants/_lib/rules'
 import { DataTable } from '@/components/data-table'
 import { FilterChip } from '@/components/filter-chip'
@@ -23,22 +23,27 @@ export const metadata: Metadata = { title: 'Grants' }
 
 export default async function StaffGrantList({ searchParams }: { searchParams: Promise<ReviewParams> }) {
   const reviewer = await requirePermission('grants.review')
-  const { stage, status, q, page } = grantReviewParams(await searchParams)
-  const [{ rows, total }, counts] = await Promise.all([
-    listReviewGrants({ reviewerId: reviewer.id, stage, status, q, page }),
-    getGrantReviewStageCounts(reviewer.id, q),
+  const { stage, status, q, batch, page } = grantReviewParams(await searchParams)
+  const [{ rows, total }, counts, batches] = await Promise.all([
+    listReviewGrants({ reviewerId: reviewer.id, stage, status, q, batch, page }),
+    getGrantReviewStageCounts(reviewer.id, q, batch),
+    listGrantReviewBatches(),
   ])
-  const filtersForPage = { stage: stage === 'applications' ? undefined : stage, status, q }
+  const filtersForPage = { stage: stage === 'applications' ? undefined : stage, status, q, batch }
   const params = { ...filtersForPage, page: page > 1 ? String(page) : undefined }
-  function filterHref(filter?: string) {
+  const batchStart = grantReviewBatchStart(batch)
+  const batchLabel = batchStart === undefined ? 'All batches' : grantReviewBatch(batchStart).label
+  function filterHref(statusFilter?: string, batchFilter?: string) {
     const query = new URLSearchParams()
     if (q) query.set('q', q)
-    if (filter) query.set('status', filter)
+    if (filtersForPage.stage) query.set('stage', filtersForPage.stage)
+    if (statusFilter) query.set('status', statusFilter)
+    if (batchFilter) query.set('batch', batchFilter)
     return query.size ? `/admin/grants?${query}` : '/admin/grants'
   }
   const filters = [undefined, ...GRANT_REVIEW_STATUSES].map((filter) => ({
     label: filter ? grantStatusLabels[filter] : 'All',
-    href: filterHref(filter),
+    href: filterHref(filter, batch),
     active: filter === status,
   }))
 
@@ -50,6 +55,7 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
           const query = new URLSearchParams()
           if (item !== 'applications') query.set('stage', item)
           if (q) query.set('q', q)
+          if (batch) query.set('batch', batch)
           return (
             <Link
               key={item}
@@ -64,8 +70,8 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
         })}
       </nav>
       <div className="@container mb-4">
-        <div className="flex items-center gap-2 sm:gap-3">
-          <SearchForm q={q} placeholder="Search project or applicant" keep={{ ...(status && { status }), ...(filtersForPage.stage && { stage: filtersForPage.stage }) }} className="mb-0 min-w-0 flex-1 max-w-none" />
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <SearchForm q={q} placeholder="Search project or applicant" keep={{ ...(status && { status }), ...(batch && { batch }), ...(filtersForPage.stage && { stage: filtersForPage.stage }) }} className="mb-0 min-w-0 max-w-none flex-1 basis-56" />
           {stage === 'applications' && <>
             <nav aria-label="Filter by application status" className="hidden shrink-0 items-center gap-2 whitespace-nowrap @min-[56rem]:flex">
               {filters.map(({ href, label, active }) => <FilterChip key={href} href={href} active={active}>{label}</FilterChip>)}
@@ -90,16 +96,33 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
               </DropdownMenu>
             </div>
           </>}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" aria-label={`Review batch: ${batchLabel}`} className="min-h-11 shrink-0 px-3 sm:px-4">
+                {batch ? `Batch: ${batchLabel}` : batchLabel}<ChevronDown aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="max-h-72 min-w-44 overflow-y-auto">
+              {[{ value: undefined, label: 'All batches' }, ...batches].map(({ value, label }) => (
+                <DropdownMenuItem key={label} asChild className="min-h-11">
+                  <Link href={filterHref(status, value)} aria-current={value === batch ? 'true' : undefined}>
+                    <Check aria-hidden className={value === batch ? undefined : 'invisible'} /> {label}
+                  </Link>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
       <DataTable
         id="admin-grants"
         total={total}
         noun={['application', 'applications']}
-        empty={total > 0 ? 'No applications on this page.' : q || status ? 'No applications match these filters.' :
+        empty={total > 0 ? 'No applications on this page.' : q || status || batch ? 'No applications match these filters.' :
           stage === 'shortlist' ? 'No shortlisted applications yet.' : stage === 'winners' ? 'No approved applications yet.' : 'No submitted applications yet.'}
         columns={[
           { key: 'project', label: 'Project', hideable: false },
+          { key: 'batch', label: 'Review batch' },
           { key: 'applicant', label: 'Applicant' },
           { key: 'status', label: 'Status' },
           { key: 'submitted', label: 'Submitted (UTC)' },
@@ -109,6 +132,7 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
           label: grant.projectName,
           cells: {
             project: <Link href={withFrom(`/admin/grants/applications/${grant.id}`, params)} className="text-fg-heading hover:underline">{grant.projectName}</Link>,
+            batch: <span className="whitespace-nowrap">{grant.batch.label}</span>,
             applicant: grant.applicantName,
             status: (
               <div className="flex flex-wrap items-center gap-2">
