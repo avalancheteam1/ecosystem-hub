@@ -215,8 +215,17 @@ export async function listSubmissions(hackathonId: string, q?: string, filters: 
     orderBy: { createdAt: 'asc' },
     include: {
       project: { include: { currentVersion: { select: { name: true, shortDescription: true } }, members: { include: { user: { select: { name: true, email: true } } } } } },
-      entries: { orderBy: { submittedAt: 'asc' }, select: { stageId: true, advancedAt: true, projectVersion: { select: { number: true, maturity: true } } } },
+      entries: { orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }], select: { stageId: true, advancedAt: true, teamSnapshot: true, projectVersion: { select: { number: true, maturity: true } } } },
     },
+  })
+}
+
+/** Recent correction reasons for the organiser view, after getManagedHackathon checks access. */
+export async function listTeamCorrections(hackathonId: string, projectId: string) {
+  return prisma.projectActivity.findMany({
+    where: { projectId, program: 'hackathon', targetId: hackathonId, event: 'team_corrected' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20,
+    select: { id: true, createdAt: true, targetName: true, reason: true },
   })
 }
 

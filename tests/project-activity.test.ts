@@ -19,6 +19,11 @@ test('teamActivityView: an internal reason never reaches the team', () => {
   assert.equal(teamActivityView(row({ event: 'rejected', reason: 'Looks like a rug', reasonInternal: true }), names).reason, null)
 })
 
+test('teamActivityView: a submitted team correction names the organisers without showing the reason', () => {
+  const correction = row({ program: 'hackathon', event: 'team_corrected', reason: 'Correct the submitted roster', reasonInternal: true })
+  assert.deepEqual(teamActivityView(correction, names), { event: 'Submitted team corrected', program: 'Hackathon', by: 'the organisers', reason: null })
+})
+
 test('teamActivityView: unknown keys fall back to the raw value', () => {
   assert.deepEqual(teamActivityView(row({ program: 'grant', event: 'funded', actorId: null }), names), { event: 'funded', program: 'grant', by: null, reason: null })
   assert.equal(teamActivityView(row({ event: 'toString' }), names).event, 'toString') // no prototype keys
@@ -46,5 +51,5 @@ test('activityHref: a Mini Grants application links only for its applicant', () 
 
 test('registries: persisted keys stay', () => {
   for (const k of ['hackathon', 'tooling']) assert.ok(k in PROJECT_PROGRAMS)
-  for (const k of ['submitted', 'approved', 'replaced', 'rejected', 'removed', 'withdrawn', 'unlisted', 'advanced', 'unadvanced', 'disqualified', 'reinstated']) assert.ok(k in PROJECT_ACTIVITY_EVENTS)
+  for (const k of ['submitted', 'approved', 'replaced', 'rejected', 'removed', 'withdrawn', 'unlisted', 'advanced', 'unadvanced', 'disqualified', 'reinstated', 'team_corrected']) assert.ok(k in PROJECT_ACTIVITY_EVENTS)
 })
