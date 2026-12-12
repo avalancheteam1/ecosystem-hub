@@ -24,6 +24,10 @@ export const PROJECT_ACTIVITY_EVENTS = {
   milestone_submitted: 'Milestone delivery submitted',
   milestone_verified: 'Milestone verified',
   milestone_returned: 'Milestone returned',
+  impact_measure_confirmed: 'Impact measure confirmed',
+  impact_submitted: 'Impact check-in submitted',
+  impact_reviewed: 'Impact check-in reviewed',
+  impact_clarification: 'Impact clarification requested',
   replaced: 'Replaced by a newer version',
   rejected: 'Not approved',
   removed: 'Taken off the list',
@@ -38,7 +42,7 @@ export const PROJECT_ACTIVITY_EVENTS = {
 export type ProjectActivityEvent = keyof typeof PROJECT_ACTIVITY_EVENTS
 
 /** Done by the team itself (their name is shown); `replaced` follows from another event (no one shown); the rest is the program's staff. */
-const TEAM_EVENTS: ReadonlySet<string> = new Set<ProjectActivityEvent>(['draft_shared', 'draft_unshared', 'submitted', 'withdrawn', 'unlisted', 'milestone_submitted'])
+const TEAM_EVENTS: ReadonlySet<string> = new Set<ProjectActivityEvent>(['draft_shared', 'draft_unshared', 'submitted', 'withdrawn', 'unlisted', 'milestone_submitted', 'impact_submitted'])
 const NO_ACTOR: ReadonlySet<string> = new Set<ProjectActivityEvent>(['replaced'])
 
 export type ProjectActivityInput = {

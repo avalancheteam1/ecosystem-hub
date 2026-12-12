@@ -11,6 +11,7 @@ import { requireUser } from '@/lib/guards'
 import { GrantApplicationForm } from '../../_components/application-form'
 import { UpdateGrantVersionButton, WithdrawGrantButton } from '../../_components/case-actions'
 import { GrantCaseDetails, GrantDecisionHistory } from '../../_components/grant-case'
+import { GrantImpactCase } from '../../_components/grant-impact'
 import { GrantStatusPill } from '../../_components/grant-status'
 import { getSubmittedGrantProject } from '../../_lib/applicant-queries'
 import { getApplicantGrant, getGrantProjectMilestones, type GrantCase } from '../../_lib/queries'
@@ -101,7 +102,10 @@ export default async function ApplicantGrantPage({ params }: { params: Promise<{
           resubmit: grant.status === 'CHANGES_REQUESTED' || grant.status === 'WITHDRAWN',
           versionNumber: grant.currentVersion?.number,
         }} />
-      ) : <div className="space-y-5"><GrantCaseDetails grant={grant} canAct /></div>}
+      ) : <div className="space-y-5">
+        <GrantCaseDetails grant={grant} canAct />
+        {grant.status === 'APPROVED' && <GrantImpactCase grantId={grant.id} scope={grant.answers.fundingUse} canWrite={grant.onTeam} />}
+      </div>}
     </div>
   )
 }

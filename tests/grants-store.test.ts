@@ -97,6 +97,80 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     await prisma?.projectMilestone.deleteMany({ where: { projectId: { in: projects } } })
   })
 
+  it('keeps impact drafts and follow-ups private and preserves the measure behind every response', async () => {
+    const sample = await submitted()
+    const { id } = sample
+    const { getGrantImpact } = await import('@/app/(site)/grants/_lib/impact-queries')
+    const measure = {
+      id, loaded: '', confirm: false, agreed: false, title: 'Repeat projects',
+      question: 'How many projects used it twice?', kind: 'NUMBER' as const, unit: 'projects', statuses: [],
+      definition: 'Independent projects with two builds.', window: '30 days', baseline: '0',
+      baselineSource: 'Owner measurement', target90: '2', target180: '2', evidence: 'CI runs', changeReason: '',
+    }
+    await expect(store.writeGrantImpactMeasure(measure, reviewer)).rejects.toThrow('Approve the grant')
+    await store.writeGrantDecision({ ...sample, outcome: 'APPROVED', note: 'Approved.' }, reviewer)
+    await expect(store.writeGrantImpactMeasure(measure, reader)).rejects.toThrow('project you belong to')
+    await store.writeGrantImpactMeasure(measure, reviewer)
+    expect(await getGrantImpact(id, false)).toMatchObject({ measure: null, setup: [], acceptedAt: null, submissions: [], ownerName: null })
+    const staffImpact = await getGrantImpact(id, true)
+    expect(staffImpact.ownerName).toBe(reviewer)
+    const [saved] = staffImpact.setup
+    const loaded = `${saved.id}:${saved.updatedAt.toISOString()}`
+    await expect(store.writeGrantImpactMeasure({ ...measure, confirm: true, agreed: true }, reviewer)).rejects.toThrow('changed since')
+    await store.writeGrantImpactMeasure({ ...measure, loaded, confirm: true, agreed: true }, reviewer)
+    const update = {
+      id, measureId: saved.id, previousId: null, day: 30 as const, value: '0',
+      fromDate: '2020-03-01', throughDate: '2020-03-30', evidenceUrl: 'https://example.test/usage', note: 'No repeat use yet.',
+    }
+    await expect(store.writeGrantImpactSubmission(update, reader)).rejects.toThrow('Application not found')
+    await expect(store.writeGrantImpactSubmission(update, owner)).rejects.toThrow('not open yet')
+    const [first, last] = await grantMilestones(id)
+    for (const [milestone, verifiedOn] of [[first, '2020-02-01'], [last, '2020-03-01']] as const) {
+      const evidence = await addEvidence(milestone.id)
+      await store.writeGrantDeliveryReview({ id, milestoneId: milestone.id, evidenceId: evidence.id, outcome: 'VERIFIED', note: 'Delivered.' }, reviewer)
+      await prisma.grantDelivery.updateMany({ where: { milestoneId: milestone.id }, data: { createdAt: new Date(verifiedOn) } })
+      if (milestone.id === first.id) expect((await getGrantImpact(id, false)).acceptedAt).toBeNull()
+    }
+    expect((await getGrantImpact(id, false)).acceptedAt).toEqual(new Date('2020-03-01'))
+    await expect(store.writeGrantImpactSubmission({ ...update, fromDate: '2020-02-29' }, owner))
+      .rejects.toThrow('The dates covered must start on or after final milestone verification')
+    const attempts = await Promise.allSettled([store.writeGrantImpactSubmission(update, owner), store.writeGrantImpactSubmission(update, owner)])
+    expect(attempts.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected'])
+    const [firstResponse] = (await getGrantImpact(id, true)).submissions
+    const review = { id, submissionId: firstResponse.id, outcome: 'CLARIFICATION' as const, message: 'Please verify the dates.', nextAction: 'Private follow-up.' }
+    await expect(store.writeGrantImpactReview(review, owner)).rejects.toThrow('your own application')
+    await store.writeGrantImpactReview(review, reviewer)
+    expect((await getGrantImpact(id, false)).submissions[0]).toMatchObject({ value: '0', review: { outcome: 'CLARIFICATION', message: review.message } })
+    expect((await getGrantImpact(id, false)).submissions[0].review).not.toHaveProperty('nextAction')
+    const [confirmed] = (await getGrantImpact(id, true)).setup
+    const revision = { ...measure, loaded: `${confirmed.id}:${confirmed.updatedAt.toISOString()}`, confirm: true, agreed: true }
+    await expect(store.writeGrantImpactMeasure(revision, reviewer)).rejects.toThrow('Explain why')
+    await store.writeGrantImpactMeasure({ ...revision, title: 'Repeat deployments', changeReason: 'Measure real deployment usage.' }, reviewer)
+    await expect(store.writeGrantImpactSubmission({ ...update, previousId: firstResponse.id }, owner)).rejects.toThrow('changed since')
+    const newMeasure = (await getGrantImpact(id, false)).measure!
+    await store.writeGrantImpactSubmission({ ...update, measureId: newMeasure.id, previousId: firstResponse.id }, owner)
+    const [newResponse, oldResponse] = (await getGrantImpact(id, true)).submissions
+    expect(newResponse.measure.title).toBe('Repeat deployments')
+    expect(oldResponse.measure.title).toBe('Repeat projects')
+    await expect(store.writeGrantImpactReview(review, reviewer)).rejects.toThrow('changed since')
+    await store.writeGrantImpactReview({ ...review, submissionId: newResponse.id, outcome: 'VERIFIED' }, reviewer)
+    await expect(store.writeGrantImpactSubmission({ ...update, measureId: newMeasure.id, previousId: newResponse.id }, owner)).rejects.toThrow('changed since')
+
+    const departingStaff = await prisma.user.create({
+      data: { id: prefix + '-departing', name: 'Former reviewer', email: prefix + '-departing@example.test' },
+    })
+    try {
+      await prisma.grantImpactMeasure.update({ where: { id: newMeasure.id }, data: { ownerId: departingStaff.id } })
+      await prisma.grantImpactReview.update({ where: { submissionId: newResponse.id }, data: { reviewerId: departingStaff.id } })
+    } finally {
+      await prisma.user.delete({ where: { id: departingStaff.id } })
+    }
+    const afterDeletion = await getGrantImpact(id, true)
+    expect(afterDeletion.ownerName).toBeNull()
+    expect(afterDeletion.submissions[0].review?.outcome).toBe('VERIFIED')
+    expect(await prisma.grantImpactReview.findUnique({ where: { submissionId: newResponse.id } })).toMatchObject({ reviewerId: null })
+  })
+
   it('keeps drafts private and prevents unauthorized reads, edits and submission', async () => {
     expect(await queries.getGrantProjects(owner)).toEqual([expect.objectContaining({ id: projectId, demoLinks: [answers.demoUrl], socials: [{ tag: 'x', url: 'https://x.com/project' }] })])
     expect(await queries.getGrantProjects(reader)).toEqual([])

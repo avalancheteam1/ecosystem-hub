@@ -61,3 +61,55 @@ export const decideGrantSchema = grantIdSchema.extend({ submittedAt, outcome: z.
 export const reviewDeliverySchema = grantIdSchema.extend({ milestoneId: id, evidenceId: id, outcome: z.enum(DELIVERY_OUTCOMES), note, internalNote })
 
 export type GrantAnswers = z.infer<typeof draftAnswersSchema>
+
+export const grantImpactMeasureSchema = grantIdSchema.extend({
+  loaded: draftText(110),
+  confirm: z.boolean(),
+  agreed: z.boolean(),
+  title: draftText(120),
+  question: draftText(200),
+  kind: z.enum(['NUMBER', 'STATUS']),
+  unit: draftText(40),
+  statuses: z.array(requiredText(80)).max(12),
+  definition: draftText(1500),
+  window: draftText(160),
+  baseline: draftText(160),
+  baselineSource: draftText(500),
+  target90: draftText(160),
+  target180: draftText(160),
+  evidence: draftText(500),
+  changeReason: draftText(1000),
+}).superRefine((value, ctx) => {
+  if (!value.confirm) return
+  const required = ['title', 'question', 'definition', 'window', 'baseline', 'baselineSource', 'evidence'] as const
+  for (const field of required) {
+    if (!value[field]) ctx.addIssue({ code: 'custom', path: [field], message: 'Complete this field before confirming the measure' })
+  }
+  if (!value.agreed) ctx.addIssue({ code: 'custom', path: ['agreed'], message: 'Confirm agreement with the grantee first' })
+  if (value.kind === 'NUMBER' && !value.unit) ctx.addIssue({ code: 'custom', path: ['unit'], message: 'Enter the unit of measurement' })
+  if (value.kind === 'STATUS' && (value.statuses.length < 2 || new Set(value.statuses).size !== value.statuses.length)) {
+    ctx.addIssue({ code: 'custom', path: ['statuses'], message: 'Enter at least two distinct statuses' })
+  }
+})
+
+export const grantImpactSubmissionSchema = grantIdSchema.extend({
+  measureId: id,
+  previousId: id.nullable(),
+  day: z.union([z.literal(30), z.literal(90), z.literal(180)]),
+  value: requiredText(80).nullable(),
+  fromDate: day,
+  throughDate: day,
+  evidenceUrl: optionalLink,
+  note,
+}).superRefine((value, ctx) => {
+  if (value.fromDate > value.throughDate) ctx.addIssue({ code: 'custom', path: ['throughDate'], message: 'The end date must be on or after the start date' })
+  if (value.value === null && value.day !== 30) ctx.addIssue({ code: 'custom', path: ['value'], message: 'Report the agreed result for this check-in' })
+  if (value.value !== null && !value.evidenceUrl) ctx.addIssue({ code: 'custom', path: ['evidenceUrl'], message: 'Include a link to the evidence' })
+})
+
+export const grantImpactReviewSchema = grantIdSchema.extend({
+  submissionId: id,
+  outcome: z.enum(['VERIFIED', 'CLARIFICATION']),
+  message: draftText(2000),
+  nextAction: draftText(2000),
+}).refine(({ outcome, message }) => outcome !== 'CLARIFICATION' || Boolean(message), { path: ['message'], message: 'Tell the grantee what to clarify' })

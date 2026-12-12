@@ -3,8 +3,8 @@
 import { revalidatePath } from 'next/cache'
 import { action } from '@/lib/action'
 import { requireFlag } from '@/lib/flag-store'
-import { decideGrantSchema, grantIdSchema, grantProjectMilestoneSchema, reviewDeliverySchema, saveGrantDraftSchema } from './schemas'
-import { writeGrantDecision, writeGrantProjectMilestone, writeGrantDeliveryReview, writeGrantDraft, writeGrantSubmission, writeGrantVersionUpdate, writeGrantWithdrawal } from './store'
+import { decideGrantSchema, grantIdSchema, grantImpactMeasureSchema, grantImpactReviewSchema, grantImpactSubmissionSchema, grantProjectMilestoneSchema, reviewDeliverySchema, saveGrantDraftSchema } from './schemas'
+import { writeGrantDecision, writeGrantImpactMeasure, writeGrantImpactReview, writeGrantImpactSubmission, writeGrantProjectMilestone, writeGrantDeliveryReview, writeGrantDraft, writeGrantSubmission, writeGrantVersionUpdate, writeGrantWithdrawal } from './store'
 
 function refresh(result: { id: string }) {
   revalidatePath('/grants/applications')
@@ -49,4 +49,19 @@ export const decideGrant = action({ schema: decideGrantSchema, permission: 'gran
 export const reviewGrantDelivery = action({ schema: reviewDeliverySchema, permission: 'grants.review' }, async (input, user) => {
   await requireFlag('grants')
   return refresh(await writeGrantDeliveryReview(input, user.id))
+})
+
+export const saveGrantImpactMeasure = action({ schema: grantImpactMeasureSchema, permission: 'grants.review' }, async (input, user) => {
+  await requireFlag('grants')
+  return refresh(await writeGrantImpactMeasure(input, user.id))
+})
+
+export const submitGrantImpact = action({ schema: grantImpactSubmissionSchema, permission: 'user' }, async (input, user) => {
+  await requireFlag('grants')
+  return refresh(await writeGrantImpactSubmission(input, user.id))
+})
+
+export const reviewGrantImpact = action({ schema: grantImpactReviewSchema, permission: 'grants.review' }, async (input, user) => {
+  await requireFlag('grants')
+  return refresh(await writeGrantImpactReview(input, user.id))
 })
