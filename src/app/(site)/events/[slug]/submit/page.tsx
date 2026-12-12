@@ -66,12 +66,12 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
   // Told up front, with names - not as an error after the whole form is filled in.
   const issues = team ? teamIssues({ ...team, teamSizeMin: h.teamSizeMin, teamSizeMax: h.teamSizeMax }) : { blockers: [], warnings: [] }
   return (
-    <div className="container-page max-w-3xl py-14">
+    <div className="container-page py-14">
       <p><Link href={`/events/${slug}`} className="text-fg-muted underline-offset-4 hover:text-fg-heading hover:underline">{event.name}</Link></p>
       <h1 className="mt-2 text-3xl sm:text-4xl">{h.stages.length === 1 ? 'Submit your project' : `Submit to ${stage.name}`}</h1>
       <p className="mt-2 text-fg-muted">Open until {formatEventRange(stage.closesAt, null, h.timezone)}. You can update your submission until then.</p>
-      {stage.descriptionMd && <Markdown className="mt-6">{stage.descriptionMd}</Markdown>}
-      <div className="mt-10 rounded-xl border border-line bg-surface-2 p-6 sm:p-8">
+      {stage.descriptionMd && <Markdown className="mt-6 max-w-3xl">{stage.descriptionMd}</Markdown>}
+      <div className="mt-10">
         <SubmitForm
           key={projectId}
           submitPath={`/events/${slug}/submit`}

@@ -19,7 +19,7 @@ export default async function DraftPage({ params, searchParams }: {
   if (!draft?.project.currentVersion) notFound()
   return (
     <div className="space-y-6">
-      <BackLink href={`/manage/hackathons/${h.id}/drafts${fromParam((await searchParams).from)}`}>Not submitted</BackLink>
+      <BackLink href={`/manage/hackathons/${h.id}/submissions${fromParam((await searchParams).from)}`}>Submissions</BackLink>
       <SectionCard title="Draft, not submitted" description="This is the project's current version. It can change and cannot be judged until submitted.">
         <p className="text-sm">Team: {draft.project.members.map((m) => m.user.name).join(', ')}</p>
       </SectionCard>

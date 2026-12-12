@@ -279,16 +279,15 @@ export async function listMySharedDrafts(hackathonId: string, userId: string) {
 }
 
 /** These reads are organiser-only: the caller must first check access with getManagedHackathon. */
-export async function listManagedDrafts(hackathonId: string, skip: number, take: number) {
-  const where = sharedDraftWhere(hackathonId)
-  const [drafts, total] = await prisma.$transaction([
-    prisma.hackathonSharedDraft.findMany({
-      where, skip, take, orderBy: [{ createdAt: 'desc' }, { projectId: 'asc' }],
-      select: { projectId: true, createdAt: true, project: { select: { currentVersion: { select: { name: true } } } } },
-    }),
-    prisma.hackathonSharedDraft.count({ where }),
-  ])
-  return { drafts, total }
+export async function listManagedDrafts(hackathonId: string, q?: string) {
+  return prisma.hackathonSharedDraft.findMany({
+    where: { ...sharedDraftWhere(hackathonId), ...(q && { AND: { project: { OR: [{ currentVersion: { name: { contains: q, mode: 'insensitive' } } }, { members: { some: { user: userSearchWhere(q) } } }] } } }) },
+    orderBy: [{ createdAt: 'asc' }, { projectId: 'asc' }],
+    select: { projectId: true, createdAt: true, project: { select: {
+      currentVersion: { select: { name: true, maturity: true } },
+      members: { where: { role: { in: TEAM_ROLES } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { user: { select: { name: true } } } },
+    } } },
+  })
 }
 
 export async function getManagedDraft(hackathonId: string, projectId: string) {
