@@ -64,7 +64,7 @@ export async function GrantImpactCase({ grantId, scope, staff = false, canWrite 
         {latest?.confirmedAt ? (
           <details className="rounded-lg border border-line p-3">
             <summary className="min-h-11 cursor-pointer py-2 text-sm">Revise the agreed measure</summary>
-            <ImpactSetupForm key={latest.updatedAt.toISOString()} grantId={grantId} scope={scope} latest={latest} />
+            <ImpactSetupForm key={latest.updatedAt.toISOString()} grantId={grantId} scope={scope} latest={{ ...latest, changeReason: undefined }} />
           </details>
         ) : <ImpactSetupForm key={latest?.updatedAt.toISOString()} grantId={grantId} scope={scope} latest={latest} />}
         {measure && setup.some((item) => item.confirmedAt && item.id !== measure.id) && (
