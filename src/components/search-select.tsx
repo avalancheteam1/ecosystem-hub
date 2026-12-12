@@ -14,7 +14,7 @@ export type SearchSelectOption = { value: string; label: string; icon?: React.Re
  * `onCreate`: offers "Add “<typed text>”" when no option has exactly that label or keyword (extensible lists).
  * `onSearchChange`: the typed text, for adding server-searched options (`matched`).
  */
-export function SearchSelect({ id, value, onChange, options, placeholder = 'Select…', searchPlaceholder = 'Search…', emptyText = 'No matches.', className, onCreate, onSearchChange, label }: {
+export function SearchSelect({ id, value, onChange, options, placeholder = 'Select…', searchPlaceholder = 'Search…', emptyText = 'No matches.', className, popoverClassName, onCreate, onSearchChange, label }: {
   id?: string
   value: string | null | undefined
   onChange: (value: string) => void
@@ -23,6 +23,7 @@ export function SearchSelect({ id, value, onChange, options, placeholder = 'Sele
   searchPlaceholder?: string
   emptyText?: string
   className?: string
+  popoverClassName?: string
   onCreate?: (text: string) => void
   onSearchChange?: (text: string) => void
   /** Shown instead of the selected option's label (e.g. a typed-in value that has no option yet). */
@@ -66,7 +67,7 @@ export function SearchSelect({ id, value, onChange, options, placeholder = 'Sele
         </button>
       </PopoverTrigger>
       {/* Radix focuses with the text selected - the next key would replace the typed letter. */}
-      <PopoverContent onOpenAutoFocus={(e) => { e.preventDefault(); inputRef.current?.focus() }} align="start" className="w-(--radix-popover-trigger-width) min-w-64 overflow-hidden rounded-lg border-line bg-surface-2 p-0">
+      <PopoverContent onOpenAutoFocus={(e) => { e.preventDefault(); inputRef.current?.focus() }} align="start" className={cn('w-(--radix-popover-trigger-width) min-w-64 overflow-hidden rounded-lg border-line bg-surface-2 p-0', popoverClassName)}>
         <Command className="bg-transparent">
           <CommandInput ref={inputRef} placeholder={searchPlaceholder} value={search} onValueChange={changeSearch} />
           <CommandList className="p-1">
