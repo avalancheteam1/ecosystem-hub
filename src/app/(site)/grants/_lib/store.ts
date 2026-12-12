@@ -289,6 +289,7 @@ export function writeGrantImpactSubmission(input: z.infer<typeof grantImpactSubm
     const acceptedAt = await grantImpactAnchor(tx, id)
     const now = new Date()
     if (!acceptedAt || now < impactDueAt(acceptedAt, day)) throw new ActionError('This check-in is not open yet')
+    if (fromDate < acceptedAt.toISOString().slice(0, 10)) throw new ActionError('The dates covered must start on or after final milestone verification')
     if (throughDate > now.toISOString().slice(0, 10)) throw new ActionError('The dates covered cannot be in the future')
     const previous = await latestImpactSubmission(tx, id, day)
     if ((previous?.id ?? null) !== previousId || !canSubmitImpact(previous ? previous.review?.outcome ?? null : undefined)) throw new ActionError(STALE)

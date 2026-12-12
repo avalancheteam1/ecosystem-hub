@@ -132,6 +132,8 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
       if (milestone.id === first.id) expect((await getGrantImpact(id, false)).acceptedAt).toBeNull()
     }
     expect((await getGrantImpact(id, false)).acceptedAt).toEqual(new Date('2020-03-01'))
+    await expect(store.writeGrantImpactSubmission({ ...update, fromDate: '2020-02-29' }, owner))
+      .rejects.toThrow('The dates covered must start on or after final milestone verification')
     const attempts = await Promise.allSettled([store.writeGrantImpactSubmission(update, owner), store.writeGrantImpactSubmission(update, owner)])
     expect(attempts.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected'])
     const [firstResponse] = (await getGrantImpact(id, true)).submissions

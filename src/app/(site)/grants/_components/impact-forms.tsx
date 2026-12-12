@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { useActionToast } from '@/hooks/use-action-toast'
+import { formatDay } from '@/lib/dates'
 import { reviewGrantImpact, saveGrantImpactMeasure, submitGrantImpact } from '../_lib/actions'
 import type { ImpactDay } from '../_lib/impact'
 import { IMPACT_LIBRARY } from '../_lib/impact-library'
@@ -152,7 +153,9 @@ export function ImpactSetupForm({ grantId, scope, latest }: { grantId: string; s
   )
 }
 
-export function ImpactSubmissionForm({ grantId, measure, day, previousId }: { grantId: string; measure: Measure; day: ImpactDay; previousId: string | null }) {
+export function ImpactSubmissionForm({ grantId, measure, day, previousId, firstReportDate }: {
+  grantId: string; measure: Measure; day: ImpactDay; previousId: string | null; firstReportDate: string
+}) {
   const id = useId()
   const { pending, run } = useActionToast()
   const [tooEarly, setTooEarly] = useState(false)
@@ -176,8 +179,12 @@ export function ImpactSubmissionForm({ grantId, measure, day, previousId }: { gr
           : <NativeSelect id={id + 'value'} name="value" required defaultValue=""><option value="">Choose a status</option>{measure.statuses.map((status) => <option key={status}>{status}</option>)}</NativeSelect>}
       </Field>}
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field id={id + 'fromDate'} label="Dates covered · from" required><Input id={id + 'fromDate'} name="fromDate" type="date" required /></Field>
-        <Field id={id + 'throughDate'} label="Dates covered · through" required><Input id={id + 'throughDate'} name="throughDate" type="date" required /></Field>
+        <Field id={id + 'fromDate'} label="Dates covered · from" hint={`Choose ${formatDay(firstReportDate)} or later.`} required>
+          <Input id={id + 'fromDate'} name="fromDate" type="date" min={firstReportDate} required />
+        </Field>
+        <Field id={id + 'throughDate'} label="Dates covered · through" required>
+          <Input id={id + 'throughDate'} name="throughDate" type="date" min={firstReportDate} required />
+        </Field>
       </div>
       <Field id={id + 'evidence'} label="Evidence link" hint={measure.evidence} required={!tooEarly}>
         <Input id={id + 'evidence'} name="evidenceUrl" type="url" maxLength={2048} required={!tooEarly} />
