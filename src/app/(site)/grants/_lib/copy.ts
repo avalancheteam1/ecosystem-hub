@@ -1,0 +1,1 @@
+export const grantSubmissionRequirements = 'Have a working demo reviewers can check, a measurable outcome, and at least one milestone with work still to do. Split your budget if you request funding for more than one milestone.'

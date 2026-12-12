@@ -17,7 +17,7 @@ const application = {
   applicantId: 'owner-1', applicant: { name: 'Example owner' },
   projectVersion: { name: 'Submitted project' },
   project: { slug: 'example', currentVersion: { name: 'Newer draft' }, members: [] },
-  answers: { demoUrl: '', requestedAmount: '', fundingUse: '', fit: '', xContact: '', telegram: '', extraUrl: '' }, decisions: [], milestones: [],
+  answers: { demoUrl: '', demoInstructions: '', expectedOutcome: '', traction: '', requestedAmount: '', fundingUse: '', fit: '', xContact: '', telegram: '', extraUrl: '' }, decisions: [], milestones: [],
 }
 const versions = [
   { id: 'sealed-1', projectId: 'project-1', name: 'Submitted project', number: 1, sealedAt: new Date(0) },

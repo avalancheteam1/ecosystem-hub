@@ -1,7 +1,7 @@
 import 'server-only'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
-import { draftAnswersSchema, type GrantAnswers } from './schemas'
+import { draftAnswersSchema, storedGrantDraftFundingSchema, type GrantAnswers } from './schemas'
 import { canActOnGrant, grantMilestoneState, milestoneChanged, OPEN_GRANT_STATUSES, type GrantStatus } from './rules'
 import { getSubmittedGrantProject } from './applicant-queries'
 
@@ -22,7 +22,7 @@ const projectMilestoneSelect = {
   select: { id: true, title: true, description: true, deliverable: true, targetDate: true, status: true, updatedAt: true, evidence: { orderBy: [...historyOrder], select: { id: true, url: true, note: true, createdAt: true } } },
 } satisfies Prisma.ProjectMilestoneDefaultArgs
 const milestoneSelect = {
-  id: true, position: true, projectMilestoneId: true, title: true, description: true, deliverable: true, targetDate: true, projectMilestone: projectMilestoneSelect,
+  id: true, position: true, projectMilestoneId: true, title: true, description: true, deliverable: true, targetDate: true, fundingRequested: true, requestedAmountCents: true, projectMilestone: projectMilestoneSelect,
 } satisfies Prisma.GrantMilestoneSelect
 const reviewerSelect = { select: { name: true } } as const
 
@@ -69,7 +69,7 @@ function grantMilestone(m: CaseRow['milestones'][number]) {
   }
 }
 
-const emptyAnswers: GrantAnswers = { demoUrl: '', requestedAmount: '', fundingUse: '', fit: '', xContact: '', telegram: '', extraUrl: '' }
+const emptyAnswers: GrantAnswers = { demoUrl: '', demoInstructions: '', expectedOutcome: '', traction: '', requestedAmount: '', fundingUse: '', fit: '', xContact: '', telegram: '', extraUrl: '' }
 
 function grantCase(row: CaseRow, showAnswers: boolean) {
   return {
@@ -116,10 +116,11 @@ export async function getApplicantGrant(userId: string, id: string) {
   const row = await prisma.grantApplication.findFirst({ where: { id, applicantId: userId }, select: caseSelect })
   if (!row) return null
   const grant = grantCase(row, true)
+  const { draftFunding } = storedGrantDraftFundingSchema.parse(row.answers)
   // Live project data (milestones as edited since, delivery links) is team-only, like the project page: an applicant
   // who left the team sees the terms saved with the application.
   const onTeam = !!await prisma.projectMember.findUnique({ where: { projectId_userId: { projectId: row.projectId, userId } }, select: { userId: true } })
-  return { ...grant, onTeam, milestones: onTeam ? grant.milestones : grant.milestones.map((m) => ({ ...m, live: null, evidence: [], changed: false })) }
+  return { ...grant, draftFunding, onTeam, milestones: onTeam ? grant.milestones : grant.milestones.map((m) => ({ ...m, live: null, evidence: [], changed: false })) }
 }
 
 function reviewWhere(status?: GrantStatus, q?: string): Prisma.GrantApplicationWhereInput {
@@ -168,7 +169,8 @@ export async function getGrantReviewCounts() {
       JOIN grant_applications ga ON ga.id = gm."applicationId" AND ga.status = 'APPROVED'
       JOIN project_milestones pm ON pm.id = gm."projectMilestoneId" AND pm.status = 'done'
       JOIN LATERAL (SELECT e.id FROM project_milestone_evidence e WHERE e."milestoneId" = gm."projectMilestoneId" ORDER BY e."createdAt" DESC, e.id DESC LIMIT 1) e ON true
-      WHERE NOT EXISTS (SELECT 1 FROM grant_deliveries d WHERE d."milestoneId" = gm.id AND (d.status = 'VERIFIED' OR d."evidenceId" = e.id))
+      WHERE gm."fundingRequested" IS DISTINCT FROM false
+      AND NOT EXISTS (SELECT 1 FROM grant_deliveries d WHERE d."milestoneId" = gm.id AND (d.status = 'VERIFIED' OR d."evidenceId" = e.id))
     `,
   ])
   return { applications, evidence: evidence[0].count }

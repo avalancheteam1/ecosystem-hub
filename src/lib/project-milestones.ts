@@ -22,7 +22,7 @@ export async function isMilestoneHeld(db: Db, milestoneId: string) {
 /** A delivery link was added: approved applications that still review the milestone get it in their history. Same tx. */
 export async function recordMilestoneDelivery(tx: Prisma.TransactionClient, milestoneId: string, projectId: string, actorId: string) {
   const held = await tx.grantMilestone.findMany({
-    where: { projectMilestoneId: milestoneId, application: { status: 'APPROVED' }, deliveries: { none: { status: 'VERIFIED' } } },
+    where: { projectMilestoneId: milestoneId, OR: [{ fundingRequested: true }, { fundingRequested: null }], application: { status: 'APPROVED' }, deliveries: { none: { status: 'VERIFIED' } } },
     select: { application: { select: { id: true, projectVersionId: true } } },
   })
   await recordProjectActivity(tx, held.map(({ application }) => ({

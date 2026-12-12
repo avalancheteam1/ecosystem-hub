@@ -46,18 +46,22 @@ model GrantApplication {
 /// submitted); the live milestone and its evidence are on the project. Unlinked once the project milestone is deleted
 /// (allowed only while no open application holds it).
 model GrantMilestone {
-  id                 String            @id @default(cuid())
-  applicationId      String
-  application        GrantApplication  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  position           Int
-  projectMilestoneId String?
-  projectMilestone   ProjectMilestone? @relation(fields: [projectMilestoneId], references: [id], onDelete: SetNull)
-  title              String
-  description        String
-  deliverable        String            @default("")
+  id                   String            @id @default(cuid())
+  applicationId        String
+  application          GrantApplication  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  position             Int
+  projectMilestoneId   String?
+  projectMilestone     ProjectMilestone? @relation(fields: [projectMilestoneId], references: [id], onDelete: SetNull)
+  title                String
+  description          String
+  deliverable          String            @default("")
   /// Calendar day `YYYY-MM-DD`
-  targetDate         String?
-  deliveries         GrantDelivery[]
+  targetDate           String?
+  /// Null on legacy applications. False marks a milestone included without a request for funding.
+  fundingRequested     Boolean?
+  /// Submitted USD amount in cents. Draft allocations live in the application answers.
+  requestedAmountCents Int?
+  deliveries           GrantDelivery[]
 
   @@unique([applicationId, position])
   @@index([projectMilestoneId])
