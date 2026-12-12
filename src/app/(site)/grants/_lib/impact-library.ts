@@ -41,6 +41,6 @@ export const IMPACT_LIBRARY: { category: string; measures: ImpactTemplate[] }[] 
   ] },
   { category: 'Early pilots', measures: [
     { title: 'Pilot workflow proven', question: 'Did the partner complete the agreed workflow?', kind: 'STATUS', statuses: ['Pending', 'Partially completed', 'Completed'], window: 'Agreed pilot window', definition: 'Record whether the named partner completed the real workflow against the agreed criteria. Describe unmet criteria.', evidence: 'Dated run records and partner confirmation.' },
-    { title: 'Pilot workflow improvement', question: 'What changed on the agreed pilot measure?', unit: 'agreed unit', window: 'Agreed baseline and pilot windows', definition: 'Measure the change in one preselected outcome between comparable baseline and pilot runs. Include sample sizes.', evidence: 'Paired run logs and partner confirmation.' },
+    { title: 'Pilot workflow improvement', question: 'What changed on the agreed pilot measure?', unit: '', window: 'Agreed baseline and pilot windows', definition: 'Measure the change in one preselected outcome between comparable baseline and pilot runs. Include sample sizes.', evidence: 'Paired run logs and partner confirmation.' },
   ] },
 ]

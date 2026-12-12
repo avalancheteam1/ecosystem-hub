@@ -3,6 +3,7 @@
 import { useId, useState, type FormEvent } from 'react'
 import { Field } from '@/components/field'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
@@ -139,8 +140,8 @@ export function ImpactSetupForm({ grantId, scope, latest }: { grantId: string; s
           </Field>
         )}
       </div>}
-      {editing && <label className="flex min-h-11 items-center gap-2 text-sm text-fg-body">
-        <input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
+      {editing && <label htmlFor={id + 'agreed'} className="flex min-h-11 items-center gap-2 text-sm text-fg-body">
+        <Checkbox id={id + 'agreed'} checked={agreed} onCheckedChange={(checked) => setAgreed(checked === true)} />
         The grantee and I agreed on this measure and how to verify it.
       </label>}
       {editing && <div className="flex flex-wrap gap-2">
@@ -166,8 +167,8 @@ export function ImpactSubmissionForm({ grantId, measure, day, previousId }: { gr
   }
   return (
     <form onSubmit={submit} className="space-y-3">
-      {day === 30 && <label className="flex min-h-11 items-center gap-2 text-sm text-fg-body">
-        <input type="checkbox" checked={tooEarly} onChange={(event) => setTooEarly(event.target.checked)} /> Too early to measure
+      {day === 30 && <label htmlFor={id + 'tooEarly'} className="flex min-h-11 items-center gap-2 text-sm text-fg-body">
+        <Checkbox id={id + 'tooEarly'} checked={tooEarly} onCheckedChange={(checked) => setTooEarly(checked === true)} /> Too early to measure
       </label>}
       {!tooEarly && <Field id={id + 'value'} label={measure.question} hint={measure.kind === 'NUMBER' ? `Report in ${measure.unit}.` : undefined} required>
         {measure.kind === 'NUMBER'
