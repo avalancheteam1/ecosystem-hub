@@ -17,7 +17,7 @@ type Delivery = 'queued' | 'accepted' | 'failed' | 'unknown'
 
 type BatchCase = { id: string; project: string } & (
   | { state: 'pending' }
-  | { state: 'ready'; outcome: Outcome; email: { to: string; subject: string; text: string } }
+  | { state: 'ready'; outcome: Outcome }
   | { state: 'released'; outcome: Outcome; delivery: Delivery }
 )
 
@@ -30,6 +30,7 @@ export type GrantBatchReleaseView = {
 }
 
 type ActionResult = { ok: true } | { ok: false; error: string; stale?: boolean }
+type EmailPreviewResult = { ok: true; data: { to: string; subject: string; text: string } } | { ok: false; error: string }
 
 const outcomeLabel = { approved: 'Approved', rejected: 'Not selected' } as const
 const deliveryStatus = {
@@ -45,9 +46,30 @@ const columns: DataTableColumn[] = [
   { key: 'notification', label: 'Notification', hideable: false, className: 'max-sm:w-[40%] max-sm:px-2' },
 ]
 
-function EmailPreview({ project, email }: { project: string; email: { to: string; subject: string; text: string } }) {
+function EmailPreview({ project, loadEmail }: { project: string; loadEmail: () => Promise<EmailPreviewResult> }) {
+  const [preview, setPreview] = useState<EmailPreviewResult | null>(null)
+  const request = useRef(0)
+
+  async function load() {
+    const requestId = ++request.current
+    setPreview(null)
+    let result: EmailPreviewResult
+    try {
+      result = await loadEmail()
+    } catch {
+      result = { ok: false, error: 'Couldn’t load the email preview. Try again.' }
+    }
+    if (requestId === request.current) setPreview(result)
+  }
+
   return (
-    <Dialog>
+    <Dialog onOpenChange={(open) => {
+      if (open) void load()
+      else {
+        request.current += 1
+        setPreview(null)
+      }
+    }}>
       <DialogTrigger asChild>
         <Button type="button" variant="outline" className="max-sm:px-2" aria-label={`Preview email for ${project}`}>Preview email</Button>
       </DialogTrigger>
@@ -56,20 +78,33 @@ function EmailPreview({ project, email }: { project: string; email: { to: string
           <DialogTitle>Email to {project}</DialogTitle>
           <DialogDescription>Message queued when this result is released.</DialogDescription>
         </DialogHeader>
-        <dl className="space-y-3 break-words text-sm">
-          <div><dt className="font-medium text-fg-heading">To</dt><dd className="text-fg-body">{email.to}</dd></div>
-          <div><dt className="font-medium text-fg-heading">Subject</dt><dd className="text-fg-body">{email.subject}</dd></div>
-        </dl>
-        <p className="whitespace-pre-wrap break-words rounded-lg border border-line p-4 text-sm text-fg-body">{email.text}</p>
+        {preview === null ? (
+          <p role="status" className="text-sm text-fg-muted">Loading email preview…</p>
+        ) : preview.ok ? (
+          <>
+            <dl className="space-y-3 break-words text-sm">
+              <div><dt className="font-medium text-fg-heading">To</dt><dd className="text-fg-body">{preview.data.to}</dd></div>
+              <div><dt className="font-medium text-fg-heading">Subject</dt><dd className="text-fg-body">{preview.data.subject}</dd></div>
+            </dl>
+            <p className="whitespace-pre-wrap break-words rounded-lg border border-line p-4 text-sm text-fg-body">{preview.data.text}</p>
+          </>
+        ) : (
+          <div className="space-y-3">
+            <p role="alert" className="text-sm text-destructive">{preview.error}</p>
+            <Button type="button" variant="outline" onClick={() => void load()}>Try again</Button>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   )
 }
 
 /** The caller supplies the staff view and refreshes it after a release, stale preview or retry. */
-export function GrantBatchRelease({ batch, backHref, releaseAction, retryAction }: {
+export function GrantBatchRelease({ batch, backHref, previewEmailAction, releaseAction, retryAction }: {
   batch: GrantBatchReleaseView
   backHref: string
+  // The server checks coordinator and case access and returns only the selected message.
+  previewEmailAction: (caseId: string, previewRevision: string) => Promise<EmailPreviewResult>
   releaseAction: (previewRevision: string) => Promise<ActionResult>
   retryAction: (caseId: string) => Promise<ActionResult>
 }) {
@@ -137,7 +172,7 @@ export function GrantBatchRelease({ batch, backHref, releaseAction, retryAction 
         ? <StatusPill>In review</StatusPill>
         : <StatusPill tone={item.outcome === 'approved' ? 'success' : 'neutral'}>{outcomeLabel[item.outcome]}</StatusPill>,
       notification: item.state === 'pending' ? 'None queued' : item.state === 'ready' ? (
-        <EmailPreview project={item.project} email={item.email} />
+        <EmailPreview key={batch.previewRevision} project={item.project} loadEmail={() => previewEmailAction(item.id, batch.previewRevision)} />
       ) : (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <StatusPill tone={deliveryStatus[item.delivery].tone} className="whitespace-normal">{deliveryStatus[item.delivery].label}</StatusPill>
