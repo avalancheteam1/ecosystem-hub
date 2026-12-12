@@ -96,16 +96,16 @@ export function ImpactSetupForm({ grantId, scope, latest }: { grantId: string; s
                 </NativeSelect>
               </Field>
               {kind === 'NUMBER' ? (
-                <Field id={id + 'unit'} label="Unit" hint="For example, projects, minutes, or percent.">
+                <Field id={id + 'unit'} label="Unit" hintClassName="text-fg-muted" hint="For example, projects, minutes, or percent.">
                   <Input id={id + 'unit'} name="unit" defaultValue={current && 'unit' in current ? current.unit : ''} maxLength={40} />
                 </Field>
               ) : (
-                <Field id={id + 'statuses'} label="Status options" hint="Enter one option per line.">
+                <Field id={id + 'statuses'} label="Status options" hintClassName="text-fg-muted" hint="Enter one option per line.">
                   <Textarea id={id + 'statuses'} name="statuses" rows={3} defaultValue={current && 'statuses' in current ? current.statuses.join('\n') : ''} />
                 </Field>
               )}
             </div>
-            <Field id={id + 'window'} label="What period should they report on?" hint="For example, the past 30 days or one workshop cohort.">
+            <Field id={id + 'window'} label="What period should they report on?" hintClassName="text-fg-muted" hint="For example, the past 30 days or one workshop cohort.">
               <Input id={id + 'window'} name="window" defaultValue={current?.window} maxLength={160} />
             </Field>
             <Field id={id + 'evidence'} label="What should they share as evidence?">
@@ -116,10 +116,10 @@ export function ImpactSetupForm({ grantId, scope, latest }: { grantId: string; s
         <fieldset className="pt-2">
           <legend className="text-fg-heading">Where are they starting?</legend>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field id={id + 'baseline'} label="Starting value" hint="If it hasn’t been measured yet, say so." required>
+            <Field id={id + 'baseline'} label="Starting value" hintClassName="text-fg-muted" hint="If it hasn’t been measured yet, say so." required>
               <Input id={id + 'baseline'} name="baseline" defaultValue={template ? '' : latest?.baseline} maxLength={160} />
             </Field>
-            <Field id={id + 'baselineSource'} label="How do we know?" hint="Name the source, or say why a starting value isn’t available." required>
+            <Field id={id + 'baselineSource'} label="How do we know?" hintClassName="text-fg-muted" hint="Name the source, or say why a starting value isn’t available." required>
               <Input id={id + 'baselineSource'} name="baselineSource" defaultValue={template ? '' : latest?.baselineSource} maxLength={500} />
             </Field>
           </div>
@@ -127,10 +127,10 @@ export function ImpactSetupForm({ grantId, scope, latest }: { grantId: string; s
         <fieldset className="pt-2">
           <legend className="text-fg-heading">What are they aiming for?</legend>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field id={id + 'target90'} label="Goal by day 90" hint="Optional">
+            <Field id={id + 'target90'} label="Goal by day 90" hintClassName="text-fg-muted" hint="Optional">
               <Input id={id + 'target90'} name="target90" defaultValue={template ? '' : latest?.target90} maxLength={160} />
             </Field>
-            <Field id={id + 'target180'} label="Goal by day 180" hint="Optional">
+            <Field id={id + 'target180'} label="Goal by day 180" hintClassName="text-fg-muted" hint="Optional">
               <Input id={id + 'target180'} name="target180" defaultValue={template ? '' : latest?.target180} maxLength={160} />
             </Field>
           </div>
@@ -173,20 +173,20 @@ export function ImpactSubmissionForm({ grantId, measure, day, previousId, firstR
       {day === 30 && <label htmlFor={id + 'tooEarly'} className="flex min-h-11 items-center gap-2 text-sm text-fg-body">
         <Checkbox id={id + 'tooEarly'} checked={tooEarly} onCheckedChange={(checked) => setTooEarly(checked === true)} /> Too early to measure
       </label>}
-      {!tooEarly && <Field id={id + 'value'} label={measure.question} hint={measure.kind === 'NUMBER' ? `Report in ${measure.unit}.` : undefined} required>
+      {!tooEarly && <Field id={id + 'value'} label={measure.question} hintClassName="text-fg-muted" hint={measure.kind === 'NUMBER' ? `Report in ${measure.unit}.` : undefined} required>
         {measure.kind === 'NUMBER'
           ? <Input id={id + 'value'} name="value" inputMode="decimal" maxLength={80} required />
           : <NativeSelect id={id + 'value'} name="value" required defaultValue=""><option value="">Choose a status</option>{measure.statuses.map((status) => <option key={status}>{status}</option>)}</NativeSelect>}
       </Field>}
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field id={id + 'fromDate'} label="Dates covered · from" hint={`Choose ${formatDay(firstReportDate)} or later.`} required>
+        <Field id={id + 'fromDate'} label="Dates covered · from" hintClassName="text-fg-muted" hint={`Choose ${formatDay(firstReportDate)} or later.`} required>
           <Input id={id + 'fromDate'} name="fromDate" type="date" min={firstReportDate} required />
         </Field>
         <Field id={id + 'throughDate'} label="Dates covered · through" required>
           <Input id={id + 'throughDate'} name="throughDate" type="date" min={firstReportDate} required />
         </Field>
       </div>
-      <Field id={id + 'evidence'} label="Evidence link" hint={measure.evidence} required={!tooEarly}>
+      <Field id={id + 'evidence'} label="Evidence link" hintClassName="text-fg-muted" hint={measure.evidence} required={!tooEarly}>
         <Input id={id + 'evidence'} name="evidenceUrl" type="url" maxLength={2048} required={!tooEarly} />
       </Field>
       <Field id={id + 'note'} label="Your update" required><Textarea id={id + 'note'} name="note" rows={3} maxLength={2000} required /></Field>
@@ -219,7 +219,7 @@ export function ImpactReviewForm({ grantId, submissionId }: { grantId: string; s
       <Field id={id + 'message'} label="Message for the grantee" required={needsClarification}>
         <Textarea id={id + 'message'} name="message" rows={2} maxLength={2000} required={needsClarification} />
       </Field>
-      <Field id={id + 'next'} label="Next action" hint="Staff only.">
+      <Field id={id + 'next'} label="Next action" hintClassName="text-fg-muted" hint="Staff only.">
         <Textarea id={id + 'next'} name="nextAction" rows={2} maxLength={2000} />
       </Field>
       <Button type="submit" disabled={pending}>Save follow-up</Button>
