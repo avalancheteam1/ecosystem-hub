@@ -133,12 +133,14 @@ model GrantImpactMeasure {
   target180        String
   evidence         String
   changeReason     String
-  ownerId          String
+  ownerId          String?
+  owner            User?                @relation(fields: [ownerId], references: [id], onDelete: SetNull)
   confirmedAt      DateTime?
   updatedAt        DateTime             @updatedAt
   submissions      GrantImpactSubmission[]
 
   @@unique([applicationId, revision])
+  @@index([ownerId])
   @@map("grant_impact_measures")
 }
 
@@ -163,11 +165,13 @@ model GrantImpactSubmission {
 model GrantImpactReview {
   submissionId  String                   @id
   submission    GrantImpactSubmission    @relation(fields: [submissionId], references: [id], onDelete: Cascade)
-  reviewerId    String
+  reviewerId    String?
+  reviewer      User?                    @relation(fields: [reviewerId], references: [id], onDelete: SetNull)
   outcome       GrantImpactReviewOutcome
   message       String
   nextAction    String
   createdAt      DateTime                 @default(now())
 
+  @@index([reviewerId])
   @@map("grant_impact_reviews")
 }

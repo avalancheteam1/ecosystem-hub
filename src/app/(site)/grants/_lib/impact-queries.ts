@@ -25,11 +25,11 @@ const submissionSelect = {
 
 export async function getGrantImpact(applicationId: string, staff: boolean) {
   const where = { applicationId, confirmedAt: { not: null } }
-  const [measure, setup, acceptedAt, submissions] = await Promise.all([
+  const [measure, setup, acceptedAt, submissions, latestOwner] = await Promise.all([
     prisma.grantImpactMeasure.findFirst({ where, orderBy: { revision: 'desc' }, select: measureSelect }),
     staff ? prisma.grantImpactMeasure.findMany({
       where: { applicationId }, orderBy: { revision: 'desc' },
-      select: { ...measureSelect, updatedAt: true, changeReason: true, ownerId: true },
+      select: { ...measureSelect, updatedAt: true, changeReason: true },
     }) : Promise.resolve([]),
     grantImpactAnchor(prisma, applicationId),
     staff ? prisma.grantImpactSubmission.findMany({
@@ -38,10 +38,12 @@ export async function getGrantImpact(applicationId: string, staff: boolean) {
     }) : prisma.grantImpactSubmission.findMany({
       where: { measure: where }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: submissionSelect,
     }),
+    staff ? prisma.grantImpactMeasure.findFirst({
+      where: { applicationId }, orderBy: { revision: 'desc' },
+      select: { owner: { select: { name: true } } },
+    }) : Promise.resolve(null),
   ])
-  const ownerId = setup[0]?.ownerId
-  const owner = ownerId ? await prisma.user.findUnique({ where: { id: ownerId }, select: { name: true } }) : null
-  return { measure, setup, acceptedAt, submissions, ownerName: owner?.name ?? null }
+  return { measure, setup, acceptedAt, submissions, ownerName: latestOwner?.owner?.name ?? null }
 }
 
 export type GrantImpact = Awaited<ReturnType<typeof getGrantImpact>>

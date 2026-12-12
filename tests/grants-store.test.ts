@@ -153,6 +153,20 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     await expect(store.writeGrantImpactReview(review, reviewer)).rejects.toThrow('changed since')
     await store.writeGrantImpactReview({ ...review, submissionId: newResponse.id, outcome: 'VERIFIED' }, reviewer)
     await expect(store.writeGrantImpactSubmission({ ...update, measureId: newMeasure.id, previousId: newResponse.id }, owner)).rejects.toThrow('changed since')
+
+    const departingStaff = await prisma.user.create({
+      data: { id: prefix + '-departing', name: 'Former reviewer', email: prefix + '-departing@example.test' },
+    })
+    try {
+      await prisma.grantImpactMeasure.update({ where: { id: newMeasure.id }, data: { ownerId: departingStaff.id } })
+      await prisma.grantImpactReview.update({ where: { submissionId: newResponse.id }, data: { reviewerId: departingStaff.id } })
+    } finally {
+      await prisma.user.delete({ where: { id: departingStaff.id } })
+    }
+    const afterDeletion = await getGrantImpact(id, true)
+    expect(afterDeletion.ownerName).toBeNull()
+    expect(afterDeletion.submissions[0].review?.outcome).toBe('VERIFIED')
+    expect(await prisma.grantImpactReview.findUnique({ where: { submissionId: newResponse.id } })).toMatchObject({ reviewerId: null })
   })
 
   it('keeps drafts private and prevents unauthorized reads, edits and submission', async () => {
