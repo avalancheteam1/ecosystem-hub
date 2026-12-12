@@ -14,6 +14,7 @@ type BulkReviewRow = DataTableRow & {
 
 type BulkCase = NonNullable<BulkReviewRow['bulkReview']> & { id: string }
 type BulkOutcome = { id: string; status: 'recorded' } | { id: string; status: 'skipped'; reason: string }
+/** A retry can follow a committed write. The action must skip decided or stale submissions without writing again. */
 type BulkRejectAction = (input: { cases: { id: string; submittedAt: string }[]; note: string }) => Promise<
   { ok: true; data: BulkOutcome[] } | { ok: false; error: string }
 >
@@ -37,6 +38,7 @@ export function GrantBulkReviewTable({ rows, batchLabel, rejectAction, ...table 
   const [review, setReview] = useState<{ cases: BulkCase[]; clear: () => void } | null>(null)
   const [note, setNote] = useState('')
   const [pending, setPending] = useState(false)
+  const [unconfirmed, setUnconfirmed] = useState(false)
   const [error, setError] = useState('')
   const [results, setResults] = useState<BulkOutcome[] | null>(null)
   const eligible = new Map(rows.flatMap(({ id, bulkReview }) => bulkReview ? [[id, { id, ...bulkReview }] as const] : []))
@@ -52,6 +54,7 @@ export function GrantBulkReviewTable({ rows, batchLabel, rejectAction, ...table 
     returnToTable.current = false
     setNote('')
     setError('')
+    setUnconfirmed(false)
     setResults(null)
     setReview({ cases, clear })
   }
@@ -77,7 +80,8 @@ export function GrantBulkReviewTable({ rows, batchLabel, rejectAction, ...table 
       if (response.ok) setResults(response.data)
       else setError(response.error)
     } catch {
-      setError('We couldn’t confirm the result. Retry to check the selected cases again.')
+      setUnconfirmed(true)
+      setError('We couldn’t confirm the result. Retry with the same cases and note.')
     } finally {
       submitting.current = false
       setPending(false)
@@ -144,12 +148,12 @@ export function GrantBulkReviewTable({ rows, batchLabel, rejectAction, ...table 
                 {picked.map(({ id, projectName }) => <li key={id} className="px-3 py-2 text-sm">{projectName}</li>)}
               </ul>
               <Field id={noteId} label="Note to applicants" required>
-                <Textarea id={noteId} value={note} onChange={(event) => setNote(event.target.value)} rows={4} maxLength={NOTE_LIMIT} required disabled={pending} />
+                <Textarea id={noteId} value={note} onChange={(event) => setNote(event.target.value)} rows={4} maxLength={NOTE_LIMIT} required disabled={pending} readOnly={unconfirmed} />
               </Field>
               {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
               <DialogFooter>
                 <DialogClose asChild><Button type="button" variant="outline" disabled={pending}>Cancel</Button></DialogClose>
-                <Button type="submit" variant="destructive" disabled={pending || !note.trim()}>{pending ? 'Recording…' : `Reject ${picked.length}`}</Button>
+                <Button type="submit" variant="destructive" disabled={pending || !note.trim()}>{pending ? 'Recording…' : unconfirmed ? 'Retry rejection' : `Reject ${picked.length}`}</Button>
               </DialogFooter>
             </form>
           </>
