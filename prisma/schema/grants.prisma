@@ -29,17 +29,39 @@ model GrantApplication {
   status           GrantStatus     @default(DRAFT)
   answers          Json
   submittedAt      DateTime?
+  /// UTC quarter of first submission. Assigned by the database when submittedAt is first set.
+  reviewBatchStart DateTime?
+  /// Staff-only mark for the current submission.
+  shortlistedAt    DateTime?
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
   milestones       GrantMilestone[]
   decisions        GrantDecision[]
+  shortlistAudits  GrantShortlistAudit[]
 
   @@index([applicantId, updatedAt])
   @@index([status, submittedAt])
   @@index([submittedAt])
+  @@index([reviewBatchStart(sort: Desc), submittedAt(sort: Desc)])
   @@index([projectId])
   @@index([projectVersionId])
   @@map("grant_applications")
+}
+
+/// Private shortlist history. Generic Audit readers from before Grants shortlisting must not see these rows.
+model GrantShortlistAudit {
+  id            String           @id @default(cuid())
+  applicationId String
+  application   GrantApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  actorId       String?
+  actor         User?            @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  shortlisted   Boolean
+  createdAt     DateTime         @default(now())
+
+  @@index([applicationId])
+  @@index([actorId])
+  @@index([createdAt])
+  @@map("grant_shortlist_audits")
 }
 
 /// One of the project's milestones in an application. The text columns hold the terms as last saved (frozen once

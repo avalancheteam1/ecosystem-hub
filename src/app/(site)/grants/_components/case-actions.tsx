@@ -8,10 +8,10 @@ import { ConfirmButton } from '@/components/confirm-button'
 import { Field } from '@/components/field'
 import { FormDialog } from '@/components/form-dialog'
 import { MilestoneDialog } from '@/components/milestone-dialog'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useActionToast } from '@/hooks/use-action-toast'
-import { decideGrant, reviewGrantDelivery, saveGrantProjectMilestone, updateGrantVersion, withdrawGrant } from '../_lib/actions'
+import { decideGrant, reviewGrantDelivery, saveGrantProjectMilestone, setGrantShortlist, updateGrantVersion, withdrawGrant } from '../_lib/actions'
 import { DELIVERY_OUTCOMES, GRANT_OUTCOMES } from '../_lib/rules'
 
 type LiveMilestone = { id: string; title: string; description: string | null; deliverable: string | null; targetDate: string; status: string; updatedAt: Date }
@@ -67,7 +67,7 @@ export function UpdateGrantVersionButton({ id, number }: { id: string; number: n
 }
 
 type Notes = { note: string; internalNote: string }
-type ReviewChoice<T> = { outcome: T; label: string; title: string; description: string; icon: React.ReactNode; variant?: 'outline' }
+type ReviewChoice<T> = { outcome: T; label: string; title: string; description: string; icon: React.ReactNode; variant?: 'outline' | 'ghost'; className?: string; compactPrimary?: boolean }
 
 /** One outcome: a button that opens a dialog for the applicant-visible note (required) and the internal note (optional). */
 function ReviewChoiceButton<T extends string>({ choice, pending, submit }: {
@@ -76,10 +76,14 @@ function ReviewChoiceButton<T extends string>({ choice, pending, submit }: {
   const id = useId()
   const empty = { note: '', internalNote: '' }
   const [notes, setNotes] = useState<Notes>(empty)
-  const { outcome, label, title, description, icon, variant } = choice
+  const { outcome, label, title, description, icon, variant, className, compactPrimary } = choice
   return (
     <FormDialog
-      trigger={<Button variant={variant} disabled={pending}>{icon} {label}</Button>}
+      trigger={
+        <Button variant={compactPrimary ? 'ghost' : variant} className={compactPrimary ? primaryCaseActionClass : className} disabled={pending}>
+          {compactPrimary ? <PrimaryActionLabel>{icon} {label}</PrimaryActionLabel> : <>{icon} {label}</>}
+        </Button>
+      }
       title={title}
       description={description}
       submitLabel={label}
@@ -97,27 +101,61 @@ function ReviewChoiceButton<T extends string>({ choice, pending, submit }: {
   )
 }
 
-function ReviewButtons<T extends string>({ choices, pending, submit }: {
-  choices: ReviewChoice<T>[]; pending: boolean; submit: (outcome: T, notes: Notes) => Promise<boolean>
+function ReviewButtons<T extends string>({ choices, pending, submit, children }: {
+  choices: ReviewChoice<T>[]; pending: boolean; submit: (outcome: T, notes: Notes) => Promise<boolean>; children?: React.ReactNode
 }) {
-  return <div className="flex flex-wrap gap-2">{choices.map((choice) => <ReviewChoiceButton key={choice.outcome} choice={choice} pending={pending} submit={submit} />)}</div>
+  return (
+    <div className="flex flex-wrap gap-2">
+      {children}
+      {choices.map((choice) => <ReviewChoiceButton key={choice.outcome} choice={choice} pending={pending} submit={submit} />)}
+    </div>
+  )
+}
+
+const caseActionClass = 'gap-1.5 px-2.5 has-[>svg]:px-2.5'
+const primaryCaseActionClass = 'px-0 hover:bg-transparent dark:hover:bg-transparent'
+
+function PrimaryActionLabel({ children }: { children: React.ReactNode }) {
+  // The label uses the compact visual size inside the standard 44px button.
+  return <span className={buttonVariants({ size: 'sm', className: caseActionClass })}>{children}</span>
 }
 
 const decisionChoices: ReviewChoice<(typeof GRANT_OUTCOMES)[number]>[] = [
-  { outcome: 'APPROVED', label: 'Approve', title: 'Approve application', description: 'Approval is the award decision. The team then marks each milestone done on their project, with its delivery link.', icon: <Check aria-hidden /> },
-  { outcome: 'CHANGES_REQUESTED', label: 'Request clarification', title: 'Request clarification', description: 'In your note, list the specific questions to answer or details to provide. The applicant can update and resubmit this application. Funding has not been approved.', icon: <PencilLine aria-hidden />, variant: 'outline' },
-  { outcome: 'REJECTED', label: 'Not approve', title: 'Not approve application', description: 'Closes this application. The project can apply again with a new application.', icon: <X aria-hidden />, variant: 'outline' },
+  { outcome: 'APPROVED', label: 'Approve grant', title: 'Approve application', description: 'Approval is the award decision. The team then marks each milestone done on their project, with its delivery link.', icon: <Check aria-hidden />, compactPrimary: true },
+  { outcome: 'CHANGES_REQUESTED', label: 'Request clarification', title: 'Request clarification', description: 'In your note, list the specific questions to answer or details to provide. The applicant can update and resubmit this application. Funding has not been approved.', icon: <PencilLine aria-hidden />, variant: 'ghost', className: caseActionClass },
+  { outcome: 'REJECTED', label: 'Not approve', title: 'Not approve application', description: 'Closes this application. The project can apply again with a new application.', icon: <X aria-hidden />, variant: 'ghost', className: caseActionClass },
 ]
 
 /** Staff decision on a submitted application. `submittedAt` is the submission this page showed, so a newer one is never decided by a stale page. */
-export function GrantDecisionButtons({ id, submittedAt }: { id: string; submittedAt: string }) {
+export function GrantDecisionButtons({ id, submittedAt, shortlistedAt, winnersHref }: { id: string; submittedAt: string; shortlistedAt: string | null; winnersHref: string }) {
   const { pending, run } = useActionToast()
+  const router = useRouter()
+  const shortlisted = shortlistedAt !== null
   return (
     <ReviewButtons
-      choices={decisionChoices}
+      choices={shortlisted ? decisionChoices : decisionChoices.filter(({ outcome }) => outcome !== 'APPROVED')}
       pending={pending}
-      submit={(outcome, notes) => run(() => decideGrant({ id, submittedAt, outcome, ...notes }), 'Decision recorded')}
-    />
+      submit={(outcome, notes) => run(
+        () => decideGrant({ id, submittedAt, outcome, ...notes }),
+        'Decision recorded',
+        outcome === 'APPROVED' ? () => router.push(winnersHref) : undefined,
+      )}
+    >
+      <Button
+        variant="ghost"
+        className={shortlisted ? caseActionClass : primaryCaseActionClass}
+        aria-disabled={pending}
+        onClick={() => {
+          if (pending) return
+          void run(
+            () => setGrantShortlist({ id, submittedAt, expectedShortlistedAt: shortlistedAt, shortlisted: !shortlisted }),
+            shortlisted ? 'Removed from shortlist' : 'Added to shortlist',
+          )
+        }}
+      >
+        {shortlisted ? 'Remove from shortlist' : <PrimaryActionLabel>Shortlist</PrimaryActionLabel>}
+      </Button>
+    </ReviewButtons>
   )
 }
 

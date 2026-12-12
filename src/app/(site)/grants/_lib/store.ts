@@ -8,7 +8,7 @@ import { prisma } from '@/lib/db'
 import { PROJECT_PROGRAMS, recordProjectActivity, type ProjectActivityEvent } from '@/lib/project-activity'
 import { recordMilestoneDelivery } from '@/lib/project-milestones'
 import { canEditGrant, canReviewGrant, canUpdateGrantVersion, canWithdrawGrant, GRANT_SEAL_NOTE, grantMilestoneState, OPEN_GRANT_STATUSES } from './rules'
-import { completeGrantSchema, draftAnswersSchema, type GrantAnswers, type decideGrantSchema, type grantProjectMilestoneSchema, type reviewDeliverySchema, type saveGrantDraftSchema } from './schemas'
+import { completeGrantSchema, draftAnswersSchema, type GrantAnswers, type decideGrantSchema, type grantProjectMilestoneSchema, type grantShortlistSchema, type reviewDeliverySchema, type saveGrantDraftSchema } from './schemas'
 import type { z } from 'zod'
 
 type Tx = Prisma.TransactionClient
@@ -194,9 +194,28 @@ export function writeGrantWithdrawal(id: string, actorId: string) {
   return grantTransaction(async (tx, audits) => {
     const grant = await lockApplication(tx, id, actorId)
     if (!canWithdrawGrant(grant.status)) throw new ActionError('This application cannot be withdrawn')
-    await tx.grantApplication.update({ where: { id }, data: { status: 'WITHDRAWN' } })
+    await tx.grantApplication.update({ where: { id }, data: { status: 'WITHDRAWN', shortlistedAt: null } })
     await activity(tx, grant, actorId, 'withdrawn')
     audits.push(audit(actorId, 'withdraw', id, { status: 'WITHDRAWN', projectVersionId: grant.projectVersionId }))
+    return { id }
+  })
+}
+
+export function writeGrantShortlist(input: z.infer<typeof grantShortlistSchema>, actorId: string) {
+  return prisma.$transaction(async (tx) => {
+    const { id, submittedAt, expectedShortlistedAt, shortlisted } = input
+    const grant = await lockApplication(tx, id)
+    await requireIndependentReviewer(tx, grant, actorId)
+    if (!canReviewGrant(grant.status) || grant.submittedAt?.toISOString() !== submittedAt) throw new ActionError(STALE)
+    if (Boolean(grant.shortlistedAt) === shortlisted) return { id }
+    if ((grant.shortlistedAt?.toISOString() ?? null) !== expectedShortlistedAt) throw new ActionError(STALE)
+
+    // The applicant's list displays and sorts by updatedAt. A private action must leave it alone.
+    await tx.grantApplication.update({
+      where: { id },
+      data: { shortlistedAt: shortlisted ? new Date() : null, updatedAt: grant.updatedAt },
+    })
+    await tx.grantShortlistAudit.create({ data: { applicationId: id, actorId, shortlisted } })
     return { id }
   })
 }
@@ -207,8 +226,9 @@ export function writeGrantDecision(input: z.infer<typeof decideGrantSchema>, act
     const grant = await lockApplication(tx, id)
     await requireIndependentReviewer(tx, grant, actorId)
     if (!canReviewGrant(grant.status) || grant.submittedAt?.toISOString() !== input.submittedAt) throw new ActionError(STALE)
+    if (outcome === 'APPROVED' && !grant.shortlistedAt) throw new ActionError('Shortlist this application before approving it.')
     const decision = await tx.grantDecision.create({ data: { applicationId: id, outcome, note, internalNote: internalNote || null, reviewerId: actorId } })
-    await tx.grantApplication.update({ where: { id }, data: { status: outcome } })
+    await tx.grantApplication.update({ where: { id }, data: { status: outcome, ...(outcome !== 'CHANGES_REQUESTED' && { shortlistedAt: null }) } })
     await activity(tx, grant, actorId, outcome === 'APPROVED' ? 'grant_approved' : outcome === 'REJECTED' ? 'rejected' : 'changes_requested')
     audits.push(audit(actorId, 'decide', id, { outcome, decisionId: decision.id, amountCents: amountCents(draftAnswersSchema.parse(grant.answers)) }))
     return { id }

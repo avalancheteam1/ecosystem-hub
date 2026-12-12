@@ -6,19 +6,19 @@ import { GrantDecisionButtons } from '@/app/(site)/grants/_components/case-actio
 import { GrantCaseDetails, GrantDecisionHistory } from '@/app/(site)/grants/_components/grant-case'
 import { GrantStatusPill } from '@/app/(site)/grants/_components/grant-status'
 import { canReviewGrantProject, getNextReviewGrant, getReviewGrant } from '@/app/(site)/grants/_lib/queries'
-import { grantReviewParams } from '@/app/(site)/grants/_lib/review'
+import { grantReviewFrom, grantReviewParams, grantReviewStageLabels } from '@/app/(site)/grants/_lib/review'
 import { canReviewGrant, grantStatusLabels } from '@/app/(site)/grants/_lib/rules'
 import { PROJECT_ROLES, type ProjectRole } from '@/app/(app)/projects/_lib/rules'
 import { BackLink } from '@/components/back-link'
 import { PageHeader } from '@/components/layout/page-header'
 import { ProjectVersionView } from '@/components/project-version-view'
 import { SectionCard } from '@/components/section-card'
+import { StatusPill } from '@/components/status-pill'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { formatUtc } from '@/lib/dates'
 import { prisma } from '@/lib/db'
 import { requirePermission } from '@/lib/guards'
-import { fromParam, withFrom } from '@/lib/params'
 
 export const metadata: Metadata = { title: 'Review grant application' }
 
@@ -31,27 +31,30 @@ export default async function StaffGrantPage({ params, searchParams }: {
   const grant = await getReviewGrant(id)
   if (!grant) notFound()
   const canAct = await canReviewGrantProject(prisma, grant, reviewer.id)
-  const backQuery = fromParam(from)
+  const backQuery = grantReviewFrom(from)
   const fromQuery = new URLSearchParams(backQuery)
   const context = grantReviewParams(Object.fromEntries(fromQuery))
+  const winnersQuery = new URLSearchParams(fromQuery)
+  winnersQuery.set('stage', 'winners')
+  winnersQuery.delete('status')
+  winnersQuery.delete('page')
   const latestDecision = grant.decisions[0]
   const next = canAct && grant.submittedAt && latestDecision?.outcome === grant.status
-    ? await getNextReviewGrant({ id, submittedAt: grant.submittedAt, reviewerId: reviewer.id, ...context })
+    ? await getNextReviewGrant({ id, submittedAt: grant.submittedAt, reviewBatchStart: grant.reviewBatchStart, reviewerId: reviewer.id, ...context })
     : null
-  const nextHref = next && withFrom(`/admin/grants/applications/${next.id}`, {
-    status: context.status, q: context.q, page: context.page > 1 ? String(context.page) : undefined,
-  })
+  const nextHref = next && `/admin/grants/applications/${next.id}${backQuery ? `?from=${encodeURIComponent(backQuery)}` : ''}`
   const reviewAt = canAct && canReviewGrant(grant.status) ? grant.submittedAt : null
 
   return (
     <>
-      <BackLink href={'/admin/grants' + backQuery}>Grant applications</BackLink>
+      <BackLink href={'/admin/grants' + backQuery}>{context.stage === 'applications' ? 'Grant applications' : grantReviewStageLabels[context.stage]}</BackLink>
       <PageHeader title={grant.projectName} description={`Mini Grant application from ${grant.applicantName}`}>
-        <GrantStatusPill status={grant.status} />
+        {grant.status === 'CHANGES_REQUESTED' ? <StatusPill tone="warning">Awaiting applicant reply</StatusPill> : <GrantStatusPill status={grant.status} />}
+        {canAct && grant.shortlistedAt && <Badge variant="secondary">Shortlisted</Badge>}
       </PageHeader>
       <div className="mb-5 space-y-3 empty:hidden">
         {grant.submittedAt && <p className="text-sm text-fg-muted">Submitted <time dateTime={grant.submittedAt.toISOString()}>{formatUtc(grant.submittedAt)}</time></p>}
-        {reviewAt && <GrantDecisionButtons id={grant.id} submittedAt={reviewAt.toISOString()} />}
+        {reviewAt && <GrantDecisionButtons id={grant.id} submittedAt={reviewAt.toISOString()} shortlistedAt={grant.shortlistedAt?.toISOString() ?? null} winnersHref={`/admin/grants?${winnersQuery}`} />}
         {nextHref && <Button asChild><Link href={nextHref}>Next application to review <ArrowRight aria-hidden /></Link></Button>}
         {!canAct && <p className="text-fg-muted">{grant.applicantId === reviewer.id ? 'You cannot review your own application.' : 'You cannot review a grant for a project you belong to.'}</p>}
       </div>
