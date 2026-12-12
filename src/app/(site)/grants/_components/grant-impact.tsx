@@ -112,7 +112,7 @@ export async function GrantImpactCase({ grantId, scope, staff = false, canWrite 
         <summary className="min-h-11 cursor-pointer py-2 text-sm">Earlier updates</summary>
         <div className="space-y-3">{checkpoint.responses.slice(1).map((item) => <ImpactResponse key={item.id} submission={item} />)}</div>
       </details>}
-      {allowSubmission && <ImpactSubmissionForm grantId={grantId} measure={measure} day={checkpoint.day} previousId={response?.id ?? null} />}
+      {allowSubmission && acceptedAt && <ImpactSubmissionForm grantId={grantId} measure={measure} day={checkpoint.day} previousId={response?.id ?? null} firstReportDate={acceptedAt.toISOString().slice(0, 10)} />}
       {staff && canWrite && response && !response.review && <ImpactReviewForm grantId={grantId} submissionId={response.id} />}
     </article>
   }
