@@ -1,13 +1,13 @@
 'use client'
 
 import { useState } from 'react'
-import { FormDialog } from '@/components/form-dialog'
-import { SearchSelect, type SearchSelectOption } from '@/components/search-select'
+import { ConfirmButton } from '@/components/confirm-button'
 import { SectionCard } from '@/components/section-card'
 import { StatusPill } from '@/components/status-pill'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useActionToast } from '@/hooks/use-action-toast'
 
 export type CommitteeSeat = 'Member' | 'Chair' | 'Alternate'
 
@@ -75,29 +75,9 @@ function AccessPanel({ kind, people, options, seats, changeAccess }: {
   const committee = kind === 'committee'
   const [userId, setUserId] = useState('')
   const [seat, setSeat] = useState<CommitteeSeat>('Member')
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<{ text: string; dialog: boolean }>()
-  const [message, setMessage] = useState('')
+  const { pending, run } = useActionToast()
   const selected = options.find((person) => person.id === userId)
   const selectedSeat = seats?.includes(seat) ? seat : seats?.[0]
-  const peopleOptions: SearchSelectOption[] = options.map((person) => ({ value: person.id, label: person.name }))
-
-  async function save(change: GrantsAccessChange, confirmation: string, dialog = false) {
-    setPending(true)
-    setError(undefined)
-    setMessage('')
-    try {
-      const result = await changeAccess(change)
-      if (!result.ok) {
-        setError({ text: result.error, dialog })
-        return false
-      }
-      setMessage(confirmation)
-      return true
-    } finally {
-      setPending(false)
-    }
-  }
 
   return (
     <>
@@ -107,13 +87,14 @@ function AccessPanel({ kind, people, options, seats, changeAccess }: {
         const change: GrantsAccessChange = committee && selectedSeat
           ? { kind: 'committee', userId, seat: selectedSeat }
           : { kind: 'reviewer', userId, grant: true }
-        if (await save(change, committee ? `Added ${selected.name} to the committee.` : `Granted reviewer access to ${selected.name}.`)) setUserId('')
+        await run(() => changeAccess(change), committee ? `Added ${selected.name} to the committee.` : `Granted reviewer access to ${selected.name}.`, () => setUserId(''))
       }}>
         <div className="min-w-40 grow basis-full sm:basis-0">
           <label htmlFor={`${kind}-person`} className="mb-1 block text-sm">Hub user</label>
-          <SearchSelect id={`${kind}-person`} value={selected?.id} onChange={setUserId} options={peopleOptions}
-            placeholder="Find a Hub user" searchPlaceholder="Search name" emptyText="No matching users."
-            popoverClassName="[&_[data-slot=command-input-wrapper]]:min-h-12 [&_[data-slot=command-input]]:min-h-11 [&_[role=option]]:min-h-11" />
+          <NativeSelect id={`${kind}-person`} value={selected?.id ?? ''} disabled={pending || options.length === 0} onChange={(event) => setUserId(event.target.value)}>
+            <option value="">{options.length > 0 ? 'Select a Hub user' : 'No eligible users in search results'}</option>
+            {options.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+          </NativeSelect>
         </div>
         {committee && seats && seats.length > 0 && (
           <div>
@@ -126,8 +107,6 @@ function AccessPanel({ kind, people, options, seats, changeAccess }: {
         <Button type="submit" className="grow sm:grow-0" disabled={pending || !selected || (committee && !selectedSeat)}>{committee ? 'Add to committee' : 'Grant reviewer access'}</Button>
       </form>}
       {committee && !selectedSeat && <p className="mb-3 text-sm text-fg-muted">All committee positions are filled.</p>}
-      {message && <p role="status" className="mb-3 text-sm text-success">{message}</p>}
-      {error && !error.dialog && <p role="alert" className="mb-3 text-sm text-destructive">{error.text}</p>}
       <ul className="divide-y divide-line border-t border-line">
         {people.map((person) => {
           const inherited = person.reviewerRoles ?? []
@@ -148,14 +127,15 @@ function AccessPanel({ kind, people, options, seats, changeAccess }: {
                   <Button asChild variant="outline"><a href={person.accessHref}>Manage role access</a></Button>
                 )}
                 {(committee || person.directReviewer) && (
-                  <FormDialog trigger={<Button type="button" variant="outline" disabled={pending} aria-label={`Remove ${person.name}`}>Remove</Button>}
-                    title={`Remove ${person.name}?`}
-                    description={committee ? 'Remove this person from the committee roster.' : inherited.length > 0
-                      ? 'Remove the direct grant. Reviewer access through their roles will stay in effect.' : 'Remove this person’s direct reviewer access.'}
-                    submitLabel="Confirm removal" cancelLabel="Cancel" pending={pending} onOpenChange={() => setError(undefined)}
-                    onSubmit={() => save(committee ? { kind: 'committee', userId: person.id, seat: null, expectedSeat: person.seat } : { kind: 'reviewer', userId: person.id, grant: false }, `Removed ${person.name} ${committee ? 'from the committee' : 'from direct reviewer access'}.`, true)}>
-                    {error?.dialog && <p role="alert" className="text-sm text-destructive">{error.text}</p>}
-                  </FormDialog>
+                  <ConfirmButton size="default" disabled={pending}
+                    message={committee ? `Remove ${person.name} from the committee roster?` : inherited.length > 0
+                      ? `Remove ${person.name}’s direct reviewer access? Their role still grants reviewer access.` : `Remove ${person.name}’s direct reviewer access?`}
+                    onConfirm={() => void run(
+                      () => changeAccess(committee ? { kind: 'committee', userId: person.id, seat: null, expectedSeat: person.seat } : { kind: 'reviewer', userId: person.id, grant: false }),
+                      `Removed ${person.name} ${committee ? 'from the committee' : 'from direct reviewer access'}.`,
+                    )}>
+                    Remove<span className="sr-only"> {person.name}</span>
+                  </ConfirmButton>
                 )}
               </div>
             </li>

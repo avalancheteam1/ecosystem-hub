@@ -19,8 +19,8 @@ export default async function GrantsAccessPage({ searchParams }: { searchParams:
   return (
     <>
       <BackLink href="/admin/grants">Mini Grants</BackLink>
-      <PageHeader title="Grants access" description="Manage reviewer access and committee seats for Mini Grants." className="mb-4 pb-4" />
-      <SearchForm q={q} placeholder="Search Hub users by name or email" className="mb-1 max-w-md" />
+      <PageHeader title="Grants access" description="Manage reviewer access and committee seats for Mini Grants." />
+      <SearchForm q={q} placeholder="Search Hub users by name or email" className="-mt-6 mb-1 max-w-md" />
       <p className="mb-4 text-sm text-fg-muted">
         {matchCount > 0 ? `${matchCount}${matchCount === 30 ? '+' : ''} matching ${matchCount === 1 ? 'user' : 'users'}. Select a person in either tab.`
           : q && q.length >= 2 ? 'No matching users.' : 'Enter at least two characters to find a person to add.'}
