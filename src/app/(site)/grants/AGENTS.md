@@ -10,6 +10,7 @@
 8. Audit every successful mutation with `recordAudits` after its transaction commits (`grantTransaction` in `_lib/store.ts`). Record IDs, outcomes and amounts instead of input text. Route errors use the normal application monitoring.
 9. Keep Grants logic in this area. Use shared components without changing unrelated projects or hackathon behavior. No votes, payout steps, or unapproved follow-up policies in this workflow.
 10. Test pure rules and exercise the real write transactions in isolated PostgreSQL. Do not mount area UI in unit tests.
+11. Grants access is super-admin-only. Reviewer access uses `grants.review` through existing roles or direct grants. Committee roster membership is independent and must not grant reviewer access. Record and audit each change to either assignment.
 
 ## PostgreSQL integration tests
 
