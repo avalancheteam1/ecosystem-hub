@@ -8,7 +8,7 @@ import { ConfirmButton } from '@/components/confirm-button'
 import { Field } from '@/components/field'
 import { FormDialog } from '@/components/form-dialog'
 import { MilestoneDialog } from '@/components/milestone-dialog'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useActionToast } from '@/hooks/use-action-toast'
 import { decideGrant, reviewGrantDelivery, saveGrantProjectMilestone, setGrantShortlist, updateGrantVersion, withdrawGrant } from '../_lib/actions'
@@ -67,7 +67,7 @@ export function UpdateGrantVersionButton({ id, number }: { id: string; number: n
 }
 
 type Notes = { note: string; internalNote: string }
-type ReviewChoice<T> = { outcome: T; label: string; title: string; description: string; icon: React.ReactNode; variant?: 'outline' | 'ghost'; className?: string }
+type ReviewChoice<T> = { outcome: T; label: string; title: string; description: string; icon: React.ReactNode; variant?: 'outline' | 'ghost'; className?: string; compactPrimary?: boolean }
 
 /** One outcome: a button that opens a dialog for the applicant-visible note (required) and the internal note (optional). */
 function ReviewChoiceButton<T extends string>({ choice, pending, submit }: {
@@ -76,10 +76,14 @@ function ReviewChoiceButton<T extends string>({ choice, pending, submit }: {
   const id = useId()
   const empty = { note: '', internalNote: '' }
   const [notes, setNotes] = useState<Notes>(empty)
-  const { outcome, label, title, description, icon, variant, className } = choice
+  const { outcome, label, title, description, icon, variant, className, compactPrimary } = choice
   return (
     <FormDialog
-      trigger={<Button variant={variant} className={className} disabled={pending}>{icon} {label}</Button>}
+      trigger={
+        <Button variant={compactPrimary ? 'ghost' : variant} className={compactPrimary ? primaryCaseActionClass : className} disabled={pending}>
+          {compactPrimary ? <PrimaryActionLabel>{icon} {label}</PrimaryActionLabel> : <>{icon} {label}</>}
+        </Button>
+      }
       title={title}
       description={description}
       submitLabel={label}
@@ -109,10 +113,15 @@ function ReviewButtons<T extends string>({ choices, pending, submit, children }:
 }
 
 const caseActionClass = 'gap-1.5 px-2.5 has-[>svg]:px-2.5'
-const primaryCaseActionClass = `${caseActionClass} border-y-[6px] border-transparent bg-clip-padding`
+const primaryCaseActionClass = 'px-0 hover:bg-transparent dark:hover:bg-transparent'
+
+function PrimaryActionLabel({ children }: { children: React.ReactNode }) {
+  // The label uses the compact visual size inside the standard 44px button.
+  return <span className={buttonVariants({ size: 'sm', className: caseActionClass })}>{children}</span>
+}
 
 const decisionChoices: ReviewChoice<(typeof GRANT_OUTCOMES)[number]>[] = [
-  { outcome: 'APPROVED', label: 'Approve grant', title: 'Approve application', description: 'Approval is the award decision. The team then marks each milestone done on their project, with its delivery link.', icon: <Check aria-hidden />, className: primaryCaseActionClass },
+  { outcome: 'APPROVED', label: 'Approve grant', title: 'Approve application', description: 'Approval is the award decision. The team then marks each milestone done on their project, with its delivery link.', icon: <Check aria-hidden />, compactPrimary: true },
   { outcome: 'CHANGES_REQUESTED', label: 'Request clarification', title: 'Request clarification', description: 'In your note, list the specific questions to answer or details to provide. The applicant can update and resubmit this application. Funding has not been approved.', icon: <PencilLine aria-hidden />, variant: 'ghost', className: caseActionClass },
   { outcome: 'REJECTED', label: 'Not approve', title: 'Not approve application', description: 'Closes this application. The project can apply again with a new application.', icon: <X aria-hidden />, variant: 'ghost', className: caseActionClass },
 ]
@@ -133,7 +142,7 @@ export function GrantDecisionButtons({ id, submittedAt, shortlistedAt, winnersHr
       )}
     >
       <Button
-        variant={shortlisted ? 'ghost' : 'default'}
+        variant="ghost"
         className={shortlisted ? caseActionClass : primaryCaseActionClass}
         aria-disabled={pending}
         onClick={() => {
@@ -144,7 +153,7 @@ export function GrantDecisionButtons({ id, submittedAt, shortlistedAt, winnersHr
           )
         }}
       >
-        {shortlisted ? 'Remove from shortlist' : 'Shortlist'}
+        {shortlisted ? 'Remove from shortlist' : <PrimaryActionLabel>Shortlist</PrimaryActionLabel>}
       </Button>
     </ReviewButtons>
   )

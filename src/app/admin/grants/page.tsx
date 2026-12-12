@@ -49,7 +49,7 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
 
   return (
     <>
-      <PageHeader title="Mini Grants" />
+      <PageHeader title="Mini Grants" description="Review submitted Mini Grant applications and deliveries on approved milestones." />
       <nav aria-label="Review stages" className="mb-4 flex flex-wrap gap-x-3 border-b border-line sm:gap-x-5">
         {GRANT_REVIEW_STAGES.map((item) => {
           const query = new URLSearchParams()

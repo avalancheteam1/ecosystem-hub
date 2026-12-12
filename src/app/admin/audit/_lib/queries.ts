@@ -1,6 +1,7 @@
 import 'server-only'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
+import { restrictedAuditSources } from './sources'
 
 type AuditRow = {
   id: string
@@ -13,11 +14,12 @@ type AuditRow = {
   createdAt: Date
 }
 
-export async function listAuditEntries(viewerId: string, { type, q, page, pageSize }: {
+export async function listAuditEntries(viewerId: string, { type, q, page, pageSize, ordinaryTypes }: {
   type?: string
   q?: string
   page: number
   pageSize: number
+  ordinaryTypes: readonly string[]
 }) {
   const pattern = q ? `%${q.replaceAll('\0', '')}%` : undefined
   const matching = Prisma.sql`
@@ -28,28 +30,16 @@ export async function listAuditEntries(viewerId: string, { type, q, page, pageSi
         entry.action ILIKE ${pattern ?? null} OR entry."entityType" ILIKE ${pattern ?? null} OR
         entry."entityId" ILIKE ${pattern ?? null} OR actor.name ILIKE ${pattern ?? null} OR actor.email ILIKE ${pattern ?? null})
   `
-  // Apply Grants recusal before the private rows can contribute to results or counts.
-  const visible = Prisma.sql`
-    WITH visible AS (
-      SELECT entry.id, entry."actorId", entry.action, entry."entityType",
-        entry."entityId", entry."before", entry."after", entry."createdAt"
-      FROM "audit_logs" AS entry
-
-      UNION ALL
-
-      SELECT 'grant-shortlist:' || entry.id, entry."actorId", 'grants.shortlist', 'GrantApplication',
-        entry."applicationId", NULL, jsonb_build_object('shortlisted', entry.shortlisted), entry."createdAt"
-      FROM "grant_shortlist_audits" AS entry
-      JOIN "grant_applications" AS application ON application.id = entry."applicationId"
-      WHERE application."applicantId" <> ${viewerId}
-        AND NOT EXISTS (
-          SELECT 1 FROM "project_members" AS member
-          WHERE member."projectId" = application."projectId" AND member."userId" = ${viewerId}
-        )
-    )
+  const sources = restrictedAuditSources.map(({ entityType, entriesFor }) => ({ entityType, entries: entriesFor(viewerId) }))
+  const ordinaryEntries = Prisma.sql`
+    SELECT id, "actorId", action, "entityType", "entityId", "before", "after", "createdAt"
+    FROM "audit_logs"
   `
-  // Keep the search, count, and filter chips on the same membership snapshot.
-  const [rows, types, counts] = await prisma.$transaction([
+  const visible = Prisma.sql`
+    WITH visible AS (${Prisma.join([ordinaryEntries, ...sources.map(({ entries }) => entries)], ' UNION ALL ')})
+  `
+  // Private-only chips, rows and matching totals share the same visibility snapshot.
+  const [rows, counts, ...privateTypes] = await prisma.$transaction([
     prisma.$queryRaw<AuditRow[]>`
       ${visible}
       SELECT entry.id, actor.name AS "actorName", entry.action, entry."entityType",
@@ -58,12 +48,14 @@ export async function listAuditEntries(viewerId: string, { type, q, page, pageSi
       ORDER BY entry."createdAt" DESC, entry.id DESC
       OFFSET ${(page - 1) * pageSize} LIMIT ${pageSize + 1}
     `,
-    prisma.$queryRaw<{ entityType: string }[]>`
-      ${visible}
-      SELECT DISTINCT "entityType" FROM visible ORDER BY "entityType"
-    `,
     prisma.$queryRaw<{ total: bigint }[]>`${visible} SELECT count(*) AS total ${matching}`,
+    ...sources.filter(({ entityType }) => !ordinaryTypes.includes(entityType)).map(({ entityType, entries }) =>
+      prisma.$queryRaw<{ entityType: string }[]>`
+        SELECT ${entityType}::text AS "entityType" WHERE EXISTS (${entries})
+      `,
+    ),
   ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead })
 
+  const types = [...new Set([...ordinaryTypes, ...privateTypes.flat().map(({ entityType }) => entityType)])].sort()
   return { rows, types, total: Number(counts[0]!.total) }
 }

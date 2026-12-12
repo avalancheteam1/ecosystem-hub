@@ -247,9 +247,10 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     expect(await prisma.auditLog.count({ where: legacy })).toBe(0)
     expect(await prisma.auditLog.count({ where: { ...legacy, action: 'grants.submit' } })).toBe(2)
 
-    const options = { type: 'GrantApplication', q: 'grants.shortlist', page: 1, pageSize: 1 }
+    const options = { type: 'GrantApplication', q: 'grants.shortlist', page: 1, pageSize: 1, ordinaryTypes: ['Fixture'] }
     const independent = await listAuditEntries(reviewer, options)
     expect(independent.total).toBe(2)
+    expect(independent.types).toEqual(['Fixture', 'GrantApplication'])
     expect(independent.rows.map(({ action, after, actorName }) => ({ action, after, actorName }))).toEqual([
       { action: 'grants.shortlist', after: { shortlisted: true }, actorName: reviewer },
       { action: 'grants.shortlist', after: { shortlisted: true }, actorName: reviewer },
@@ -265,7 +266,9 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     // A former team member stays recused from their own application.
     await prisma.projectMember.delete({ where: { projectId_userId: { projectId, userId: owner } } })
     try {
-      expect(await listAuditEntries(owner, options)).toMatchObject({ total: 0, rows: [] })
+      expect(await listAuditEntries(owner, options)).toMatchObject({ total: 0, rows: [], types: ['Fixture'] })
+      const cachedTypes = await listAuditEntries(owner, { ...options, ordinaryTypes: ['Fixture', 'GrantApplication'] })
+      expect(cachedTypes).toMatchObject({ total: 0, rows: [], types: ['Fixture', 'GrantApplication'] })
       const ordinary = await listAuditEntries(owner, { ...options, q: privateGrant.id })
       expect(ordinary.rows).toContainEqual(expect.objectContaining({ action: 'grants.submit' }))
     } finally {
