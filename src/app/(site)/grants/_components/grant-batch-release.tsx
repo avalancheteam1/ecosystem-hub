@@ -1,6 +1,7 @@
 'use client'
 
 import { useId, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { BackLink } from '@/components/back-link'
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { PageHeader } from '@/components/layout/page-header'
@@ -8,6 +9,8 @@ import { SectionCard } from '@/components/section-card'
 import { StatusPill } from '@/components/status-pill'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { formatUtc } from '@/lib/dates'
+import { canReleaseGrantBatch, canRetryGrantEmail } from '../_lib/batch-release-rules'
 
 type Outcome = 'approved' | 'rejected'
 type Delivery = 'queued' | 'accepted' | 'failed' | 'unknown'
@@ -42,8 +45,6 @@ const columns: DataTableColumn[] = [
   { key: 'notification', label: 'Notification', hideable: false, className: 'max-sm:w-[40%] max-sm:px-2' },
 ]
 
-const cutoffFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC', hourCycle: 'h23' })
-
 function EmailPreview({ project, email }: { project: string; email: { to: string; subject: string; text: string } }) {
   return (
     <Dialog>
@@ -77,13 +78,13 @@ export function GrantBatchRelease({ batch, backHref, releaseAction, retryAction 
   const [blockedRevision, setBlockedRevision] = useState<string | null>(null)
   const [unconfirmedRetries, setUnconfirmedRetries] = useState<string[]>([])
   const [confirmRevision, setConfirmRevision] = useState<string | null>(null)
-  const [feedback, setFeedback] = useState<{ text: string; error?: boolean } | null>(null)
+  const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null)
   const inFlight = useRef(false)
   const section = useRef<HTMLDivElement>(null)
   const sectionId = useId()
   const ready = batch.cases.filter((item) => item.state === 'ready').length
   const hasReleased = batch.cases.some((item) => item.state === 'released')
-  const releaseEnabled = batch.intakeClosed && ready > 0 && blockedRevision !== batch.previewRevision
+  const releaseEnabled = canReleaseGrantBatch({ intakeClosed: batch.intakeClosed, ready, previewRevision: batch.previewRevision, blockedRevision })
   const previewChanged = confirmOpen && confirmRevision !== batch.previewRevision
   const resultCount = `${ready} ${ready === 1 ? 'result' : 'results'}`
 
@@ -91,7 +92,7 @@ export function GrantBatchRelease({ batch, backHref, releaseAction, retryAction 
     if (inFlight.current) return
     setConfirmOpen(open)
     if (open) {
-      setFeedback(null)
+      setRecoveryMessage(null)
       setConfirmRevision(batch.previewRevision)
     }
   }
@@ -101,7 +102,6 @@ export function GrantBatchRelease({ batch, backHref, releaseAction, retryAction 
     const releasing = operation.type === 'release'
     inFlight.current = true
     setBusy(releasing ? 'release' : operation.caseId)
-    setFeedback(null)
     try {
       const result = releasing ? await releaseAction(operation.revision) : await retryAction(operation.caseId)
       if (releasing && (result.ok || result.stale)) {
@@ -109,9 +109,10 @@ export function GrantBatchRelease({ batch, backHref, releaseAction, retryAction 
         setConfirmOpen(false)
       }
       if (!result.ok) {
-        setFeedback({ text: result.error, error: true })
+        if (releasing && result.stale) setRecoveryMessage(result.error)
+        else toast.error(result.error)
       } else {
-        setFeedback({ text: releasing ? 'Results are visible in the Hub. Emails are queued.' : 'Email retry queued.' })
+        toast.success(releasing ? 'Results are visible in the Hub. Emails are queued.' : 'Email retry queued.')
       }
     } catch {
       // A disconnected request may have been accepted. Require a fresh release preview.
@@ -121,7 +122,7 @@ export function GrantBatchRelease({ batch, backHref, releaseAction, retryAction 
       } else {
         setUnconfirmedRetries((ids) => [...ids, operation.caseId])
       }
-      setFeedback({ text: 'Couldn’t confirm the request. Refresh this page to check its status.', error: true })
+      setRecoveryMessage('Couldn’t confirm the request. Refresh this page to check its status.')
     } finally {
       inFlight.current = false
       setBusy(null)
@@ -141,7 +142,7 @@ export function GrantBatchRelease({ batch, backHref, releaseAction, retryAction 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <StatusPill tone={deliveryStatus[item.delivery].tone} className="whitespace-normal">{deliveryStatus[item.delivery].label}</StatusPill>
           {item.delivery === 'failed' && (
-            <Button type="button" variant="outline" className="max-sm:px-2" disabled={busy !== null || unconfirmedRetries.includes(item.id)} aria-label={`Retry email for ${item.project}`} onClick={() => void runAction({ type: 'retry', caseId: item.id })}>
+            <Button type="button" variant="outline" className="max-sm:px-2" disabled={!canRetryGrantEmail(item.id, busy, unconfirmedRetries)} aria-label={`Retry email for ${item.project}`} onClick={() => void runAction({ type: 'retry', caseId: item.id })}>
               {busy === item.id ? 'Queuing…' : 'Retry email'}
             </Button>
           )}
@@ -153,7 +154,7 @@ export function GrantBatchRelease({ batch, backHref, releaseAction, retryAction 
   return (
     <>
       <BackLink href={backHref}>Back to applications</BackLink>
-      <PageHeader title={batch.title} description={`Intake ${batch.intakeClosed ? 'closed automatically' : 'closes automatically'} on ${cutoffFormat.format(new Date(batch.cutoffAt))} UTC.`}>
+      <PageHeader title={batch.title} description={`Intake ${batch.intakeClosed ? 'closed automatically' : 'closes automatically'} on ${formatUtc(new Date(batch.cutoffAt))}.`}>
         <StatusPill tone={batch.intakeClosed ? 'neutral' : 'info'}>{batch.intakeClosed ? 'Intake closed' : 'Intake open'}</StatusPill>
       </PageHeader>
       <div ref={section} tabIndex={-1} role="region" aria-labelledby={sectionId}>
@@ -162,7 +163,8 @@ export function GrantBatchRelease({ batch, backHref, releaseAction, retryAction 
           <p className="mb-5 mt-1 text-sm text-fg-muted">
             {batch.intakeClosed ? 'New applications enter the next quarter. Cases still in review stay in this batch.' : 'Release opens after the quarterly cutoff.'}
           </p>
-          <div className="max-sm:[&_table]:table-fixed max-sm:[&_thead_th:last-child]:hidden max-sm:[&_tbody_td:last-child:not(:only-child)]:hidden">
+          {/* This table has no column menu. Collapse DataTable's empty trailing cells on phones. */}
+          <div className="max-sm:[&_table]:table-fixed max-sm:[&_thead_th:last-child:empty]:hidden max-sm:[&_tbody_td:last-child:not(:only-child):empty]:hidden">
             <DataTable id="grant-batch-release" columns={columns} rows={rows} noun={['application', 'applications']} empty="No applications in this batch." />
           </div>
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
@@ -182,7 +184,6 @@ export function GrantBatchRelease({ batch, backHref, releaseAction, retryAction 
                   <DialogDescription>This makes decisions visible in the Hub and queues the previewed emails.</DialogDescription>
                 </DialogHeader>
                 {previewChanged && <p role="alert" className="text-sm text-destructive">The results changed. Go back and review the updated preview.</p>}
-                {feedback?.error && <p role="alert" className="text-sm text-destructive">{feedback.text}</p>}
                 <DialogFooter>
                   <DialogClose asChild><Button type="button" variant="outline" disabled={busy !== null}>Cancel</Button></DialogClose>
                   <Button type="button" disabled={!releaseEnabled || previewChanged || busy !== null} onClick={() => {
@@ -192,9 +193,7 @@ export function GrantBatchRelease({ batch, backHref, releaseAction, retryAction 
               </DialogContent>
             </Dialog>
           </div>
-          {!confirmOpen && feedback && (
-            <p role={feedback.error ? 'alert' : 'status'} className={`mt-3 text-sm ${feedback.error ? 'text-destructive' : 'text-fg-body'}`}>{feedback.text}</p>
-          )}
+          {!confirmOpen && recoveryMessage && <p role="alert" className="mt-3 text-sm text-destructive">{recoveryMessage}</p>}
         </SectionCard>
       </div>
     </>
