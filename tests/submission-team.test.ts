@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { planTeamCorrection, submissionTeamWhere, teamCorrectionSchema, unavailableBuilder } from '@/app/(site)/events/_lib/hackathons/submission-team'
-import { managedSubmissionStatusLabel, registrationStatusLabel } from '@/app/(site)/events/_lib/hackathons/submission-presentation'
+import { managedSubmissionStatusLabel, registrationStatusLabel, submissionState } from '@/app/(site)/events/_lib/hackathons/submission-presentation'
 
 const original = [{ userId: 'a', name: 'A' }, { userId: 'b', name: 'B' }]
 const add = { userId: 'c', name: 'C' }
@@ -44,4 +44,20 @@ test('labels organiser statuses without displaying internal keys', () => {
   expect(managedSubmissionStatusLabel('active')).toBe('Submitted')
   expect(managedSubmissionStatusLabel('withdrawn')).toBe('Withdrawn')
   expect(managedSubmissionStatusLabel('__proto__')).toBe('Unknown status')
+})
+
+test('submit page state follows the submission, then this stage\'s entry, then draft sharing', () => {
+  const draft = { versionNumber: 3, sealed: false }
+  expect(submissionState(draft, null, null, false)).toMatchObject({ tone: 'neutral', label: 'Not submitted' })
+  expect(submissionState(draft, null, null, true)).toMatchObject({ tone: 'info', label: 'Draft shared' })
+  expect(submissionState({ versionNumber: 3, sealed: true }, null, null, false).note).toBe('Submitting sends version 3 as it is.')
+  // The entry pins a version: unchanged only while that version is still the sealed current one.
+  expect(submissionState({ versionNumber: 3, sealed: true }, 'active', 3, false)).toMatchObject({ tone: 'success', label: 'Submitted · v3' })
+  expect(submissionState(draft, 'active', 2, false)).toMatchObject({ tone: 'warning', label: 'Submitted v2 · changed since' })
+  expect(submissionState(draft, 'active', 3, false).tone).toBe('warning')
+  // An active submission without an entry in this stage (advanced team, next stage) is not submitted here.
+  expect(submissionState(draft, 'active', null, false).label).toBe('Not submitted')
+  // Withdrawn and disqualified win over an older entry and over sharing.
+  expect(submissionState(draft, 'withdrawn', null, true).label).toBe('Withdrawn')
+  expect(submissionState(draft, 'disqualified', 2, false)).toMatchObject({ tone: 'danger', label: 'Disqualified' })
 })
