@@ -14,7 +14,7 @@ import type { ImpactDay } from '../_lib/impact'
 import { IMPACT_LIBRARY } from '../_lib/impact-library'
 import type { GrantImpact } from '../_lib/impact-queries'
 
-type Setup = GrantImpact['setup'][number]
+type Setup = Omit<GrantImpact['setup'][number], 'changeReason'> & { changeReason?: string }
 type Measure = NonNullable<GrantImpact['measure']>
 
 const impactTemplates = IMPACT_LIBRARY.flatMap(({ measures }) => measures)
@@ -137,7 +137,7 @@ export function ImpactSetupForm({ grantId, scope, latest }: { grantId: string; s
         </fieldset>
         {latest && (latest.confirmedAt || latest.revision > 1) && (
           <Field id={id + 'changeReason'} label="Why the measure is changing">
-            <Textarea id={id + 'changeReason'} name="changeReason" rows={2} maxLength={1000} defaultValue={latest.confirmedAt ? '' : latest.changeReason} />
+            <Textarea id={id + 'changeReason'} name="changeReason" rows={2} maxLength={1000} defaultValue={latest.changeReason} />
           </Field>
         )}
       </div>}
