@@ -1,3 +1,4 @@
+// Roster size from the approved Grants 2E access design (tracked in issue #38).
 export const GRANT_VOTING_SEATS = 4
 
 export const grantCommitteeRoleLabels = {

@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 
 /**
  * A dialog wrapping one form. `onSubmit` returns true to close (e.g. when the
@@ -13,7 +13,6 @@ export function FormDialog({
   title,
   description,
   submitLabel,
-  cancelLabel,
   pending,
   onSubmit,
   onOpenChange,
@@ -24,7 +23,6 @@ export function FormDialog({
   title: string
   description?: string
   submitLabel: string
-  cancelLabel?: string
   pending?: boolean
   onSubmit: () => Promise<boolean> | boolean | void
   onOpenChange?: (open: boolean) => void
@@ -39,7 +37,7 @@ export function FormDialog({
   return (
     <Dialog open={open} onOpenChange={change}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent showCloseButton={!cancelLabel} className={`max-h-[90dvh] overflow-y-auto ${wide ? 'sm:max-w-4xl' : 'sm:max-w-lg'}`}>
+      <DialogContent className={`max-h-[90dvh] overflow-y-auto ${wide ? 'sm:max-w-4xl' : 'sm:max-w-lg'}`}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
@@ -58,7 +56,6 @@ export function FormDialog({
           {children}
         </form>
         <DialogFooter>
-          {cancelLabel && <DialogClose asChild><Button type="button" variant="outline" disabled={pending}>{cancelLabel}</Button></DialogClose>}
           <Button type="submit" form={`form-${title}`} disabled={pending}>{submitLabel}</Button>
         </DialogFooter>
       </DialogContent>
