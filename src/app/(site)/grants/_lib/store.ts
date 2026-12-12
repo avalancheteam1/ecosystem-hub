@@ -4,11 +4,13 @@ import { canEditProject, MAX_MILESTONES, milestoneDeliveryError, milestoneDoneAt
 import { ActionError, ForbiddenError } from '@/lib/action-error'
 import { recordAudits } from '@/lib/audit'
 import { canReviewGrantProject } from './queries'
+import { canSubmitImpact, impactDueAt } from './impact'
+import { grantImpactAnchor } from './impact-queries'
 import { prisma } from '@/lib/db'
 import { PROJECT_PROGRAMS, recordProjectActivity, type ProjectActivityEvent } from '@/lib/project-activity'
 import { recordMilestoneDelivery } from '@/lib/project-milestones'
 import { canEditGrant, canReviewGrant, canUpdateGrantVersion, canWithdrawGrant, GRANT_SEAL_NOTE, grantMilestoneState, OPEN_GRANT_STATUSES } from './rules'
-import { completeGrantSchema, draftAnswersSchema, type GrantAnswers, type decideGrantSchema, type grantProjectMilestoneSchema, type reviewDeliverySchema, type saveGrantDraftSchema } from './schemas'
+import { completeGrantSchema, draftAnswersSchema, type GrantAnswers, type decideGrantSchema, type grantImpactMeasureSchema, type grantImpactReviewSchema, type grantImpactSubmissionSchema, type grantProjectMilestoneSchema, type reviewDeliverySchema, type saveGrantDraftSchema } from './schemas'
 import type { z } from 'zod'
 
 type Tx = Prisma.TransactionClient
@@ -235,6 +237,89 @@ export function writeGrantDeliveryReview(input: z.infer<typeof reviewDeliverySch
     await tx.grantApplication.update({ where: { id }, data: { updatedAt: new Date() } })
     await activity(tx, grant, actorId, outcome === 'VERIFIED' ? 'milestone_verified' : 'milestone_returned')
     audits.push(audit(actorId, 'review_delivery', id, { milestoneId, deliveryId: delivery.id, evidenceId, outcome }))
+    return { id }
+  })
+}
+
+export function writeGrantImpactMeasure(input: z.infer<typeof grantImpactMeasureSchema>, actorId: string) {
+  return grantTransaction(async (tx, audits) => {
+    const { id, loaded, confirm, agreed, ...fields } = input
+    if (confirm && !agreed) throw new ActionError('Confirm agreement with the grantee first')
+    const grant = await lockApplication(tx, id)
+    await requireIndependentReviewer(tx, grant, actorId)
+    if (grant.status !== 'APPROVED') throw new ActionError('Approve the grant before setting up check-ins')
+    const latest = await tx.grantImpactMeasure.findFirst({ where: { applicationId: id }, orderBy: { revision: 'desc' } })
+    if ((latest ? `${latest.id}:${latest.updatedAt.toISOString()}` : '') !== loaded) throw new ActionError(STALE)
+    const previousConfirmed = latest?.confirmedAt || (latest && latest.revision > 1)
+    if (confirm && previousConfirmed && !fields.changeReason) throw new ActionError('Explain why the agreed measure is changing')
+    const data = {
+      ...fields, statuses: fields.kind === 'STATUS' ? fields.statuses : [], unit: fields.kind === 'NUMBER' ? fields.unit : '',
+      ownerId: latest?.ownerId ?? actorId, confirmedAt: confirm ? new Date() : null,
+    }
+    const measure = latest && !latest.confirmedAt
+      ? await tx.grantImpactMeasure.update({
+        where: { id: latest.id }, data: { ...data, updatedAt: new Date(Math.max(Date.now(), latest.updatedAt.valueOf() + 1)) },
+      })
+      : await tx.grantImpactMeasure.create({ data: { ...data, applicationId: id, revision: (latest?.revision ?? 0) + 1 } })
+    if (confirm) await activity(tx, grant, actorId, 'impact_measure_confirmed')
+    audits.push(audit(actorId, confirm ? 'confirm_impact_measure' : 'save_impact_draft', id, { measureId: measure.id, revision: measure.revision }))
+    return { id }
+  })
+}
+
+async function latestImpactSubmission(tx: Tx, applicationId: string, day: number) {
+  return tx.grantImpactSubmission.findFirst({
+    where: { day, measure: { applicationId } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    include: { review: { select: { outcome: true } } },
+  })
+}
+
+export function writeGrantImpactSubmission(input: z.infer<typeof grantImpactSubmissionSchema>, actorId: string) {
+  return grantTransaction(async (tx, audits) => {
+    const { id, measureId, previousId, day, value, fromDate, throughDate, evidenceUrl, note } = input
+    const grant = await lockApplication(tx, id, actorId)
+    if (!await tx.projectMember.findUnique({ where: { projectId_userId: { projectId: grant.projectId, userId: actorId } }, select: { userId: true } })) {
+      throw new ForbiddenError('Only a current project member can report impact')
+    }
+    if (grant.status !== 'APPROVED') throw new ActionError('Check-ins are for approved grants')
+    const measure = await tx.grantImpactMeasure.findFirst({
+      where: { applicationId: id, confirmedAt: { not: null } }, orderBy: { revision: 'desc' },
+    })
+    if (!measure || measure.id !== measureId) throw new ActionError(STALE)
+    const acceptedAt = await grantImpactAnchor(tx, id)
+    const now = new Date()
+    if (!acceptedAt || now < impactDueAt(acceptedAt, day)) throw new ActionError('This check-in is not open yet')
+    if (throughDate > now.toISOString().slice(0, 10)) throw new ActionError('The dates covered cannot be in the future')
+    const previous = await latestImpactSubmission(tx, id, day)
+    if ((previous?.id ?? null) !== previousId || !canSubmitImpact(previous ? previous.review?.outcome ?? null : undefined)) throw new ActionError(STALE)
+    if (value !== null && measure.kind === 'NUMBER' && (!/^-?\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(Number(value)))) {
+      throw new ActionError('Enter a number in the agreed unit')
+    }
+    if (value !== null && measure.kind === 'STATUS' && !measure.statuses.includes(value)) throw new ActionError('Choose an agreed status')
+    const submission = await tx.grantImpactSubmission.create({
+      data: { measureId, day, value, fromDate, throughDate, evidenceUrl, note, createdAt: new Date(Math.max(now.valueOf(), (previous?.createdAt.valueOf() ?? 0) + 1)) },
+    })
+    await activity(tx, grant, actorId, 'impact_submitted')
+    audits.push(audit(actorId, 'submit_impact', id, { submissionId: submission.id, measureId, day, measured: value !== null }))
+    return { id }
+  })
+}
+
+export function writeGrantImpactReview(input: z.infer<typeof grantImpactReviewSchema>, actorId: string) {
+  return grantTransaction(async (tx, audits) => {
+    const { id, submissionId, outcome, message, nextAction } = input
+    const grant = await lockApplication(tx, id)
+    await requireIndependentReviewer(tx, grant, actorId)
+    if (grant.status !== 'APPROVED') throw new ActionError('Check-ins are for approved grants')
+    const submission = await tx.grantImpactSubmission.findFirst({
+      where: { id: submissionId, measure: { applicationId: id } }, select: { day: true },
+    })
+    if (!submission) throw new ForbiddenError('Check-in not found')
+    const latest = await latestImpactSubmission(tx, id, submission.day)
+    if (latest?.id !== submissionId || latest.review) throw new ActionError(STALE)
+    await tx.grantImpactReview.create({ data: { submissionId, reviewerId: actorId, outcome, message, nextAction } })
+    await activity(tx, grant, actorId, outcome === 'VERIFIED' ? 'impact_reviewed' : 'impact_clarification')
+    audits.push(audit(actorId, 'review_impact', id, { submissionId, day: submission.day, outcome }))
     return { id }
   })
 }

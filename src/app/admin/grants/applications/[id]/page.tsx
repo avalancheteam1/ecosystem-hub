@@ -4,6 +4,7 @@ import { ArrowRight } from 'lucide-react'
 import { notFound } from 'next/navigation'
 import { GrantDecisionButtons } from '@/app/(site)/grants/_components/case-actions'
 import { GrantCaseDetails, GrantDecisionHistory } from '@/app/(site)/grants/_components/grant-case'
+import { GrantImpactCase } from '@/app/(site)/grants/_components/grant-impact'
 import { GrantStatusPill } from '@/app/(site)/grants/_components/grant-status'
 import { canReviewGrantProject, getNextReviewGrant, getReviewGrant } from '@/app/(site)/grants/_lib/queries'
 import { grantReviewParams } from '@/app/(site)/grants/_lib/review'
@@ -96,6 +97,7 @@ export default async function StaffGrantPage({ params, searchParams }: {
             <ProjectVersionView version={grant.submittedProject} />
           </SectionCard>
         )}
+        {grant.status === 'APPROVED' && <GrantImpactCase grantId={grant.id} scope={grant.answers.fundingUse} staff canWrite={canAct} />}
         <GrantCaseDetails grant={grant} staff canAct={canAct} deliveryReviewers={canAct ? grant.deliveryReviewers : undefined} deliveryNotes={canAct ? grant.deliveryNotes : undefined} />
       </div>
     </>

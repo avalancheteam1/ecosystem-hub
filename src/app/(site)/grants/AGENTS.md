@@ -10,6 +10,7 @@
 8. Audit every successful mutation with `recordAudits` after its transaction commits (`grantTransaction` in `_lib/store.ts`). Record IDs, outcomes and amounts instead of input text. Route errors use the normal application monitoring.
 9. Keep Grants logic in this area. Use shared components without changing unrelated projects or hackathon behavior. No votes, payout steps, or unapproved follow-up policies in this workflow.
 10. Test pure rules and exercise the real write transactions in isolated PostgreSQL. Do not mount area UI in unit tests.
+11. Impact check-ins are for approved grants. Independent staff record an agreed measure and may revise it with a reason; submissions keep their original measure version. Staff drafts and next actions stay private. The applicant must remain on the project to submit, and each check-in opens 30, 90, or 180 UTC days after the last funded milestone is verified. Record responses and reviews in the grant case. They do not change milestone or financial state.
 
 ## PostgreSQL integration tests
 

@@ -33,6 +33,7 @@ model GrantApplication {
   updatedAt        DateTime        @updatedAt
   milestones       GrantMilestone[]
   decisions        GrantDecision[]
+  impactMeasures   GrantImpactMeasure[]
 
   @@index([applicantId, updatedAt])
   @@index([status, submittedAt])
@@ -101,4 +102,72 @@ model GrantDecision {
   @@index([applicationId, createdAt])
   @@index([reviewerId])
   @@map("grant_decisions")
+}
+
+enum GrantImpactValueKind {
+  NUMBER
+  STATUS
+}
+
+enum GrantImpactReviewOutcome {
+  VERIFIED
+  CLARIFICATION
+}
+
+/// Staff drafts are editable. A confirmed revision is immutable and can be superseded.
+model GrantImpactMeasure {
+  id               String               @id @default(cuid())
+  applicationId    String
+  application      GrantApplication     @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  revision         Int
+  title            String
+  question         String
+  kind             GrantImpactValueKind
+  unit             String
+  statuses         String[]
+  definition       String
+  window           String
+  baseline         String
+  baselineSource   String
+  target90         String
+  target180        String
+  evidence         String
+  changeReason     String
+  ownerId          String
+  confirmedAt      DateTime?
+  updatedAt        DateTime             @updatedAt
+  submissions      GrantImpactSubmission[]
+
+  @@unique([applicationId, revision])
+  @@map("grant_impact_measures")
+}
+
+/// A new response after clarification is appended and linked to the measure it answered.
+model GrantImpactSubmission {
+  id             String                   @id @default(cuid())
+  measureId      String
+  measure        GrantImpactMeasure       @relation(fields: [measureId], references: [id], onDelete: Cascade)
+  day            Int
+  value          String?
+  fromDate       String
+  throughDate    String
+  evidenceUrl    String
+  note           String
+  createdAt      DateTime                 @default(now())
+  review         GrantImpactReview?
+
+  @@index([measureId, day, createdAt])
+  @@map("grant_impact_submissions")
+}
+
+model GrantImpactReview {
+  submissionId  String                   @id
+  submission    GrantImpactSubmission    @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  reviewerId    String
+  outcome       GrantImpactReviewOutcome
+  message       String
+  nextAction    String
+  createdAt      DateTime                 @default(now())
+
+  @@map("grant_impact_reviews")
 }
