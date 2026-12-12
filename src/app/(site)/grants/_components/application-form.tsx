@@ -12,6 +12,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { useActionToast } from '@/hooks/use-action-toast'
+import { canFundGrantMilestone } from '../_lib/rules'
 import { MILESTONE_STATUS } from '@/app/(app)/projects/_lib/rules'
 import { MarkdownField } from '@/components/markdown-field'
 import { MilestoneDialog } from '@/components/milestone-dialog'
@@ -110,7 +111,7 @@ export function GrantApplicationForm({ projects, selectedProject, createProjectH
   const [amountInputError, setAmountInputError] = useState<string>()
   const [choice, setChoice] = useState('')
   const picked = milestones.flatMap((id) => project?.milestones.find((m) => m.id === id) ?? [])
-  const funding = picked.flatMap(({ id, status }) => (status === 'planned' || status === 'in_progress') && allocations[id] !== null
+  const funding = picked.flatMap(({ id, status }) => canFundGrantMilestone(status) && allocations[id] !== null
     ? [{ milestoneId: id, amount: (allocations[id] ?? '').trim() }]
     : [])
   const total = grantAmountCents(answers.requestedAmount.trim())

@@ -4,7 +4,7 @@ import { DataTable } from '@/components/data-table'
 import { Button } from '@/components/ui/button'
 import { requireUser } from '@/lib/guards'
 import { GrantStatusPill } from '../../_components/grant-status'
-import { grantSubmissionRequirements } from '../../_lib/rules'
+import { grantSubmissionRequirements } from '../../_lib/copy'
 import { listApplicantGrants } from '../../_lib/queries'
 
 export const metadata: Metadata = { title: 'Your Mini Grant applications', robots: { index: false } }

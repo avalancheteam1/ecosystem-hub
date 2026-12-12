@@ -20,6 +20,9 @@ export const GRANT_SEAL_NOTE = 'Submitted for a Mini Grant'
 export const canEditGrant = (status: GrantStatus) => status === 'DRAFT' || status === 'CHANGES_REQUESTED' || status === 'WITHDRAWN'
 export const canWithdrawGrant = (status: GrantStatus) => status === 'SUBMITTED' || status === 'CHANGES_REQUESTED'
 export const canReviewGrant = (status: GrantStatus) => status === 'SUBMITTED'
+export const canFundGrantMilestone = (status: string) => status === 'planned' || status === 'in_progress'
+// Legacy milestones have no explicit funding selection and remain eligible for delivery review.
+export const canReviewGrantMilestoneDelivery = (fundingRequested: boolean | null) => fundingRequested !== false
 /** While in review the applicant can send the project's newer version (like updating a hackathon submission). Answers stay as submitted. */
 export const canUpdateGrantVersion = (status: GrantStatus) => status === 'SUBMITTED'
 
@@ -42,5 +45,3 @@ export const milestoneChanged = (terms: Terms, live: { title: string; descriptio
 
 export const canActOnGrant = (applicantId: string, reviewerId: string, isProjectMember: boolean) =>
   applicantId !== reviewerId && !isProjectMember
-
-export const grantSubmissionRequirements = 'Have a working demo reviewers can check, a measurable outcome, and at least one milestone with work still to do. Split your budget if you request funding for more than one milestone.'

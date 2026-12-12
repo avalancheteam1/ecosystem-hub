@@ -7,7 +7,7 @@ import { canReviewGrantProject } from './queries'
 import { prisma } from '@/lib/db'
 import { PROJECT_PROGRAMS, recordProjectActivity, type ProjectActivityEvent } from '@/lib/project-activity'
 import { recordMilestoneDelivery } from '@/lib/project-milestones'
-import { canEditGrant, canReviewGrant, canUpdateGrantVersion, canWithdrawGrant, GRANT_SEAL_NOTE, grantMilestoneState, OPEN_GRANT_STATUSES } from './rules'
+import { canEditGrant, canFundGrantMilestone, canReviewGrant, canReviewGrantMilestoneDelivery, canUpdateGrantVersion, canWithdrawGrant, GRANT_SEAL_NOTE, grantMilestoneState, OPEN_GRANT_STATUSES } from './rules'
 import { completeGrantSchema, draftAnswersSchema, grantAmountCents, type GrantAnswers, type MilestoneFunding, type decideGrantSchema, type grantProjectMilestoneSchema, type reviewDeliverySchema, type saveGrantDraftSchema } from './schemas'
 import type { z } from 'zod'
 
@@ -105,7 +105,7 @@ async function pickedMilestones(tx: Tx, projectId: string, ids: string[], fundin
     if (!m) throw new ActionError(`Milestone ${position + 1} was deleted on the project: reload and choose again`)
     if (submitting && m.status === 'dropped') throw new ActionError(`Milestone ${position + 1} was dropped on the project: remove it or choose another`)
     const requested = funded.get(id)
-    if (submitting && requested !== undefined && m.status !== 'planned' && m.status !== 'in_progress') {
+    if (submitting && requested !== undefined && !canFundGrantMilestone(m.status)) {
       throw new ActionError(`Milestone ${position + 1} is already complete and can only be included as evidence`)
     }
     if (submitting && !m.deliverable?.trim()) throw new ActionError(`Milestone ${position + 1} needs a deliverable: edit it and explain how we can verify it`)
@@ -242,12 +242,13 @@ export function writeGrantDeliveryReview(input: z.infer<typeof reviewDeliverySch
     await requireIndependentReviewer(tx, grant, actorId)
     const milestone = await tx.grantMilestone.findFirst({
       where: { id: milestoneId, applicationId: id },
-      select: { fundingRequested: true,
+      select: {
+        fundingRequested: true,
         deliveries: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: { status: true, evidenceId: true } },
         projectMilestone: { select: { status: true, evidence: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: { id: true, createdAt: true } } } },
       },
     })
-    if (!milestone?.projectMilestone || milestone.fundingRequested === false) throw new ForbiddenError('Milestone not found')
+    if (!milestone?.projectMilestone || !canReviewGrantMilestoneDelivery(milestone.fundingRequested)) throw new ForbiddenError('Milestone not found')
     const evidence = milestone.projectMilestone.evidence[0]
     if (grant.status !== 'APPROVED' || evidence?.id !== evidenceId || grantMilestoneState(milestone.deliveries[0], evidence, milestone.projectMilestone.status === 'done') !== 'SUBMITTED') throw new ActionError(STALE)
     const delivery = await tx.grantDelivery.create({ data: { milestoneId, evidenceId, status: outcome, note, internalNote: internalNote || null, reviewerId: actorId } })

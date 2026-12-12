@@ -8,7 +8,7 @@ import { requireUser } from '@/lib/guards'
 import { textParam } from '@/lib/params'
 import { GrantApplicationForm } from '../../_components/application-form'
 import { grantProjectDefaults } from '../../_lib/project-defaults'
-import { grantSubmissionRequirements } from '../../_lib/rules'
+import { grantSubmissionRequirements } from '../../_lib/copy'
 import { getGrantProjects } from '../../_lib/queries'
 
 export const metadata: Metadata = { title: 'Apply for a Mini Grant', robots: { index: false } }

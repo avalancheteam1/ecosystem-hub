@@ -14,7 +14,7 @@ import { GrantCaseDetails, GrantDecisionHistory } from '../../_components/grant-
 import { GrantStatusPill } from '../../_components/grant-status'
 import { getSubmittedGrantProject } from '../../_lib/applicant-queries'
 import { getApplicantGrant, getGrantProjectMilestones, type GrantCase } from '../../_lib/queries'
-import { canEditGrant, canUpdateGrantVersion, canWithdrawGrant } from '../../_lib/rules'
+import { canEditGrant, canReviewGrantMilestoneDelivery, canUpdateGrantVersion, canWithdrawGrant } from '../../_lib/rules'
 
 export const metadata: Metadata = { title: 'Grant application', robots: { index: false } }
 
@@ -26,8 +26,8 @@ function nextStep(grant: GrantCase) {
     case 'REJECTED': return 'The Grants team did not approve this application. See their note below.'
     case 'WITHDRAWN': return 'This application is no longer in review. You can save private edits and resubmit it when you are ready.'
     case 'APPROVED': {
-      if (grant.milestones.filter((milestone) => milestone.fundingRequested !== false).every((milestone) => milestone.state === 'VERIFIED')) return 'The Grants team has verified all your funded milestones.'
-      if (grant.milestones.some((milestone) => milestone.fundingRequested !== false && (milestone.state === 'PENDING' || milestone.state === 'RETURNED'))) return 'Mark each funded milestone done on your project with its delivery link as you finish it. Check for reviewer notes on any returned milestone.'
+      if (grant.milestones.filter((milestone) => canReviewGrantMilestoneDelivery(milestone.fundingRequested)).every((milestone) => milestone.state === 'VERIFIED')) return 'The Grants team has verified all your funded milestones.'
+      if (grant.milestones.some((milestone) => canReviewGrantMilestoneDelivery(milestone.fundingRequested) && (milestone.state === 'PENDING' || milestone.state === 'RETURNED'))) return 'Mark each funded milestone done on your project with its delivery link as you finish it. Check for reviewer notes on any returned milestone.'
       return 'The Grants team is reviewing your delivery links. No action is needed right now.'
     }
   }

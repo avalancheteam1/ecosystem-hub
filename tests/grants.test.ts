@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canEditGrant, canReviewGrant, canWithdrawGrant, GRANT_STATUSES, grantMilestoneState, milestoneChanged } from '@/app/(site)/grants/_lib/rules'
+import { canEditGrant, canFundGrantMilestone, canReviewGrant, canReviewGrantMilestoneDelivery, canWithdrawGrant, GRANT_STATUSES, grantMilestoneState, milestoneChanged } from '@/app/(site)/grants/_lib/rules'
 import { acceptsGrantAmountInput, completeGrantSchema, decideGrantSchema, grantProjectMilestoneSchema, saveGrantDraftSchema } from '@/app/(site)/grants/_lib/schemas'
 import { milestoneUpdateSchema } from '@/app/(app)/projects/_lib/schemas'
 
@@ -78,6 +78,14 @@ it('allows edits, review, withdrawals and evidence only in the intended states',
   expect(GRANT_STATUSES.filter(canEditGrant)).toEqual(['DRAFT', 'CHANGES_REQUESTED', 'WITHDRAWN'])
   expect(GRANT_STATUSES.filter(canReviewGrant)).toEqual(['SUBMITTED'])
   expect(GRANT_STATUSES.filter(canWithdrawGrant)).toEqual(['SUBMITTED', 'CHANGES_REQUESTED'])
+})
+
+it('funds only planned and in-progress milestones', () => {
+  expect(['planned', 'in_progress', 'done', 'dropped', 'unknown'].filter(canFundGrantMilestone)).toEqual(['planned', 'in_progress'])
+})
+
+it('allows delivery review for funded and legacy milestones', () => {
+  expect([true, false, null].filter(canReviewGrantMilestoneDelivery)).toEqual([true, null])
 })
 
 it('derives a milestone from its latest evidence and latest review', () => {

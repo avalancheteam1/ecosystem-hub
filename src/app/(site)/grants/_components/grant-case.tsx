@@ -6,7 +6,7 @@ import { grantExternalHref, grantUrlHasCredentials } from '../_lib/links'
 import { formatUtc, formatDay as day } from '@/lib/dates'
 import { grantXHref } from '../_lib/review'
 import { Markdown } from '@/components/markdown'
-import { grantStatusLabels, OPEN_GRANT_STATUSES } from '../_lib/rules'
+import { canReviewGrantMilestoneDelivery, grantStatusLabels, OPEN_GRANT_STATUSES } from '../_lib/rules'
 import { DeliveryReviewButtons, GrantMilestoneUpdateButton } from './case-actions'
 
 const milestoneLabels = { PENDING: 'Awaiting delivery', SUBMITTED: 'Delivered, in review', VERIFIED: 'Verified', RETURNED: 'Changes requested' }
@@ -102,7 +102,7 @@ export function GrantCaseDetails({ grant, staff = false, canAct, deliveryReviewe
               <ol className="space-y-4">
                 {grant.milestones.map((milestone, index) => {
                   const latest = milestone.evidence[0]
-                  const reviewsDelivery = milestone.fundingRequested !== false
+                  const reviewsDelivery = canReviewGrantMilestoneDelivery(milestone.fundingRequested)
                   return (
                     <li key={milestone.id} className="rounded-lg border border-line p-4">
                       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -112,7 +112,7 @@ export function GrantCaseDetails({ grant, staff = false, canAct, deliveryReviewe
                           {reviewsDelivery && !staff && canAct && milestone.live && open && <GrantMilestoneUpdateButton projectId={grant.projectId} milestone={milestone.live} delivered={milestone.evidence.length > 0} />}
                         </div>
                       </div>
-                      {milestone.fundingRequested === false && <p className="mt-1 text-sm text-fg-muted">{milestone.live?.status === 'done' ? 'Completed · evidence only' : 'No funding requested'}</p>}
+                      {!reviewsDelivery && <p className="mt-1 text-sm text-fg-muted">{milestone.live?.status === 'done' ? 'Completed · evidence only' : 'No funding requested'}</p>}
                       {milestone.requestedAmountCents !== null && (
                         <p className="mt-1 text-sm text-fg-body">Requested funding: {usd.format(milestone.requestedAmountCents / 100)}</p>
                       )}
