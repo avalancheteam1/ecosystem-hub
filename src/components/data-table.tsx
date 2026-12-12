@@ -30,6 +30,7 @@ export type DataTableRow = {
   className?: string
   /** Names the row for its selection checkbox ("Select <label>"). */
   label?: string
+  selectable?: boolean
 }
 
 type Dir = 'asc' | 'desc'
@@ -98,14 +99,15 @@ export function DataTable({ id, columns, rows, empty = 'Nothing here yet.', sort
   const shownRows = !serverSort && sort.key
     ? [...rows].sort((a, b) => compareSortValues(value(a, sort.key!), value(b, sort.key!), sort.dir))
     : rows
-  // Rows that disappeared after a refresh drop out of the selection.
-  const rowIds = new Set(rows.map((r) => r.id))
+  // Rows that disappeared or became ineligible after a refresh drop out of the selection.
+  const selectableIds = rows.filter((r) => r.selectable !== false).map((r) => r.id)
+  const rowIds = new Set(selectableIds)
   const selected = picked.filter((x) => rowIds.has(x))
   const selectedSet = new Set(selected)
-  const allSelected = rows.length > 0 && selected.length === rows.length
+  const allSelected = selectableIds.length > 0 && selected.length === selectableIds.length
   const clear = () => { setPicked([]); setAnchor(null) }
   function pick(e: React.MouseEvent, rowId: string) {
-    setPicked(toggleSelection(shownRows.map((r) => r.id), selected, rowId, anchor, e.shiftKey))
+    setPicked(toggleSelection(shownRows.filter((r) => rowIds.has(r.id)).map((r) => r.id), selected, rowId, anchor, e.shiftKey))
     setAnchor(rowId)
   }
 
@@ -178,9 +180,9 @@ export function DataTable({ id, columns, rows, empty = 'Nothing here yet.', sort
                   <Checkbox
                     className={HIT}
                     aria-label={allSelected ? 'Clear selection' : 'Select all'}
-                    disabled={rows.length === 0}
+                    disabled={selectableIds.length === 0}
                     checked={allSelected ? true : selected.length ? 'indeterminate' : false}
-                    onCheckedChange={() => (allSelected ? clear() : setPicked(rows.map((r) => r.id)))}
+                    onCheckedChange={() => (allSelected ? clear() : setPicked(selectableIds))}
                   />
                 </th>
               )}
@@ -246,7 +248,7 @@ export function DataTable({ id, columns, rows, empty = 'Nothing here yet.', sort
                 {selection && (
                   <td className="px-3 py-2.5 align-middle">
                     {/* onClick (not onCheckedChange) to see shiftKey; preventDefault on mousedown stops shift from selecting text. */}
-                    <Checkbox className={HIT} aria-label={`Select ${r.label ?? 'row'}`} checked={selectedSet.has(r.id)} onMouseDown={(e) => e.shiftKey && e.preventDefault()} onClick={(e) => pick(e, r.id)} />
+                    <Checkbox className={HIT} aria-label={`Select ${r.label ?? 'row'}`} disabled={r.selectable === false} checked={selectedSet.has(r.id)} onMouseDown={(e) => e.shiftKey && e.preventDefault()} onClick={(e) => pick(e, r.id)} />
                   </td>
                 )}
                 {visible.map((c) => (
