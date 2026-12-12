@@ -41,6 +41,9 @@ test('table selection excludes unavailable rows from select all and shift ranges
     await render(rows.map((row) => ({ ...row, selectable: false })))
     assert.equal(selected(), undefined)
     assert.equal(checkbox('Select all').disabled, true)
+    await render(rows.map(({ id, label, cells }) => ({ id, label, cells })))
+    await act(() => checkbox('Select all').click())
+    assert.equal(selected(), 'one,two,three')
   } finally {
     await act(() => root.unmount())
     host.remove()
