@@ -18,6 +18,21 @@ enum GrantDeliveryStatus {
   RETURNED
 }
 
+enum GrantCommitteeRole {
+  CHAIR
+  MEMBER
+  ALTERNATE
+}
+
+/// Program roster. A seat does not confer the global grants.review permission.
+model GrantCommitteeSeat {
+  userId String             @id
+  user   User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   GrantCommitteeRole
+
+  @@map("grant_committee_seats")
+}
+
 model GrantApplication {
   id               String          @id @default(cuid())
   applicantId      String
