@@ -64,6 +64,7 @@ export const reviewGrantDelivery = action({ schema: reviewDeliverySchema, permis
 })
 
 export const saveGrantReviewBatch = action({ schema: grantReviewBatchSchema, permission: 'grants.manage' }, async (input, user) => {
+  await requireFlag('grants')
   const result = await writeGrantReviewBatch(input, user.id)
   revalidatePath('/admin/grants')
   revalidatePath('/admin/grants/batches')
@@ -72,6 +73,7 @@ export const saveGrantReviewBatch = action({ schema: grantReviewBatchSchema, per
 })
 
 export const moveGrantReviewBatch = action({ schema: moveGrantBatchSchema, permission: 'grants.manage' }, async (input, user) => {
+  await requireFlag('grants')
   if (!can(user, 'grants.review')) throw new ForbiddenError('Review access is required to move applications')
   const result = await writeGrantBatchMove(input, user.id)
   revalidatePath('/admin/grants')
