@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { useActionToast } from '@/hooks/use-action-toast'
 import { moveGrantReviewBatch, saveGrantReviewBatch } from '../_lib/actions'
+import { UNASSIGNED_GRANT_BATCH_OPTION } from '../_lib/review'
 
 type BatchForm = { name: string; firstDay: string; lastDay: string }
 type EditableBatch = BatchForm & { id: string; updatedAt: string }
@@ -47,7 +48,7 @@ export function EditGrantBatchButton({ batch }: { batch?: EditableBatch }) {
 export function MoveGrantBatchButton({ applicationId, batchId, batches }: {
   applicationId: string
   batchId: string | null
-  batches: { id: string; name: string }[]
+  batches: { value: string; label: string }[]
 }) {
   const id = useId()
   const [destination, setDestination] = useState(batchId ?? '')
@@ -64,8 +65,8 @@ export function MoveGrantBatchButton({ applicationId, batchId, batches }: {
     >
       <Field id={id} label="Destination batch">
         <NativeSelect id={id} value={destination} onChange={(e) => setDestination(e.target.value)}>
-          <option value="">Unassigned</option>
-          {batches.map((batch) => <option key={batch.id} value={batch.id}>{batch.name}</option>)}
+          <option value="">{UNASSIGNED_GRANT_BATCH_OPTION}</option>
+          {batches.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
         </NativeSelect>
       </Field>
     </FormDialog>

@@ -273,7 +273,7 @@ export function writeGrantReviewBatch(input: z.infer<typeof grantReviewBatchSche
     const { startsAt, endsAt } = grantBatchWindow(firstDay, lastDay)
     if (existing) {
       const current = await tx.grantReviewBatch.findUnique({ where: { id: existing.id }, select: { updatedAt: true } })
-      if (!current || current.updatedAt.toISOString() !== existing.updatedAt) throw new ActionError('This batch changed. Reopen it and try again.')
+      if (!current || current.updatedAt.toISOString() !== existing.updatedAt) throw new ActionError('This batch changed. Reload the page before trying again.')
     }
     const overlap = await tx.grantReviewBatch.findFirst({
       where: { ...(existing && { id: { not: existing.id } }), startsAt: { lt: endsAt }, endsAt: { gt: startsAt } },
@@ -287,7 +287,7 @@ export function writeGrantReviewBatch(input: z.infer<typeof grantReviewBatchSche
         data: { ...data, updatedAt: new Date(Math.max(Date.now(), Date.parse(existing.updatedAt) + 1)) },
       })
       : await tx.grantReviewBatch.create({ data })
-    audits.push(audit(actorId, existing ? 'edit_batch' : 'create_batch', id, { name, firstDay, lastDay }, 'GrantReviewBatch'))
+    audits.push(audit(actorId, existing ? 'edit_batch' : 'create_batch', id, { firstDay, lastDay }, 'GrantReviewBatch'))
     return { id }
   })
 }
@@ -299,7 +299,7 @@ export function writeGrantBatchMove(input: z.infer<typeof moveGrantBatchSchema>,
     if (grant.status === 'DRAFT' || !grant.submittedAt) throw new ForbiddenError('Application not found')
     await requireIndependentReviewer(tx, grant, actorId)
     if (grant.reviewBatchId === batchId) return { id }
-    if (grant.reviewBatchId !== expectedBatchId) throw new ActionError('The application’s batch changed. Reopen it and try again.')
+    if (grant.reviewBatchId !== expectedBatchId) throw new ActionError('The application’s batch changed. Reload the page before trying again.')
     if (batchId && !await tx.grantReviewBatch.findUnique({ where: { id: batchId }, select: { id: true } })) {
       throw new ActionError('Choose an existing review batch')
     }

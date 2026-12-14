@@ -1,3 +1,4 @@
+import { formatDay } from '@/lib/dates'
 import { fromParam, pageParam, textParam } from '@/lib/params'
 import { GRANT_STATUSES } from './rules'
 
@@ -17,6 +18,7 @@ export function grantReviewFrom(value?: string | string[]) {
 }
 
 export const UNASSIGNED_GRANT_BATCH = 'unassigned'
+export const UNASSIGNED_GRANT_BATCH_OPTION = 'Unassigned (no batch)'
 export const grantBatchIdPattern = /^(?:c[a-z0-9]{24}|(?!0000)[0-9]{4}-Q[1-4])$/
 
 export function grantReviewBatch(batch: { id: string; name: string } | null) {
@@ -36,6 +38,11 @@ export function grantBatchDays({ startsAt, endsAt }: { startsAt: Date; endsAt: D
     firstDay: startsAt.toISOString().slice(0, 10),
     lastDay: new Date(endsAt.getTime() - 86_400_000).toISOString().slice(0, 10),
   }
+}
+
+export function grantReviewBatchOption(batch: { id: string; name: string; startsAt: Date; endsAt: Date }) {
+  const { firstDay, lastDay } = grantBatchDays(batch)
+  return { value: batch.id, label: `${batch.name} (${formatDay(firstDay)} to ${formatDay(lastDay)} UTC)` }
 }
 
 /** An older app can change status or pin a new submission without updating the marker. */

@@ -8,7 +8,7 @@ import { GrantDecisionButtons } from '@/app/(site)/grants/_components/case-actio
 import { GrantCaseDetails, GrantDecisionHistory } from '@/app/(site)/grants/_components/grant-case'
 import { GrantStatusPill } from '@/app/(site)/grants/_components/grant-status'
 import { canReviewGrantProject, getNextReviewGrant, getReviewGrant } from '@/app/(site)/grants/_lib/queries'
-import { grantReviewFrom, grantReviewParams, grantReviewStageLabels } from '@/app/(site)/grants/_lib/review'
+import { grantReviewBatchOption, grantReviewFrom, grantReviewParams, grantReviewStageLabels } from '@/app/(site)/grants/_lib/review'
 import { canReviewGrant, grantStatusLabels } from '@/app/(site)/grants/_lib/rules'
 import { PROJECT_ROLES, type ProjectRole } from '@/app/(app)/projects/_lib/rules'
 import { BackLink } from '@/components/back-link'
@@ -64,7 +64,7 @@ export default async function StaffGrantPage({ params, searchParams }: {
         {!canAct && <p className="text-fg-muted">{grant.applicantId === reviewer.id ? 'You cannot review your own application.' : 'You cannot review a grant for a project you belong to.'}</p>}
       </div>
       <SectionCard className="mb-5" title="Review batch" actions={canMove && (
-        <MoveGrantBatchButton applicationId={grant.id} batchId={grant.reviewBatch?.id ?? null} batches={batches} />
+        <MoveGrantBatchButton applicationId={grant.id} batchId={grant.reviewBatch?.id ?? null} batches={batches.map(grantReviewBatchOption)} />
       )}>
         <p className="text-sm text-fg-body">{grant.reviewBatch?.name ?? 'Unassigned'}</p>
       </SectionCard>

@@ -17,7 +17,10 @@ export async function findGrantBatchForSubmission(tx: Prisma.TransactionClient, 
 }
 
 export function listGrantReviewBatches() {
-  return prisma.grantReviewBatch.findMany({ orderBy: { startsAt: 'desc' }, select: { id: true, name: true } })
+  return prisma.grantReviewBatch.findMany({
+    orderBy: { startsAt: 'desc' },
+    select: { id: true, name: true, startsAt: true, endsAt: true },
+  })
 }
 
 export function listManagedGrantReviewBatches() {

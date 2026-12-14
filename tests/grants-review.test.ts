@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { grantExternalHref } from '@/app/(site)/grants/_lib/links'
 import * as grantRules from '@/app/(site)/grants/_lib/rules'
-import { grantBatchDays, grantBatchWindow, grantReviewFrom, grantReviewParams, grantXHref } from '@/app/(site)/grants/_lib/review'
+import { grantBatchDays, grantBatchWindow, grantReviewBatchOption, grantReviewFrom, grantReviewParams, grantXHref, UNASSIGNED_GRANT_BATCH_OPTION } from '@/app/(site)/grants/_lib/review'
 import { fromParam, withFrom } from '@/lib/params'
 
 describe('grant review display rules', () => {
@@ -42,6 +42,11 @@ describe('grant review display rules', () => {
     const window = grantBatchWindow('2028-02-29', '2028-02-29')
     expect(window).toEqual({ startsAt: new Date('2028-02-29T00:00:00Z'), endsAt: new Date('2028-03-01T00:00:00Z') })
     expect(grantBatchDays(window)).toEqual({ firstDay: '2028-02-29', lastDay: '2028-02-29' })
+    expect(grantReviewBatchOption({ id: 'a', name: 'Unassigned', ...window }).label)
+      .toBe('Unassigned (29 Feb 2028 to 29 Feb 2028 UTC)')
+    expect(grantReviewBatchOption({ id: 'b', name: 'Unassigned', ...grantBatchWindow('2028-03-01', '2028-03-02') }).label)
+      .toBe('Unassigned (1 Mar 2028 to 2 Mar 2028 UTC)')
+    expect(UNASSIGNED_GRANT_BATCH_OPTION).toBe('Unassigned (no batch)')
   })
 
   it('round-trips full-length multibyte searches with review filters', () => {

@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { Check, ChevronDown } from 'lucide-react'
 import { GrantStatusPill } from '@/app/(site)/grants/_components/grant-status'
 import { getGrantReviewStageCounts, GRANT_REVIEW_PAGE_SIZE, listReviewGrants } from '@/app/(site)/grants/_lib/queries'
-import { GRANT_REVIEW_STAGES, GRANT_REVIEW_STATUSES, grantReviewBatch, grantReviewParams, grantReviewStageLabels, type ReviewParams } from '@/app/(site)/grants/_lib/review'
+import { GRANT_REVIEW_STAGES, GRANT_REVIEW_STATUSES, UNASSIGNED_GRANT_BATCH, UNASSIGNED_GRANT_BATCH_OPTION, grantReviewBatchOption, grantReviewParams, grantReviewStageLabels, type ReviewParams } from '@/app/(site)/grants/_lib/review'
 import { grantStatusLabels } from '@/app/(site)/grants/_lib/rules'
 import { DataTable } from '@/components/data-table'
 import { FilterChip } from '@/components/filter-chip'
@@ -33,7 +33,7 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
   ])
   const filtersForPage = { stage: stage === 'applications' ? undefined : stage, status, q, batch }
   const params = { ...filtersForPage, page: page > 1 ? String(page) : undefined }
-  const batchFilters = [...batches.map(grantReviewBatch), grantReviewBatch(null)]
+  const batchFilters = [...batches.map(grantReviewBatchOption), { value: UNASSIGNED_GRANT_BATCH, label: UNASSIGNED_GRANT_BATCH_OPTION }]
   const batchLabel = batch === undefined ? 'All batches' : batchFilters.find(({ value }) => value === batch)?.label ?? 'Batch unavailable'
   function filterHref(statusFilter?: string, batchFilter?: string) {
     const query = new URLSearchParams()
@@ -102,15 +102,16 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
           </>}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" aria-label={`Review batch: ${batchLabel}`} className="min-h-11 shrink-0 px-3 sm:px-4">
-                {batch ? `Batch: ${batchLabel}` : batchLabel}<ChevronDown aria-hidden />
+              <Button variant="outline" aria-label={`Review batch: ${batchLabel}`} title={batchLabel} className="min-h-11 max-w-full px-3 sm:max-w-64 sm:px-4">
+                <span className="min-w-0 truncate">{batch ? `Batch: ${batchLabel}` : batchLabel}</span><ChevronDown aria-hidden />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="max-h-72 min-w-44 overflow-y-auto">
+            <DropdownMenuContent align="end" className="max-h-72 min-w-44 max-w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-sm">
               {[{ value: undefined, label: 'All batches' }, ...batchFilters].map(({ value, label }) => (
                 <DropdownMenuItem key={value ?? 'all'} asChild className="min-h-11">
                   <Link href={filterHref(status, value)} aria-current={value === batch ? 'true' : undefined}>
-                    <Check aria-hidden className={value === batch ? undefined : 'invisible'} /> {label}
+                    <Check aria-hidden className={value === batch ? undefined : 'invisible'} />
+                    <span className="min-w-0 whitespace-normal wrap-anywhere">{label}</span>
                   </Link>
                 </DropdownMenuItem>
               ))}
@@ -136,7 +137,7 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
           label: grant.projectName,
           cells: {
             project: <Link href={withFrom(`/admin/grants/applications/${grant.id}`, params)} className="text-fg-heading hover:underline">{grant.projectName}</Link>,
-            batch: <span className="whitespace-nowrap">{grant.batch.label}</span>,
+            batch: <span className="inline-block max-w-56 truncate align-middle" title={grant.batch.label}>{grant.batch.label}</span>,
             applicant: grant.applicantName,
             status: (
               <div className="flex flex-wrap items-center gap-2">

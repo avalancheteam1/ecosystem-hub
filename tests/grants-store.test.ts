@@ -238,10 +238,20 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     try {
       const existing = await submitted()
       const current = await prisma.grantReviewBatch.findUniqueOrThrow({ where: { id: first.id } })
-      await store.writeGrantReviewBatch({
+      const edit = {
         existing: { id: first.id, updatedAt: current.updatedAt.toISOString() },
         name: current.name, firstDay: '2027-01-10', lastDay: '2027-02-10',
-      }, reviewer)
+      }
+      await store.writeGrantReviewBatch(edit, reviewer)
+      await expect(store.writeGrantReviewBatch(edit, reviewer)).rejects.toThrow('Reload the page')
+      const batchAudits = await prisma.auditLog.findMany({
+        where: { entityId: first.id, entityType: 'GrantReviewBatch' },
+        select: { action: true, after: true },
+      })
+      expect(batchAudits).toEqual(expect.arrayContaining([
+        { action: 'grants.create_batch', after: { firstDay: '2027-01-10', lastDay: '2027-02-20' } },
+        { action: 'grants.edit_batch', after: { firstDay: '2027-01-10', lastDay: '2027-02-10' } },
+      ]))
       clock.mockReturnValue(Date.parse('2027-02-21T00:00:00.000Z'))
       const gap = await submitted(await extraProject())
       clock.mockReturnValue(Date.parse('2027-01-01T00:00:00.000Z'))
@@ -253,7 +263,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
       await expect(store.writeGrantBatchMove({ id: existing.id, expectedBatchId: first.id, batchId: second.id }, reader)).rejects.toThrow()
       await store.writeGrantBatchMove({ id: existing.id, expectedBatchId: first.id, batchId: second.id }, reviewer)
       expect(await queries.getApplicantGrant(owner, existing.id)).toEqual(before)
-      await expect(store.writeGrantBatchMove({ id: existing.id, expectedBatchId: first.id, batchId: null }, reviewer)).rejects.toThrow('batch changed')
+      await expect(store.writeGrantBatchMove({ id: existing.id, expectedBatchId: first.id, batchId: null }, reviewer)).rejects.toThrow('Reload the page')
       await store.writeGrantDecision({ ...existing, outcome: 'CHANGES_REQUESTED', note: 'Clarify the scope.' }, reviewer)
       clock.mockReturnValue(Date.parse('2027-01-20T12:00:00Z'))
       await submitWithFunding({ ...draft, id: existing.id }, owner)
