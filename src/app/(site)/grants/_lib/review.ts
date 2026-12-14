@@ -16,21 +16,33 @@ export function grantReviewFrom(value?: string | string[]) {
   return fromParam(value, 1024)
 }
 
-const quarterKey = /^(?!0000)(\d{4})-Q([1-4])$/
-const quarterMonths = ['01', '04', '07', '10']
+export const UNASSIGNED_GRANT_BATCH = 'unassigned'
+export const grantBatchIdPattern = /^(?:c[a-z0-9]{24}|(?!0000)[0-9]{4}-Q[1-4])$/
 
-export function grantReviewBatchStart(batch?: string): Date | null | undefined {
-  if (batch === 'unassigned') return null
-  const match = batch && quarterKey.exec(batch)
-  if (!match) return undefined
-  return new Date(`${match[1]}-${quarterMonths[Number(match[2]) - 1]}-01T00:00:00.000Z`)
+export function grantReviewBatch(batch: { id: string; name: string } | null) {
+  return batch ? { value: batch.id, label: batch.name } : { value: UNASSIGNED_GRANT_BATCH, label: 'Unassigned' }
 }
 
-export function grantReviewBatch(start: Date | null) {
-  if (!start) return { value: 'unassigned', label: 'Unassigned' }
-  const year = start.toISOString().slice(0, 4)
-  const quarter = `Q${Math.floor(start.getUTCMonth() / 3) + 1}`
-  return { value: `${year}-${quarter}`, label: `${quarter} ${year}` }
+/** The end date in the form is included. Store the following midnight as the cutoff. */
+export function grantBatchWindow(firstDay: string, lastDay: string) {
+  return {
+    startsAt: new Date(`${firstDay}T00:00:00.000Z`),
+    endsAt: new Date(Date.parse(`${lastDay}T00:00:00.000Z`) + 86_400_000),
+  }
+}
+
+export function grantBatchDays({ startsAt, endsAt }: { startsAt: Date; endsAt: Date }) {
+  return {
+    firstDay: startsAt.toISOString().slice(0, 10),
+    lastDay: new Date(endsAt.getTime() - 86_400_000).toISOString().slice(0, 10),
+  }
+}
+
+/** An older app can change status or pin a new submission without updating the marker. */
+export function currentGrantShortlist(grant: { status: string; shortlistedAt: Date | null; shortlistSubmissionAt: Date | null; submittedAt: Date | null }) {
+  return (grant.status === 'SUBMITTED' || grant.status === 'CHANGES_REQUESTED') &&
+    grant.submittedAt && grant.shortlistSubmissionAt?.getTime() === grant.submittedAt.getTime()
+    ? grant.shortlistedAt : null
 }
 
 export function grantReviewParams(query: ReviewParams) {
@@ -41,7 +53,7 @@ export function grantReviewParams(query: ReviewParams) {
     status: stage === 'applications' ? GRANT_REVIEW_STATUSES.find((status) => status === textParam(query.status)) : undefined,
     q: textParam(query.q),
     page: pageParam(query.page),
-    ...(grantReviewBatchStart(batch) !== undefined && { batch }),
+    batch: batch === UNASSIGNED_GRANT_BATCH || (batch && grantBatchIdPattern.test(batch)) ? batch : undefined,
   }
 }
 

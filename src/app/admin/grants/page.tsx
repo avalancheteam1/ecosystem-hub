@@ -2,8 +2,8 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Check, ChevronDown } from 'lucide-react'
 import { GrantStatusPill } from '@/app/(site)/grants/_components/grant-status'
-import { getGrantReviewStageCounts, GRANT_REVIEW_PAGE_SIZE, listGrantReviewBatches, listReviewGrants } from '@/app/(site)/grants/_lib/queries'
-import { GRANT_REVIEW_STAGES, GRANT_REVIEW_STATUSES, grantReviewBatch, grantReviewBatchStart, grantReviewParams, grantReviewStageLabels, type ReviewParams } from '@/app/(site)/grants/_lib/review'
+import { getGrantReviewStageCounts, GRANT_REVIEW_PAGE_SIZE, listReviewGrants } from '@/app/(site)/grants/_lib/queries'
+import { GRANT_REVIEW_STAGES, GRANT_REVIEW_STATUSES, grantReviewBatch, grantReviewParams, grantReviewStageLabels, type ReviewParams } from '@/app/(site)/grants/_lib/review'
 import { grantStatusLabels } from '@/app/(site)/grants/_lib/rules'
 import { DataTable } from '@/components/data-table'
 import { FilterChip } from '@/components/filter-chip'
@@ -16,6 +16,8 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { requirePermission } from '@/lib/guards'
 import { formatUtc } from '@/lib/dates'
+import { can } from '@/lib/permissions'
+import { listGrantReviewBatches } from '@/app/(site)/grants/_lib/review-batches'
 import { withFrom } from '@/lib/params'
 import { cn } from '@/lib/utils'
 
@@ -31,8 +33,8 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
   ])
   const filtersForPage = { stage: stage === 'applications' ? undefined : stage, status, q, batch }
   const params = { ...filtersForPage, page: page > 1 ? String(page) : undefined }
-  const batchStart = grantReviewBatchStart(batch)
-  const batchLabel = batchStart === undefined ? 'All batches' : grantReviewBatch(batchStart).label
+  const batchFilters = [...batches.map(grantReviewBatch), grantReviewBatch(null)]
+  const batchLabel = batch === undefined ? 'All batches' : batchFilters.find(({ value }) => value === batch)?.label ?? 'Batch unavailable'
   function filterHref(statusFilter?: string, batchFilter?: string) {
     const query = new URLSearchParams()
     if (q) query.set('q', q)
@@ -49,7 +51,9 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
 
   return (
     <>
-      <PageHeader title="Mini Grants" description="Review submitted Mini Grant applications and deliveries on approved milestones." />
+      <PageHeader title="Mini Grants" description="Review submitted Mini Grant applications and deliveries on approved milestones.">
+        {can(reviewer, 'grants.manage') && <Button asChild variant="outline"><Link href="/admin/grants/batches">Manage batches</Link></Button>}
+      </PageHeader>
       <nav aria-label="Review stages" className="mb-4 flex flex-wrap gap-x-3 border-b border-line sm:gap-x-5">
         {GRANT_REVIEW_STAGES.map((item) => {
           const query = new URLSearchParams()
@@ -103,8 +107,8 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="max-h-72 min-w-44 overflow-y-auto">
-              {[{ value: undefined, label: 'All batches' }, ...batches].map(({ value, label }) => (
-                <DropdownMenuItem key={label} asChild className="min-h-11">
+              {[{ value: undefined, label: 'All batches' }, ...batchFilters].map(({ value, label }) => (
+                <DropdownMenuItem key={value ?? 'all'} asChild className="min-h-11">
                   <Link href={filterHref(status, value)} aria-current={value === batch ? 'true' : undefined}>
                     <Check aria-hidden className={value === batch ? undefined : 'invisible'} /> {label}
                   </Link>

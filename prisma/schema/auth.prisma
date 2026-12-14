@@ -43,6 +43,7 @@ model User {
   projectVersions    ProjectVersion[]
   grantApplications  GrantApplication[]
   grantDecisions     GrantDecision[]
+  grantShortlistAudits GrantShortlistAudit[]
   grantDeliveries    GrantDelivery[]
   projectMembers     ProjectMember[]
   projectInvites     ProjectInvite[]      @relation("ProjectInvitesSent")

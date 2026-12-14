@@ -1,3 +1,4 @@
+import { grantBatchIdPattern, UNASSIGNED_GRANT_BATCH } from './review'
 import { z } from 'zod'
 import { grantExternalHref, grantUrlHasCredentials } from './links'
 import { milestoneSchema, milestoneUpdateSchema } from '@/app/(app)/projects/_lib/schemas'
@@ -110,3 +111,20 @@ export const grantShortlistSchema = grantIdSchema.extend({ submittedAt, expected
 export const reviewDeliverySchema = grantIdSchema.extend({ milestoneId: id, evidenceId: id, outcome: z.enum(DELIVERY_OUTCOMES), note, internalNote })
 
 export type GrantAnswers = z.infer<typeof draftAnswersSchema>
+
+const batchId = z.string().regex(grantBatchIdPattern).refine((id) => id !== UNASSIGNED_GRANT_BATCH)
+
+export const grantReviewBatchSchema = z.object({
+  name: requiredText(80),
+  firstDay: z.iso.date().refine((day) => day >= '0001-01-01'),
+  lastDay: z.iso.date().refine((day) => day < '9999-12-31'),
+  existing: z.object({ id: batchId, updatedAt: z.iso.datetime() }).optional(),
+}).refine(({ firstDay, lastDay }) => firstDay <= lastDay, {
+  path: ['lastDay'],
+  message: 'The last intake day must be on or after the first',
+})
+
+export const moveGrantBatchSchema = grantIdSchema.extend({
+  batchId: batchId.nullable(),
+  expectedBatchId: batchId.nullable(),
+})

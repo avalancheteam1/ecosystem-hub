@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { grantExternalHref } from '@/app/(site)/grants/_lib/links'
 import * as grantRules from '@/app/(site)/grants/_lib/rules'
-import { grantReviewFrom, grantReviewParams, grantXHref } from '@/app/(site)/grants/_lib/review'
+import { grantBatchDays, grantBatchWindow, grantReviewFrom, grantReviewParams, grantXHref } from '@/app/(site)/grants/_lib/review'
 import { fromParam, withFrom } from '@/lib/params'
 
 describe('grant review display rules', () => {
@@ -36,6 +36,12 @@ describe('grant review display rules', () => {
     for (const batch of ['2027-Q5', '0000-Q1', 'Q1 2027', '2027-Q12']) {
       expect(grantReviewParams({ batch }).batch).toBeUndefined()
     }
+  })
+
+  it('includes the final UTC day, including leap day, and displays the same days on edit', () => {
+    const window = grantBatchWindow('2028-02-29', '2028-02-29')
+    expect(window).toEqual({ startsAt: new Date('2028-02-29T00:00:00Z'), endsAt: new Date('2028-03-01T00:00:00Z') })
+    expect(grantBatchDays(window)).toEqual({ firstDay: '2028-02-29', lastDay: '2028-02-29' })
   })
 
   it('round-trips full-length multibyte searches with review filters', () => {

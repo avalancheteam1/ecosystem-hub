@@ -2,6 +2,8 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import { notFound } from 'next/navigation'
+import { MoveGrantBatchButton } from '@/app/(site)/grants/_components/review-batch-actions'
+import { listGrantReviewBatches } from '@/app/(site)/grants/_lib/review-batches'
 import { GrantDecisionButtons } from '@/app/(site)/grants/_components/case-actions'
 import { GrantCaseDetails, GrantDecisionHistory } from '@/app/(site)/grants/_components/grant-case'
 import { GrantStatusPill } from '@/app/(site)/grants/_components/grant-status'
@@ -18,6 +20,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { formatUtc } from '@/lib/dates'
 import { prisma } from '@/lib/db'
+import { can } from '@/lib/permissions'
 import { requirePermission } from '@/lib/guards'
 
 export const metadata: Metadata = { title: 'Review grant application' }
@@ -31,6 +34,8 @@ export default async function StaffGrantPage({ params, searchParams }: {
   const grant = await getReviewGrant(id)
   if (!grant) notFound()
   const canAct = await canReviewGrantProject(prisma, grant, reviewer.id)
+  const canMove = canAct && can(reviewer, 'grants.manage')
+  const batches = canMove ? await listGrantReviewBatches() : []
   const backQuery = grantReviewFrom(from)
   const fromQuery = new URLSearchParams(backQuery)
   const context = grantReviewParams(Object.fromEntries(fromQuery))
@@ -40,7 +45,7 @@ export default async function StaffGrantPage({ params, searchParams }: {
   winnersQuery.delete('page')
   const latestDecision = grant.decisions[0]
   const next = canAct && grant.submittedAt && latestDecision?.outcome === grant.status
-    ? await getNextReviewGrant({ id, submittedAt: grant.submittedAt, reviewBatchStart: grant.reviewBatchStart, reviewerId: reviewer.id, ...context })
+    ? await getNextReviewGrant({ id, submittedAt: grant.submittedAt, reviewBatch: grant.reviewBatch, reviewerId: reviewer.id, ...context })
     : null
   const nextHref = next && `/admin/grants/applications/${next.id}${backQuery ? `?from=${encodeURIComponent(backQuery)}` : ''}`
   const reviewAt = canAct && canReviewGrant(grant.status) ? grant.submittedAt : null
@@ -58,6 +63,11 @@ export default async function StaffGrantPage({ params, searchParams }: {
         {nextHref && <Button asChild><Link href={nextHref}>Next application to review <ArrowRight aria-hidden /></Link></Button>}
         {!canAct && <p className="text-fg-muted">{grant.applicantId === reviewer.id ? 'You cannot review your own application.' : 'You cannot review a grant for a project you belong to.'}</p>}
       </div>
+      <SectionCard className="mb-5" title="Review batch" actions={canMove && (
+        <MoveGrantBatchButton applicationId={grant.id} batchId={grant.reviewBatch?.id ?? null} batches={batches} />
+      )}>
+        <p className="text-sm text-fg-body">{grant.reviewBatch?.name ?? 'Unassigned'}</p>
+      </SectionCard>
       {/* One column: the admin shell leaves too little width for two. The decision buttons sit above, like on Tooling. */}
       <div className="space-y-5">
         <SectionCard title="Team" description="Current project members.">

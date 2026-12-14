@@ -8,39 +8,27 @@ import { Pager } from '@/components/layout/pager'
 import { prisma } from '@/lib/db'
 import { requireSuperAdmin } from '@/lib/guards'
 import { pageParam, textParam } from '@/lib/params'
+import { listAuditEntries } from './_lib/queries'
 
 export const metadata: Metadata = { title: 'Audit log' }
 
 const PAGE_SIZE = 100
 
-// The type chips: a distinct over the whole log, so cached for 5 minutes (a new type shows up after that).
-const auditEntityTypes = unstable_cache(
-  () => prisma.auditLog.findMany({ distinct: ['entityType'], select: { entityType: true }, orderBy: { entityType: 'asc' } }),
-  ['audit-entity-types'],
+// Only ordinary types are shared across viewers and safe to cache.
+const ordinaryAuditTypes = unstable_cache(
+  async () => (await prisma.auditLog.groupBy({ by: ['entityType'] })).map(({ entityType }) => entityType),
+  ['ordinary-audit-entity-types'],
   { revalidate: 300 },
 )
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<{ q?: string | string[]; type?: string | string[]; page?: string | string[] }> }) {
-  await requireSuperAdmin()
+  const { id } = await requireSuperAdmin()
   const sp = await searchParams
   const type = textParam(sp.type)
   const q = textParam(sp.q)
-  const i = { contains: q, mode: 'insensitive' as const }
-  // ponytail: unindexed ILIKE over the log - fine at this size; add a trigram index if the log grows into millions.
-  const search = q ? { OR: [{ action: i }, { entityType: i }, { entityId: i }, { actor: { is: { OR: [{ name: i }, { email: i }] } } }] } : {}
   const page = pageParam(sp.page)
-  const where = { AND: [type ? { entityType: type } : {}, search] }
-  const [rows, types, total] = await Promise.all([
-    prisma.auditLog.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE + 1,
-      include: { actor: { select: { name: true, email: true } } },
-    }),
-    auditEntityTypes(),
-    prisma.auditLog.count({ where }),
-  ])
+  const ordinaryTypes = await ordinaryAuditTypes()
+  const { rows, types, total } = await listAuditEntries(id, { type, q, page, pageSize: PAGE_SIZE, ordinaryTypes })
   const entries = rows.slice(0, PAGE_SIZE)
   return (
     <>
@@ -49,7 +37,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         <SearchForm q={q} placeholder="Search action, ID or person" keep={type ? { type } : undefined} className="mb-0 flex-1 basis-56" />
         <nav aria-label="Filter by type" className="flex flex-wrap gap-2">
           <FilterChip href={q ? `/admin/audit?${new URLSearchParams({ q })}` : '/admin/audit'} active={!type}>All</FilterChip>
-          {types.map(({ entityType }) => <FilterChip key={entityType} href={`/admin/audit?${new URLSearchParams({ ...(q ? { q } : {}), type: entityType })}`} active={type === entityType}>{entityType}</FilterChip>)}
+          {types.map((entityType) => <FilterChip key={entityType} href={`/admin/audit?${new URLSearchParams({ ...(q ? { q } : {}), type: entityType })}`} active={type === entityType}>{entityType}</FilterChip>)}
         </nav>
       </div>
       {/* Newest first; not sortable - the log is paginated by time. */}
@@ -68,7 +56,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           className: 'align-top',
           cells: {
             when: e.createdAt.toISOString().slice(0, 16).replace('T', ' '),
-            who: e.actor ? e.actor.name : <span className="text-fg-faint">system or deleted user</span>,
+            who: e.actorName ?? <span className="text-fg-faint">system or deleted user</span>,
             action: (
               <>
                 <code>{e.action}</code>
