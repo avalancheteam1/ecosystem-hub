@@ -121,7 +121,7 @@ function PrimaryActionLabel({ children }: { children: React.ReactNode }) {
 }
 
 const decisionChoices: ReviewChoice<(typeof GRANT_OUTCOMES)[number]>[] = [
-  { outcome: 'APPROVED', label: 'Approve grant', title: 'Approve application', description: 'Approval is the award decision. The team then marks each milestone done on their project, with its delivery link.', icon: <Check aria-hidden />, compactPrimary: true },
+  { outcome: 'APPROVED', label: 'Approve grant', title: 'Approve application', description: 'Approval is the award decision. The team then marks each funded milestone done on their project, with its delivery link.', icon: <Check aria-hidden />, compactPrimary: true },
   { outcome: 'CHANGES_REQUESTED', label: 'Request clarification', title: 'Request clarification', description: 'In your note, list the specific questions to answer or details to provide. The applicant can update and resubmit this application. Funding has not been approved.', icon: <PencilLine aria-hidden />, variant: 'ghost', className: caseActionClass },
   { outcome: 'REJECTED', label: 'Not approve', title: 'Not approve application', description: 'Closes this application. The project can apply again with a new application.', icon: <X aria-hidden />, variant: 'ghost', className: caseActionClass },
 ]
