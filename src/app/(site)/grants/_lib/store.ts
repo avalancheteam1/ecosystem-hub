@@ -221,7 +221,7 @@ export function writeGrantWithdrawal(id: string, actorId: string) {
 }
 
 export function writeGrantShortlist(input: z.infer<typeof grantShortlistSchema>, actorId: string) {
-  return prisma.$transaction(async (tx) => {
+  return grantTransaction(async (tx, audits) => {
     const { id, submittedAt, expectedShortlistedAt, shortlisted } = input
     const grant = await lockApplication(tx, id)
     await requireIndependentReviewer(tx, grant, actorId)
@@ -234,7 +234,7 @@ export function writeGrantShortlist(input: z.infer<typeof grantShortlistSchema>,
       where: { id },
       data: { shortlistedAt: shortlisted ? new Date() : null, updatedAt: grant.updatedAt },
     })
-    await tx.grantShortlistAudit.create({ data: { applicationId: id, actorId, shortlisted } })
+    audits.push(audit(actorId, 'shortlist', id, { shortlisted }))
     return { id }
   })
 }
