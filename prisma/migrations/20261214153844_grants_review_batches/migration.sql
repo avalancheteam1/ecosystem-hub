@@ -72,13 +72,15 @@ JOIN first_submissions AS history
 WHERE application."status" <> 'DRAFT' AND application."submittedAt" IS NOT NULL;
 
 INSERT INTO "grant_review_batches" ("id", "name", "startsAt", "endsAt", "updatedAt")
-SELECT DISTINCT to_char(starts_at, 'YYYY-"Q"Q'), to_char(starts_at, '"Q"Q YYYY'),
+SELECT DISTINCT 'c' || substr(md5('grant-review-batch:' || to_char(starts_at, 'YYYY-MM-DD')), 1, 24),
+    to_char(starts_at, '"Q"Q YYYY'),
     starts_at, starts_at + interval '3 months', CURRENT_TIMESTAMP
 FROM grants_historical_batches;
 
 UPDATE "grant_applications" AS application
-SET "reviewBatchId" = to_char(history.starts_at, 'YYYY-"Q"Q')
+SET "reviewBatchId" = batch."id"
 FROM grants_historical_batches AS history
+JOIN "grant_review_batches" AS batch ON batch."startsAt" = history.starts_at
 WHERE application."id" = history."id";
 
 COMMIT;

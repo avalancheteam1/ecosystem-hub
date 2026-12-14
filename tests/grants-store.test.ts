@@ -307,6 +307,28 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     }
   })
 
+  it('pages from assigned into Unassigned without skipping or repeating rows', async () => {
+    const batch = await createBatch('Winter', '2027-01-01', '2027-03-31')
+    const pageSize = queries.GRANT_REVIEW_PAGE_SIZE
+    const assigned = Array.from({ length: pageSize - 1 }, (_, index) => prefix + '-assigned-' + String(index).padStart(2, '0'))
+    const unassigned = Array.from({ length: pageSize + 3 }, (_, index) => prefix + '-unassigned-' + String(index).padStart(2, '0'))
+    await prisma.grantApplication.createMany({ data: [
+      ...assigned.map((id) => ({ id, reviewBatchId: batch.id, submittedAt: new Date('2027-03-01T12:00:00Z') })),
+      ...unassigned.map((id) => ({ id, reviewBatchId: null, submittedAt: new Date('2027-04-01T12:00:00Z') })),
+    ].map((row) => ({ ...row, applicantId: owner, projectId, status: 'SUBMITTED', answers })) })
+
+    const scope = { reviewerId: reviewer, q: owner, status: 'SUBMITTED' as const }
+    const expected = [...assigned.reverse(), ...unassigned.reverse()]
+    for (const page of [1, 2, 3, 4]) {
+      const { rows, total } = await queries.listReviewGrants({ ...scope, page })
+      expect(total).toBe(expected.length)
+      expect(rows.map(({ id }) => id)).toEqual(expected.slice((page - 1) * pageSize, page * pageSize))
+    }
+    const filtered = await queries.listReviewGrants({ ...scope, batch: 'unassigned', page: 2 })
+    expect(filtered.total).toBe(unassigned.length)
+    expect(filtered.rows.map(({ id }) => id)).toEqual(unassigned.slice(pageSize))
+  })
+
   it('shortlists privately, preserves the applicant list and audits each change once', async () => {
     const { hasOpenGrant, isMilestoneHeld } = await import('@/lib/project-milestones')
     const sample = await submitted()

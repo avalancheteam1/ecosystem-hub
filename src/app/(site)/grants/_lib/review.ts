@@ -19,7 +19,7 @@ export function grantReviewFrom(value?: string | string[]) {
 
 export const UNASSIGNED_GRANT_BATCH = 'unassigned'
 export const UNASSIGNED_GRANT_BATCH_OPTION = 'Unassigned (no batch)'
-export const grantBatchIdPattern = /^(?:c[a-z0-9]{24}|(?!0000)[0-9]{4}-Q[1-4])$/
+export const grantBatchIdPattern = /^c[a-z0-9]{24}$/
 
 export function grantReviewBatch(batch: { id: string; name: string } | null) {
   return batch ? { value: batch.id, label: batch.name } : { value: UNASSIGNED_GRANT_BATCH, label: 'Unassigned' }
