@@ -45,11 +45,8 @@ export function grantReviewBatchOption(batch: { id: string; name: string; starts
   return { value: batch.id, label: `${batch.name} (${formatDay(firstDay)} to ${formatDay(lastDay)} UTC)` }
 }
 
-/** An older app can change status or pin a new submission without updating the marker. */
-export function currentGrantShortlist(grant: { status: string; shortlistedAt: Date | null; shortlistSubmissionAt: Date | null; submittedAt: Date | null }) {
-  return (grant.status === 'SUBMITTED' || grant.status === 'CHANGES_REQUESTED') &&
-    grant.submittedAt && grant.shortlistSubmissionAt?.getTime() === grant.submittedAt.getTime()
-    ? grant.shortlistedAt : null
+export function currentGrantShortlist(grant: { status: string; shortlistedAt: Date | null }) {
+  return grant.status === 'SUBMITTED' || grant.status === 'CHANGES_REQUESTED' ? grant.shortlistedAt : null
 }
 
 export function grantReviewParams(query: ReviewParams) {

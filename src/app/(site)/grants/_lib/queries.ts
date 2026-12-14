@@ -41,7 +41,6 @@ const staffCaseSelect = {
   ...caseSelect,
   reviewBatch: { select: { id: true, name: true, startsAt: true } },
   shortlistedAt: true,
-  shortlistSubmissionAt: true,
   project: { select: { ...listSelect.project.select, members: { select: { role: true, user: { select: { id: true, name: true } } } } } },
   decisions: { ...caseSelect.decisions, select: { ...decisionSelect, internalNote: true, reviewer: reviewerSelect } },
   milestones: { ...caseSelect.milestones, select: { ...milestoneSelect, deliveries: { orderBy: [...historyOrder], select: { ...deliverySelect, internalNote: true, reviewer: reviewerSelect } } } },
@@ -144,7 +143,6 @@ function reviewWhere({ reviewerId, stage, status, q, batch }: ReviewScope): Pris
       : stage === 'shortlist' ? { in: ['SUBMITTED', 'CHANGES_REQUESTED'] } : { not: 'DRAFT' },
     ...(stage === 'shortlist' && {
       shortlistedAt: { not: null },
-      shortlistSubmissionAt: { equals: prisma.grantApplication.fields.submittedAt },
       ...independentReviewerWhere(reviewerId),
     }),
     ...(name && { OR: [
@@ -160,7 +158,7 @@ export async function listReviewGrants({ page = 1, ...scope }: ReviewScope & { p
   const where = reviewWhere(scope)
   const skip = (page - 1) * GRANT_REVIEW_PAGE_SIZE
   const select = {
-    ...listSelect, applicantId: true, shortlistedAt: true, shortlistSubmissionAt: true,
+    ...listSelect, applicantId: true, shortlistedAt: true,
     reviewBatch: { select: { id: true, name: true } },
     project: { select: { ...listSelect.project.select, members: { where: { userId: scope.reviewerId }, select: { userId: true } } } },
   } satisfies Prisma.GrantApplicationSelect

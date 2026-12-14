@@ -31,10 +31,8 @@ model GrantApplication {
   submittedAt      DateTime?
   reviewBatchId    String?
   reviewBatch      GrantReviewBatch? @relation(fields: [reviewBatchId], references: [id], onDelete: Restrict)
-  /// Staff-only mark for the current submission.
+  /// Staff-only mark that persists through clarification and version updates.
   shortlistedAt    DateTime?
-  /// An older app cannot carry shortlist eligibility to a newer submission.
-  shortlistSubmissionAt DateTime?
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
   milestones       GrantMilestone[]

@@ -427,18 +427,12 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     await expect(store.writeGrantShortlist(mark, reviewer)).rejects.toThrow('changed since')
   })
 
-  it('requires a fresh shortlist after a withdrawal by the previous app version', async () => {
+  it('requires a fresh shortlist after withdrawal and resubmission', async () => {
     const sample = await submitted()
     await store.writeGrantShortlist({ ...sample, expectedShortlistedAt: null, shortlisted: true }, reviewer)
-    // The previous app changes only status when withdrawing.
-    const withdrawn = await prisma.grantApplication.update({ where: { id: sample.id }, data: { status: 'WITHDRAWN' } })
-    expect(withdrawn.shortlistedAt).toBeInstanceOf(Date)
-    expect(await queries.getReviewGrant(sample.id)).toMatchObject({ shortlistedAt: null })
-
-    // The old submission path updates the status and submission time without knowing about the mark.
-    const current = await prisma.grantApplication.update({
-      where: { id: sample.id }, data: { status: 'SUBMITTED', submittedAt: new Date(Date.parse(sample.submittedAt) + 1) },
-    })
+    await store.writeGrantWithdrawal(sample.id, owner)
+    await submitWithFunding({ ...draft, id: sample.id }, owner)
+    const current = await prisma.grantApplication.findUniqueOrThrow({ where: { id: sample.id } })
     expect(await queries.getReviewGrant(sample.id)).toMatchObject({ status: 'SUBMITTED', shortlistedAt: null })
     expect((await queries.listReviewGrants({ stage: 'shortlist', reviewerId: reviewer })).rows.map(({ id }) => id)).not.toContain(sample.id)
     await expect(store.writeGrantDecision({

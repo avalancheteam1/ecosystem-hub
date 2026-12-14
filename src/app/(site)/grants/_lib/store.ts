@@ -187,10 +187,8 @@ export async function writeGrantSubmission(input: z.infer<typeof saveGrantDraftS
     if (!grant.submittedAt) await lockGrantBatchWindows(tx)
     const { now, sealed } = await pinVersion(tx, grant, versionId, actorId, audits)
     const reviewBatchId = grant.submittedAt ? grant.reviewBatchId : await findGrantBatchForSubmission(tx, now)
-    const shortlistedAt = currentGrantShortlist(grant)
     const updated = await tx.grantApplication.update({ where: { id }, data: {
       status: 'SUBMITTED', submittedAt: now, projectVersionId: versionId, reviewBatchId,
-      shortlistedAt, shortlistSubmissionAt: shortlistedAt ? now : null,
     } })
     if (grant.projectVersionId && grant.projectVersionId !== versionId) await activity(tx, grant, actorId, 'replaced')
     await activity(tx, updated, actorId, 'submitted')
@@ -209,9 +207,8 @@ export function writeGrantVersionUpdate(id: string, actorId: string) {
     const versionId = await editableProject(tx, grant.projectId, actorId)
     if (versionId === grant.projectVersionId) throw new ActionError('Your project has not changed since you submitted it')
     const { now, sealed } = await pinVersion(tx, grant, versionId, actorId, audits)
-    const shortlistedAt = currentGrantShortlist(grant)
     const updated = await tx.grantApplication.update({ where: { id }, data: {
-      submittedAt: now, projectVersionId: versionId, shortlistedAt, shortlistSubmissionAt: shortlistedAt ? now : null,
+      submittedAt: now, projectVersionId: versionId,
     } })
     await activity(tx, grant, actorId, 'replaced')
     await activity(tx, updated, actorId, 'submitted')
@@ -224,7 +221,7 @@ export function writeGrantWithdrawal(id: string, actorId: string) {
   return grantTransaction(async (tx, audits) => {
     const grant = await lockApplication(tx, id, actorId)
     if (!canWithdrawGrant(grant.status)) throw new ActionError('This application cannot be withdrawn')
-    await tx.grantApplication.update({ where: { id }, data: { status: 'WITHDRAWN', shortlistedAt: null, shortlistSubmissionAt: null } })
+    await tx.grantApplication.update({ where: { id }, data: { status: 'WITHDRAWN', shortlistedAt: null } })
     await activity(tx, grant, actorId, 'withdrawn')
     audits.push(audit(actorId, 'withdraw', id, { status: 'WITHDRAWN', projectVersionId: grant.projectVersionId }))
     return { id }
@@ -244,7 +241,7 @@ export function writeGrantShortlist(input: z.infer<typeof grantShortlistSchema>,
     // The applicant's list displays and sorts by updatedAt. A private action must leave it alone.
     await tx.grantApplication.update({
       where: { id },
-      data: { shortlistedAt: shortlisted ? new Date() : null, shortlistSubmissionAt: shortlisted ? grant.submittedAt : null, updatedAt: grant.updatedAt },
+      data: { shortlistedAt: shortlisted ? new Date() : null, updatedAt: grant.updatedAt },
     })
     await tx.grantShortlistAudit.create({ data: { applicationId: id, actorId, shortlisted } })
     return { id }
@@ -259,7 +256,7 @@ export function writeGrantDecision(input: z.infer<typeof decideGrantSchema>, act
     if (!canReviewGrant(grant.status) || grant.submittedAt?.toISOString() !== input.submittedAt) throw new ActionError(STALE)
     if (outcome === 'APPROVED' && !currentGrantShortlist(grant)) throw new ActionError('Shortlist this application before approving it.')
     const decision = await tx.grantDecision.create({ data: { applicationId: id, outcome, note, internalNote: internalNote || null, reviewerId: actorId } })
-    await tx.grantApplication.update({ where: { id }, data: { status: outcome, ...(outcome !== 'CHANGES_REQUESTED' && { shortlistedAt: null, shortlistSubmissionAt: null }) } })
+    await tx.grantApplication.update({ where: { id }, data: { status: outcome, ...(outcome !== 'CHANGES_REQUESTED' && { shortlistedAt: null }) } })
     await activity(tx, grant, actorId, outcome === 'APPROVED' ? 'grant_approved' : outcome === 'REJECTED' ? 'rejected' : 'changes_requested')
     audits.push(audit(actorId, 'decide', id, { outcome, decisionId: decision.id, amountCents: amountCents(draftAnswersSchema.parse(grant.answers)) }))
     return { id }

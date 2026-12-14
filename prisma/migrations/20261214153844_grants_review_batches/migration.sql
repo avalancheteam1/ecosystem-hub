@@ -2,7 +2,6 @@ BEGIN;
 
 -- AlterTable
 ALTER TABLE "grant_applications" ADD COLUMN     "reviewBatchId" TEXT,
-ADD COLUMN     "shortlistSubmissionAt" TIMESTAMP(3),
 ADD COLUMN     "shortlistedAt" TIMESTAMP(3);
 
 -- CreateTable
