@@ -234,6 +234,13 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     expect(await prisma.projectActivity.count({ where: { targetId: id, program: 'grants', event: 'milestone_submitted' } })).toBe(1)
     const evidence = review!.milestones[1].evidence[0]
     await expect(store.writeGrantDeliveryReview({ id, milestoneId: review!.milestones[1].id, evidenceId: evidence.id, outcome: 'VERIFIED', note: 'Skip' }, reviewer)).rejects.toThrow('Milestone not found')
+
+    const { grantImpactAnchor } = await import('@/app/(site)/grants/_lib/impact-queries')
+    expect(await grantImpactAnchor(prisma, id)).toBeNull()
+    const funded = await prisma.projectMilestoneEvidence.findFirstOrThrow({ where: { milestoneId: planned } })
+    await store.writeGrantDeliveryReview({ id, milestoneId: review!.milestones[0].id, evidenceId: funded.id, outcome: 'VERIFIED', note: 'Delivered' }, reviewer)
+    const verification = await prisma.grantDelivery.findFirstOrThrow({ where: { milestoneId: review!.milestones[0].id } })
+    expect(await grantImpactAnchor(prisma, id)).toEqual(verification.createdAt)
   })
 
   it('audits the exact split across multiple funded milestones', async () => {

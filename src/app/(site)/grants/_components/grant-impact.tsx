@@ -80,7 +80,7 @@ export async function GrantImpactCase({ grantId, scope, staff = false, canWrite 
         )}
       </SectionCard>
     )}
-    <SectionCard title="How’s your project going?" description="Three short check-ins after your final milestone is verified.">
+    <SectionCard title="How’s your project going?" description="Three short check-ins after your final funded milestone is verified.">
       {!measure ? <p className="text-sm text-fg-muted">The check-ins will appear once team1 confirms the agreed measure.</p> : <>
         <MeasureSummary measure={measure} />
         {staff && checkpoints.every(({ latest }) => latest?.review?.outcome === 'VERIFIED') &&
@@ -106,7 +106,7 @@ export async function GrantImpactCase({ grantId, scope, staff = false, canWrite 
       <p className="text-sm text-fg-muted">{checkpoint.prompt}</p>
       <p className="text-sm text-fg-muted">{checkpoint.due
         ? <>Check-in date · <time dateTime={checkpoint.due.toISOString()}>{formatUtc(checkpoint.due)}</time></>
-        : 'Scheduled when the final grant milestone is verified.'}</p>
+        : 'Scheduled when the final funded milestone is verified.'}</p>
       {response && <ImpactResponse submission={response} />}
       {checkpoint.responses.length > 1 && <details className="rounded-lg border border-line p-3">
         <summary className="min-h-11 cursor-pointer py-2 text-sm">Earlier updates</summary>

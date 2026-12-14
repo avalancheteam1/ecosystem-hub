@@ -2,13 +2,18 @@ import 'server-only'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { impactAcceptedAt } from './impact'
+import { canReviewGrantMilestoneDelivery } from './rules'
 
 export async function grantImpactAnchor(db: Pick<Prisma.TransactionClient, 'grantMilestone'>, applicationId: string) {
   const milestones = await db.grantMilestone.findMany({
     where: { applicationId },
-    select: { deliveries: { where: { status: 'VERIFIED' }, orderBy: { createdAt: 'asc' }, take: 1, select: { createdAt: true } } },
+    select: {
+      fundingRequested: true,
+      deliveries: { where: { status: 'VERIFIED' }, orderBy: { createdAt: 'asc' }, take: 1, select: { createdAt: true } },
+    },
   })
-  return impactAcceptedAt(milestones.map(({ deliveries }) => deliveries[0]?.createdAt ?? null))
+  const funded = milestones.filter(({ fundingRequested }) => canReviewGrantMilestoneDelivery(fundingRequested))
+  return impactAcceptedAt(funded.map(({ deliveries }) => deliveries[0]?.createdAt ?? null))
 }
 
 const measureSelect = {
