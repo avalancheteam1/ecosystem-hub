@@ -11,7 +11,7 @@ import { getCurrentUser } from '@/lib/session'
 import { ShareDialog } from '@/components/share-dialog'
 import { EventManageLinks } from '../_components/event-manage-links'
 import { HackathonView } from '../_components/hackathon/hackathon-view'
-import { getMySubmissions, getPublicHackathon } from '../_lib/hackathons/queries'
+import { getMySubmissions, getPublicHackathon, listMySharedDrafts } from '../_lib/hackathons/queries'
 import { blocksPublish } from '../_lib/portal'
 import { getPublicEvent } from '../_lib/queries'
 
@@ -47,9 +47,12 @@ export default async function EventPage({ params }: Props) {
     />
   )
   if (hackathon) {
-    const mine = user && hackathon.joined ? await getMySubmissions(hackathon.id, user.id) : []
+    const [mine, sharedDrafts] = await Promise.all([
+      user && hackathon.joined ? getMySubmissions(hackathon.id, user.id) : [],
+      user ? listMySharedDrafts(hackathon.id, user.id) : [],
+    ])
     return (
-      <HackathonView event={event} h={hackathon} signedIn={!!user} mine={mine} share={share} manage={<EventManageLinks eventId={event.id} user={user} />} />
+      <HackathonView event={event} h={hackathon} signedIn={!!user} mine={mine} sharedDrafts={sharedDrafts} share={share} manage={<EventManageLinks eventId={event.id} user={user} />} />
     )
   }
   const ended = (event.endAt ?? event.startAt) < new Date()

@@ -14,6 +14,7 @@ const reader = prefix + '-reader'
 const projectId = prefix + '-project'
 const versionId = prefix + '-version'
 const answers = {
+  demoInstructions: 'Try the example and confirm it runs', expectedOutcome: 'Observe five successful runs', traction: '',
   demoUrl: 'https://example.com/demo', requestedAmount: '2000.50', fundingUse: 'Private funding detail', fit: 'We maintain the code',
   xContact: '@private_handle', telegram: '', extraUrl: '',
 }
@@ -54,10 +55,15 @@ async function addEvidence(grantMilestoneId: string) {
 
 const grantMilestones = (applicationId: string) => prisma.grantMilestone.findMany({ where: { applicationId }, orderBy: { position: 'asc' } })
 
+function submitWithFunding(input: Parameters<typeof store.writeGrantSubmission>[0], actorId: string) {
+  const funding = input.milestones.map((milestoneId, index) => ({ milestoneId, amount: index === 0 ? '1000' : '1000.50' }))
+  return store.writeGrantSubmission({ ...input, funding }, actorId)
+}
+
 async function submitted(project = projectId) {
   const milestones = project === projectId ? draft.milestones : await milestonesOf(project)
   const { id } = await store.writeGrantDraft({ ...draft, projectId: project, milestones }, owner)
-  await store.writeGrantSubmission({ ...draft, projectId: project, id, milestones }, owner)
+  await submitWithFunding({ ...draft, projectId: project, id, milestones }, owner)
   const row = await prisma.grantApplication.findUniqueOrThrow({ where: { id } })
   return { id, submittedAt: row.submittedAt!.toISOString() }
 }
@@ -106,9 +112,59 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     expect(await queries.getReviewGrant(id)).toBeNull()
     expect((await queries.listReviewGrants()).rows.some((row) => row.id === id)).toBe(false)
     await expect(store.writeGrantDraft({ ...draft, id }, reader)).rejects.toThrow('Application not found')
-    await expect(store.writeGrantSubmission({ ...draft, id }, reader)).rejects.toThrow('Application not found')
-    await expect(store.writeGrantSubmission({ ...draft, id, milestones: [] }, owner)).rejects.toThrow('Complete the required')
+    await expect(submitWithFunding({ ...draft, id }, reader)).rejects.toThrow('Application not found')
+    await expect(submitWithFunding({ ...draft, id, milestones: [] }, owner)).rejects.toThrow('Complete the required')
     expect((await prisma.grantApplication.findUniqueOrThrow({ where: { id } })).status).toBe('DRAFT')
+  })
+
+  it('persists draft amounts, then freezes a funded amount and excludes completed evidence from delivery review', async () => {
+    const [planned, completed] = draft.milestones
+    await store.writeGrantProjectMilestone({
+      ...terms[1], projectId, id: completed, status: 'done', update: { url: 'https://example.test/workshop', note: null },
+    }, owner)
+    const input = { ...draft, funding: [{ milestoneId: planned, amount: '1000.' }] }
+    const { id } = await store.writeGrantDraft(input, owner)
+    expect(await queries.getApplicantGrant(owner, id)).toMatchObject({
+      draftFunding: [{ milestoneId: planned, amount: '1000.' }],
+      milestones: [{ fundingRequested: null, requestedAmountCents: null }, { fundingRequested: null, requestedAmountCents: null }],
+    })
+    await expect(store.writeGrantSubmission({ ...input, id, funding: [{ milestoneId: completed, amount: '' }] }, owner)).rejects.toThrow('already complete')
+    await store.writeGrantSubmission({ ...input, id }, owner)
+    const review = await queries.getReviewGrant(id)
+    expect(review).toMatchObject({ answers: { demoInstructions: answers.demoInstructions, expectedOutcome: answers.expectedOutcome },
+      milestones: [{ fundingRequested: true, requestedAmountCents: 200050 }, { fundingRequested: false, requestedAmountCents: null }],
+    })
+    const submitted = await prisma.grantApplication.findUniqueOrThrow({ where: { id } })
+    expect(submitted.answers).not.toHaveProperty('draftFunding')
+    expect(await prisma.auditLog.findFirst({ where: { entityId: id, action: 'grants.submit' } })).toMatchObject({
+      after: { amountCents: 200050, funding: [{ projectMilestoneId: planned, amountCents: 200050 }] },
+    })
+    const before = await queries.getGrantReviewCounts()
+    await store.writeGrantDecision({ id, submittedAt: review!.submittedAt!.toISOString(), outcome: 'APPROVED', note: 'Approved' }, reviewer)
+    expect((await queries.getGrantReviewCounts()).evidence).toBe(before.evidence)
+    await store.writeGrantProjectMilestone({
+      ...terms[1], projectId, id: completed, status: 'done', update: { url: 'https://example.test/workshop-follow-up', note: null },
+    }, owner)
+    expect(await prisma.projectMilestoneEvidence.count({ where: { milestoneId: completed } })).toBe(2)
+    expect(await prisma.projectActivity.count({ where: { targetId: id, program: 'grants', event: 'milestone_submitted' } })).toBe(0)
+    await store.writeGrantProjectMilestone({
+      ...terms[0], projectId, id: planned, status: 'done', update: { url: 'https://example.test/new-release', note: null },
+    }, owner)
+    expect(await prisma.projectActivity.count({ where: { targetId: id, program: 'grants', event: 'milestone_submitted' } })).toBe(1)
+    const evidence = review!.milestones[1].evidence[0]
+    await expect(store.writeGrantDeliveryReview({ id, milestoneId: review!.milestones[1].id, evidenceId: evidence.id, outcome: 'VERIFIED', note: 'Skip' }, reviewer)).rejects.toThrow('Milestone not found')
+  })
+
+  it('audits the exact split across multiple funded milestones', async () => {
+    const [first, second] = draft.milestones
+    const funding = [{ milestoneId: first, amount: '1000.20' }, { milestoneId: second, amount: '1000.30' }]
+    const { id } = await store.writeGrantSubmission({ ...draft, funding }, owner)
+    expect((await grantMilestones(id)).map((milestone) => milestone.requestedAmountCents)).toEqual([100020, 100030])
+    expect(await prisma.auditLog.findFirst({ where: { entityId: id, action: 'grants.submit' } })).toMatchObject({
+      after: { amountCents: 200050, funding: [
+        { projectMilestoneId: first, amountCents: 100020 }, { projectMilestoneId: second, amountCents: 100030 },
+      ] },
+    })
   })
 
   it('searches and advances the staff queue and reads attribution without the audit trail', async () => {
@@ -138,13 +194,14 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
   it('seals and audits once, keeps revised drafts private, and rejects stale or self-review', async () => {
     const sample = await submitted()
     const { id } = sample
+    await expect(submitWithFunding(draft, reader)).rejects.toThrow('Only project owners and writers')
     expect(await prisma.projectVersion.findUniqueOrThrow({ where: { id: versionId } })).toMatchObject({ note: 'Submitted for a Mini Grant', sealedAt: expect.any(Date) })
     await expect(store.writeGrantDecision({ ...sample, outcome: 'APPROVED', note: 'Own case' }, owner)).rejects.toThrow('your own application')
     await store.writeGrantDecision({ ...sample, outcome: 'CHANGES_REQUESTED', note: 'Please clarify deployment.' }, reviewer)
     await store.writeGrantDraft({ ...draft, id, answers: { ...answers, fit: 'A revised answer' } }, owner)
     expect((await queries.getReviewGrant(id))?.answers.fit).toBe('')
     expect((await queries.getApplicantGrant(owner, id))?.answers.fit).toBe('A revised answer')
-    await store.writeGrantSubmission({ ...draft, id, answers: { ...answers, fit: 'A revised answer' } }, owner)
+    await submitWithFunding({ ...draft, id, answers: { ...answers, fit: 'A revised answer' } }, owner)
     await expect(store.writeGrantDecision({ ...sample, outcome: 'APPROVED', note: 'Old submission' }, reviewer)).rejects.toThrow('changed since')
     const fresh = await queries.getReviewGrant(id)
     expect(fresh?.answers.fit).toBe('A revised answer')
@@ -170,7 +227,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     // A milestone without a deliverable can be picked in a draft but blocks submission.
     const bare = await prisma.projectMilestone.create({ data: { projectId: other, title: 'Bare', targetDate: '2027-03-01' } })
     const { id: partial } = await store.writeGrantDraft({ ...draft, projectId: other, milestones: [bare.id] }, owner)
-    await expect(store.writeGrantSubmission({ ...draft, projectId: other, id: partial, milestones: [bare.id] }, owner)).rejects.toThrow('needs a deliverable')
+    await expect(submitWithFunding({ ...draft, projectId: other, id: partial, milestones: [bare.id] }, owner)).rejects.toThrow('needs a deliverable')
     // Done from the grant pages follows the project page's rule: it needs a delivery link.
     await expect(store.writeGrantProjectMilestone({ projectId, id: live[0]!.id, ...terms[0]!, status: 'done' }, owner)).rejects.toThrow('Add the delivery link')
     await store.writeGrantProjectMilestone({ projectId, id: live[0]!.id, ...terms[0]!, status: 'done', update: { url: 'https://example.com/release', note: null } }, owner)
@@ -181,7 +238,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     await expect(store.writeGrantProjectMilestone({ projectId, id: loaded.id, ...terms[1]!, loadedAt: loaded.updatedAt.toISOString() }, owner)).rejects.toThrow('changed elsewhere')
     // A milestone dropped on the project after it was picked blocks submission.
     await prisma.projectMilestone.update({ where: { id: bare.id }, data: { status: 'dropped', deliverable: 'Ship it' } })
-    await expect(store.writeGrantSubmission({ ...draft, projectId: other, id: partial, milestones: [bare.id] }, owner)).rejects.toThrow('was dropped')
+    await expect(submitWithFunding({ ...draft, projectId: other, id: partial, milestones: [bare.id] }, owner)).rejects.toThrow('was dropped')
   })
 
   it('approves directly, verifies project evidence per milestone and audits only structured outcomes', async () => {
@@ -267,8 +324,8 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     expect(await prisma.projectActivity.findFirst({ where: { targetId: id, program: 'grants', event: 'withdrawn' } })).toMatchObject({ versionId, actorId: owner })
     await expect(store.writeGrantDecision({ ...sample, outcome: 'REJECTED', note: 'Too late' }, reviewer)).rejects.toThrow('changed since')
     await expect(store.writeGrantDraft(revised, reviewer)).rejects.toThrow('Application not found')
-    await expect(store.writeGrantSubmission(revised, reviewer)).rejects.toThrow('Application not found')
-    await expect(store.writeGrantSubmission({ ...revised, projectId: 'other-project' }, owner)).rejects.toThrow('cannot change projects')
+    await expect(submitWithFunding(revised, reviewer)).rejects.toThrow('Application not found')
+    await expect(submitWithFunding({ ...revised, projectId: 'other-project' }, owner)).rejects.toThrow('cannot change projects')
     await prisma.projectVersion.create({ data: { id: newerVersion, projectId, number: 2, name: 'New project draft', shortDescription: 'Sample', fullDescription: 'New description' } })
     await prisma.project.update({ where: { id: projectId }, data: { currentVersionId: newerVersion } })
     try {
@@ -282,7 +339,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
       const { getSubmittedGrantProject } = await import('@/app/(site)/grants/_lib/applicant-queries')
       expect(await getSubmittedGrantProject(projectId, versionId)).toMatchObject({ name: 'Grant sample', number: 1 })
       expect(await getSubmittedGrantProject(projectId, newerVersion)).toBeNull()
-      await store.writeGrantSubmission(revised, owner)
+      await submitWithFunding(revised, owner)
       await expect(store.writeGrantDecision({ ...sample, outcome: 'APPROVED', note: 'Stale review' }, reviewer)).rejects.toThrow('changed since')
       const fresh = await queries.getReviewGrant(id)
       expect(fresh).toMatchObject({
@@ -298,7 +355,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
         expect.objectContaining({ actorId: owner, after: expect.objectContaining({ projectVersionId: newerVersion, status: 'SUBMITTED' }) }),
       ]))
       await store.writeGrantDecision({ id, submittedAt: fresh!.submittedAt!.toISOString(), outcome: 'REJECTED', note: 'Not a fit' }, reviewer)
-      await expect(store.writeGrantSubmission(revised, owner)).rejects.toThrow('cannot be edited')
+      await expect(submitWithFunding(revised, owner)).rejects.toThrow('cannot be edited')
     } finally {
       await prisma.project.update({ where: { id: projectId }, data: { currentVersionId: versionId } })
     }
@@ -324,12 +381,12 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     expect(await queries.getGrantProjects(owner)).not.toContainEqual(expect.objectContaining({ id: projectId }))
     // A private draft never blocks the project, but submitting a second open application does.
     const second = await store.writeGrantDraft(draft, owner)
-    await expect(store.writeGrantSubmission({ ...draft, id: second.id }, owner)).rejects.toThrow('already has a Mini Grant application')
+    await expect(submitWithFunding({ ...draft, id: second.id }, owner)).rejects.toThrow('already has a Mini Grant application')
     await store.writeGrantWithdrawal(first.id, owner)
     expect(await queries.getGrantProjects(owner)).toContainEqual(expect.objectContaining({ id: projectId }))
-    await store.writeGrantSubmission({ ...draft, id: second.id }, owner)
+    await submitWithFunding({ ...draft, id: second.id }, owner)
     // The withdrawn one can't come back while the other is open.
-    await expect(store.writeGrantSubmission({ ...draft, id: first.id }, owner)).rejects.toThrow('already has a Mini Grant application')
+    await expect(submitWithFunding({ ...draft, id: first.id }, owner)).rejects.toThrow('already has a Mini Grant application')
     expect(await queries.getReviewGrant(second.id)).toMatchObject({
       earlier: [expect.objectContaining({ id: first.id, status: 'WITHDRAWN' })],
       team: [{ id: owner, name: owner, role: 'owner' }, { id: reader, name: reader, role: 'reader' }],

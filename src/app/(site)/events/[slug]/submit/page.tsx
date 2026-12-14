@@ -38,37 +38,40 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
   if (!h) notFound()
   if (!h.joined) return <Notice slug={slug} title={registrationStatusLabel(h.registration)}>{h.registration === 'pending' ? 'Wait for the organisers to approve your registration before submitting.' : h.registration === 'rejected' ? 'Your registration was not approved.' : 'Register for the hackathon before you submit.'}</Notice>
   const now = new Date()
-  const [myProjects, mines, me] = await Promise.all([listMyProjects(user.id, TEAM_ROLES), getMySubmissions(h.id, user.id), prisma.user.findUnique({ where: { id: user.id }, select: { country: true } })])
-  const idx = pickOpenStage(h.stages, now, advancedStageIds(mines))
+  const [myProjects, mines, me] = await Promise.all([listMyProjects(user.id, TEAM_ROLES), getMySubmissions(h.id, user.id, true), prisma.user.findUnique({ where: { id: user.id }, select: { country: true } })])
+  const eligibleMines = mines.filter((m) => m.status !== 'withdrawn')
+  const idx = pickOpenStage(h.stages, now, advancedStageIds(eligibleMines))
   const stage = h.stages[idx]
   if (!stage) return <Notice slug={slug} title="No stage is open">Submissions open with the next stage - see the timeline.</Notice>
   // Which of my projects may be picked: later "advanced only" stages only advanced teams; one submission per person unless multiple are allowed.
-  const advanced = idx > 0 && stage.advancedOnly ? mines.filter((m) => m.entries.find((e) => e.stageId === h.stages[idx - 1]!.id)?.advancedAt) : null
+  const advanced = idx > 0 && stage.advancedOnly ? eligibleMines.filter((m) => m.entries.find((e) => e.stageId === h.stages[idx - 1]!.id)?.advancedAt) : null
   if (advanced && !advanced.length) {
     return <Notice slug={slug} title={`${stage.name} is for advanced teams`}>Only teams the organisers advanced from {h.stages[idx - 1]!.name} can submit to this stage.</Notice>
   }
-  const only = advanced ?? (!h.allowMultipleSubmissions && mines.length ? mines.slice(0, 1) : null)
+  const only = advanced ?? (!h.allowMultipleSubmissions && eligibleMines.length ? eligibleMines.slice(0, 1) : null)
   // Version of each project already submitted to this stage; submitted projects first.
-  const submittedTo = (id: string) => mines.find((m) => m.projectId === id)?.entries.find((e) => e.stageId === stage.id)?.projectVersion.number ?? null
+  const submittedTo = (id: string) => mines.find((m) => m.projectId === id && m.status === 'active')?.entries.find((e) => e.stageId === stage.id)?.projectVersion.number ?? null
   const projects = (only ? myProjects.filter((p) => only.some((m) => m.projectId === p.id)) : myProjects).toSorted((a, b) => Number(!!submittedTo(b.id)) - Number(!!submittedTo(a.id)))
   const projectId = projects.find((p) => p.id === picked)?.id ?? projects[0]?.id ?? ''
   const selectedVersion = projects.find((p) => p.id === projectId)?.currentVersion
-  const mine = mines.find((m) => m.projectId === projectId)
+  const submission = mines.find((m) => m.projectId === projectId)
+  const mine = submission?.status === 'withdrawn' ? undefined : submission
   const entry = mine?.entries.find((e) => e.stageId === stage.id)
-  const [fields, team, pendingInvites] = await Promise.all([
+  const [fields, team, pendingInvites, sharedDraft] = await Promise.all([
     prisma.formField.findMany({ where: { stageId: stage.id }, orderBy: { order: 'asc' } }),
     projectId ? getTeamRegistrations(h.id, projectId) : null,
     projectId ? listPendingTeamInvites(projectId, user.id) : [],
+    projectId && !submission ? prisma.hackathonSharedDraft.findUnique({ where: { hackathonId_projectId: { hackathonId: h.id, projectId } }, select: { projectId: true } }) : null,
   ])
   // Told up front, with names - not as an error after the whole form is filled in.
   const issues = team ? teamIssues({ ...team, teamSizeMin: h.teamSizeMin, teamSizeMax: h.teamSizeMax }) : { blockers: [], warnings: [] }
   return (
-    <div className="container-page max-w-3xl py-14">
+    <div className="container-page py-14">
       <p><Link href={`/events/${slug}`} className="text-fg-muted underline-offset-4 hover:text-fg-heading hover:underline">{event.name}</Link></p>
       <h1 className="mt-2 text-3xl sm:text-4xl">{h.stages.length === 1 ? 'Submit your project' : `Submit to ${stage.name}`}</h1>
       <p className="mt-2 text-fg-muted">Open until {formatEventRange(stage.closesAt, null, h.timezone)}. You can update your submission until then.</p>
-      {stage.descriptionMd && <Markdown className="mt-6">{stage.descriptionMd}</Markdown>}
-      <div className="mt-10 rounded-xl border border-line bg-surface-2 p-6 sm:p-8">
+      {stage.descriptionMd && <Markdown className="mt-6 max-w-3xl">{stage.descriptionMd}</Markdown>}
+      <div className="mt-10">
         <SubmitForm
           key={projectId}
           submitPath={`/events/${slug}/submit`}
@@ -80,6 +83,9 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
           confirmation={selectedVersion && team ? { versionId: selectedVersion.id, updatedAt: selectedVersion.updatedAt.toISOString(), teamUserIds: team.team.map((m) => m.userId) } : null}
           teamNames={team?.team.map((m) => m.name) ?? []}
           projectLinks={selectedVersion ? [selectedVersion.websiteUrl, selectedVersion.videoUrl, ...selectedVersion.githubRepos, ...selectedVersion.demoLinks].filter((link): link is string => !!link) : []}
+          submissionStatus={submission?.status ?? null}
+          submittedAtLabel={entry && mine?.status === 'active' ? formatEventRange(entry.submittedAt, null, h.timezone) : null}
+          draftShared={!!sharedDraft}
           canCreate={!only}
           tracks={h.tracks}
           sponsorPrizes={h.prizes.filter((p) => p.kind === 'sponsor').map(({ id, title, sponsor, amount, description, eligibilityHint }) => ({ id, title, sponsor, amount, description, eligibilityHint }))}
@@ -94,7 +100,7 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
           initialAnswers={(entry?.answers as Record<string, unknown>) ?? {}}
           initialPreexisting={entry?.preexistingIdea ?? false}
           initialBuilt={entry?.builtDuringEvent ?? ''}
-          submittedVersion={entry?.projectVersion.number ?? null}
+          submittedVersion={mine?.status === 'active' ? entry?.projectVersion.number ?? null : null}
           optionalProjectFields={h.optionalProjectFields}
           countries={COUNTRIES}
           defaultCountry={me?.country ?? null}

@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils'
 
 /** The standard surface panel with an optional header row and actions. */
-export function SectionCard({ title, description, actions, children, className }: { title?: string; description?: string; actions?: React.ReactNode; children: React.ReactNode; className?: string }) {
+export function SectionCard({ title, description, actions, children, className }: { title?: React.ReactNode; description?: string; actions?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <section className={cn('rounded-xl border border-line bg-surface-2 p-6', className)}>
       {(title || actions) && (

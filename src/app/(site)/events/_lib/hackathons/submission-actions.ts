@@ -156,3 +156,87 @@ export const withdrawSubmission = action({ schema: z.object({ submissionId: z.st
   revalidatePath(`/events/${s.hackathon.event.slug}`, 'layout')
   return null
 })
+
+/** Sharing is explicit. No stage entry is created and no project version is sealed. */
+export const saveHackathonDraft = action({
+  schema: z.object({ hackathonId: z.string().min(1), projectId: z.string().min(1) }),
+  permission: 'user',
+}, async ({ hackathonId, projectId }, user) => {
+  const shared = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId} FOR UPDATE`
+    await tx.$queryRaw`SELECT id FROM project_members WHERE "projectId" = ${projectId} AND "userId" = ${user.id} FOR UPDATE`
+    const member = await tx.projectMember.findUnique({
+      where: { projectId_userId: { projectId, userId: user.id } },
+      include: { project: { select: { archivedAt: true, currentVersionId: true } } },
+    })
+    if (!member || !canEditProject(member.role) || member.project.archivedAt) throw new ForbiddenError('Only the project owner and writers can share a hackathon draft')
+    if (!member.project.currentVersionId) throw new ActionError('Save your project before sharing it')
+    const participant = await tx.participant.findUnique({
+      where: { hackathonId_userId: { hackathonId, userId: user.id } },
+      select: { status: true, hackathon: { select: {
+        status: true,
+        event: { select: { name: true, slug: true } },
+        stages: { orderBy: { order: 'asc' }, select: { opensAt: true, closesAt: true, judgingClosedAt: true, advancedOnly: true } },
+      } } },
+    })
+    if (participant?.status !== 'active') throw new ActionError('Register for this hackathon first')
+    if (participant.hackathon.status !== 'published') throw new ActionError('Hackathon not found')
+    const submitted = await tx.stageEntry.findFirst({ where: { submission: { hackathonId, projectId } }, select: { id: true } })
+    if (submitted) throw new ActionError('This project has already been submitted to the hackathon')
+    // A project with no stage entry cannot have advanced to a later stage.
+    const now = new Date()
+    const acceptsDrafts = participant.hackathon.stages.some((stage, i) => (i === 0 || !stage.advancedOnly) && stageState(stage, now) === 'open')
+    if (!acceptsDrafts) throw new ActionError('No stage is open to new teams')
+    const { count } = await tx.hackathonSharedDraft.createMany({ data: { hackathonId, projectId }, skipDuplicates: true })
+    if (!count) return null
+    await recordProjectActivity(tx, [{
+      projectId, versionId: member.project.currentVersionId, program: 'hackathon', targetId: hackathonId,
+      targetName: participant.hackathon.event.name, event: 'draft_shared', actorId: user.id,
+    }])
+    return participant.hackathon.event.slug
+  })
+  if (shared) {
+    await recordAudit({ actorId: user.id, action: 'hackathon.draft.share', entityType: 'Project', entityId: projectId, after: { hackathonId } })
+    revalidatePath(`/events/${shared}`, 'layout')
+    revalidatePath('/projects', 'layout')
+    revalidatePath(`/manage/hackathons/${hackathonId}`, 'layout')
+  }
+  return null
+})
+
+/** Withdraw live draft access, not a submission. Registration and stage windows only gate sharing. */
+export const unshareHackathonDraft = action({
+  schema: z.object({ hackathonId: z.string().min(1), projectId: z.string().min(1) }),
+  permission: 'user',
+}, async ({ hackathonId, projectId }, user) => {
+  const unshared = await prisma.$transaction(async (tx) => {
+    // Use the same locks as sharing so that sharing, revoking, and membership changes take effect in order.
+    await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId} FOR UPDATE`
+    await tx.$queryRaw`SELECT id FROM project_members WHERE "projectId" = ${projectId} AND "userId" = ${user.id} FOR UPDATE`
+    const member = await tx.projectMember.findUnique({
+      where: { projectId_userId: { projectId, userId: user.id } },
+      select: { role: true, project: { select: { currentVersionId: true } } },
+    })
+    if (!member || !canEditProject(member.role)) throw new ForbiddenError('Only the project owner and writers can stop sharing a hackathon draft')
+    const draft = await tx.hackathonSharedDraft.findUnique({
+      where: { hackathonId_projectId: { hackathonId, projectId } },
+      select: { hackathon: { select: { event: { select: { name: true, slug: true } } } } },
+    })
+    if (!draft) return null
+    const { count } = await tx.hackathonSharedDraft.deleteMany({ where: { hackathonId, projectId } })
+    if (!count) return null
+    const { event } = draft.hackathon
+    await recordProjectActivity(tx, [{
+      projectId, versionId: member.project.currentVersionId, program: 'hackathon', targetId: hackathonId,
+      targetName: event.name, event: 'draft_unshared', actorId: user.id,
+    }])
+    return event.slug
+  })
+  if (unshared) {
+    await recordAudit({ actorId: user.id, action: 'hackathon.draft.unshare', entityType: 'Project', entityId: projectId, before: { hackathonId } })
+    revalidatePath(`/events/${unshared}`, 'layout')
+    revalidatePath('/projects', 'layout')
+    revalidatePath(`/manage/hackathons/${hackathonId}`, 'layout')
+  }
+  return null
+})

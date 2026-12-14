@@ -68,7 +68,9 @@ export async function proxy(request: NextRequest) {
   const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))))
   const csp = buildCsp(nonce)
 
-  if (PROTECTED.some((p) => pathname === p || pathname.startsWith(p + '/')) && !getSessionCookie(request)) {
+  // Server action calls pass: action() answers them signed out ("Not signed in"). A redirect here makes the
+  // browser re-POST the action to /sign-in, which answers 200 `{}` and the client throws a generic error.
+  if (PROTECTED.some((p) => pathname === p || pathname.startsWith(p + '/')) && !getSessionCookie(request) && !(request.method === 'POST' && request.headers.has('next-action'))) {
     const url = new URL('/sign-in', request.url)
     url.searchParams.set('next', pathname + search)
     const res = NextResponse.redirect(url)

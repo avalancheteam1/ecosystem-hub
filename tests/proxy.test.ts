@@ -38,3 +38,14 @@ test('a URL under a switched-off flag is rewritten to the 404 page, for everyone
   flags.on = true
   assert.equal(await rewrite('/tooling'), null)
 })
+
+test('a signed-out server action call is not redirected to sign-in (action() answers it)', async () => {
+  // A followed 307 re-POSTs the action to /sign-in, which answers 200 `{}`: the client throws
+  // "An unexpected response was received from the server." instead of showing "Not signed in".
+  const res = await proxy(new NextRequest('https://hub/projects/x/edit', { method: 'POST', headers: { 'next-action': '7f00' } }))
+  assert.equal(res.headers.get('location'), null)
+  assert.equal(res.headers.get('x-middleware-next'), '1')
+  // Pages stay behind the wall, also with the header on a GET.
+  assert.match((await proxy(new NextRequest('https://hub/projects/x/edit'))).headers.get('location') ?? '', /\/sign-in\?next=/)
+  assert.match((await proxy(new NextRequest('https://hub/projects/x/edit', { headers: { 'next-action': '7f00' } }))).headers.get('location') ?? '', /\/sign-in\?next=/)
+})

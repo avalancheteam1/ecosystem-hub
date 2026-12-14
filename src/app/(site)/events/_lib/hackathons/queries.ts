@@ -146,9 +146,9 @@ export async function listPendingTeamInvites(projectId: string, ownerId: string)
 }
 
 /** The viewer's team submissions in this hackathon (via project membership, readers excluded), with entries and pinned versions. */
-export async function getMySubmissions(hackathonId: string, userId: string) {
+export async function getMySubmissions(hackathonId: string, userId: string, includeWithdrawn = false) {
   return prisma.submission.findMany({
-    where: { hackathonId, status: { not: 'withdrawn' }, project: { members: { some: { userId, role: { in: TEAM_ROLES } } } } },
+    where: { hackathonId, ...(includeWithdrawn ? {} : { status: { not: 'withdrawn' } }), project: { members: { some: { userId, role: { in: TEAM_ROLES } } } } },
     orderBy: { createdAt: 'asc' },
     include: {
       project: { include: { currentVersion: { select: { id: true, number: true, name: true } } } },
@@ -263,4 +263,39 @@ export async function getHackathonStats(hackathonId: string) {
     prisma.submission.findMany({ where: { hackathonId }, select: { status: true, createdAt: true, trackIds: true, entries: { select: { stageId: true, advancedAt: true, teamSnapshot: true } } } }),
   ])
   return { participants, submissions }
+}
+
+function sharedDraftWhere(hackathonId: string): Prisma.HackathonSharedDraftWhereInput {
+  return { hackathonId, project: { archivedAt: null, currentVersionId: { not: null }, submissions: { none: { hackathonId, entries: { some: {} } } } } }
+}
+
+/** Live drafts the viewer can stop sharing, even after their registration or the submission window ends. */
+export async function listMySharedDrafts(hackathonId: string, userId: string) {
+  return prisma.hackathonSharedDraft.findMany({
+    where: { ...sharedDraftWhere(hackathonId), AND: { project: { members: { some: { userId, role: { in: TEAM_ROLES } } } } } },
+    orderBy: [{ createdAt: 'desc' }, { projectId: 'asc' }],
+    select: { projectId: true, project: { select: { slug: true, currentVersion: { select: { name: true } } } } },
+  })
+}
+
+/** These reads are organiser-only: the caller must first check access with getManagedHackathon. */
+export async function listManagedDrafts(hackathonId: string, q?: string) {
+  return prisma.hackathonSharedDraft.findMany({
+    where: { ...sharedDraftWhere(hackathonId), ...(q && { AND: { project: { OR: [{ currentVersion: { name: { contains: q, mode: 'insensitive' } } }, { members: { some: { user: userSearchWhere(q) } } }] } } }) },
+    orderBy: [{ createdAt: 'asc' }, { projectId: 'asc' }],
+    select: { projectId: true, createdAt: true, project: { select: {
+      currentVersion: { select: { name: true, maturity: true } },
+      members: { where: { role: { in: TEAM_ROLES } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { user: { select: { name: true } } } },
+    } } },
+  })
+}
+
+export async function getManagedDraft(hackathonId: string, projectId: string) {
+  return prisma.hackathonSharedDraft.findFirst({
+    where: { ...sharedDraftWhere(hackathonId), projectId },
+    select: { project: { select: {
+      currentVersion: true,
+      members: { where: { role: { in: TEAM_ROLES } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { user: { select: { name: true } } } },
+    } } },
+  })
 }

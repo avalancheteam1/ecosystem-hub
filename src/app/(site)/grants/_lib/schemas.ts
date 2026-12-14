@@ -12,6 +12,9 @@ const optionalLink = draftText(2048).refine((value) => !value || grantExternalHr
 
 export const draftAnswersSchema = z.object({
   demoUrl: draftText(2048),
+  demoInstructions: draftText(1000).default(''),
+  expectedOutcome: draftText(2000).default(''),
+  traction: draftText(2000).default(''),
   requestedAmount: draftText(24),
   fundingUse: draftText(2000),
   fit: draftText(2000),
@@ -21,10 +24,48 @@ export const draftAnswersSchema = z.object({
 })
 
 const xContact = requiredText(100).refine((value) => /^(?:https?:\/\/(?:www\.)?(?:x|twitter)\.com\/)?@?[A-Za-z0-9_]{1,15}\/?$/i.test(value), 'Enter an X handle or profile URL')
-const amount = z.string().regex(/^[0-9]{1,9}(?:\.[0-9]{1,2})?$/, 'Enter a US dollar amount with up to two decimals').refine((value) => Number(value) >= 1 && Number(value) <= 10000, 'Enter an amount from $1 to $10,000')
+const dollarAmount = /^[0-9]{1,9}(?:\.[0-9]{1,2})?$/
+const amount = z.string().regex(dollarAmount, 'Enter a US dollar amount with up to two decimals').refine((value) => Number(value) >= 1 && Number(value) <= 10000, 'Enter an amount from $1 to $10,000')
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick a date').refine((d) => !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().startsWith(d), 'Pick a valid date')
 // The application picks its milestones from the project (their IDs); a new one is created on the project first.
 const milestoneIds = z.array(id).max(3).refine((ids) => new Set(ids).size === ids.length, 'Each milestone can only be added once')
+
+const milestoneFunding = z.array(z.object({ milestoneId: id, amount: draftText(24) })).max(3)
+export type MilestoneFunding = z.infer<typeof milestoneFunding>
+
+export const storedGrantDraftFundingSchema = z.object({ draftFunding: milestoneFunding.optional() })
+
+export function acceptsGrantAmountInput(value: string, previous = '', inputType?: string) {
+  if (/^\d*(?:\.\d*)?$/.test(value)) return true
+  // Let an applicant delete characters from an old draft even if some invalid characters remain.
+  const removed = previous.length - value.length
+  if (!inputType?.startsWith('delete') || removed <= 0) return false
+  let start = 0
+  while (start < value.length && value[start] === previous[start]) start++
+  return previous.slice(start + removed) === value.slice(start)
+}
+
+export function grantAmountCents(value: string) {
+  if (!dollarAmount.test(value)) return null
+  const [whole, fraction = ''] = value.split('.')
+  return Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
+}
+
+export function grantBudgetError(request: string, funding: MilestoneFunding) {
+  if (!funding.length) return 'Choose at least one milestone to fund'
+  if (funding.length === 1) return null
+  const amounts = funding.map(({ amount }) => grantAmountCents(amount))
+  if (amounts.some((amount) => amount === null || amount <= 0)) return 'Enter a positive USD amount for each funded milestone'
+  if (amounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0) !== grantAmountCents(request)) {
+    return 'The milestone amounts must add up to your total request'
+  }
+  return null
+}
+
+function fundingMatchesSelection({ milestones, funding }: { milestones: string[]; funding?: MilestoneFunding }) {
+  const ids = funding?.map(({ milestoneId }) => milestoneId) ?? []
+  return new Set(ids).size === ids.length && ids.every((id) => milestones.includes(id))
+}
 
 /** A project milestone created or edited from the application form. Limits match the project's milestones. */
 export const grantProjectMilestoneSchema = z.object({
@@ -39,14 +80,21 @@ export const saveGrantDraftSchema = z.object({
     for (const field of ['demoUrl', 'extraUrl', 'xContact', 'telegram'] as const) {
       if (grantUrlHasCredentials(answers[field])) ctx.addIssue({ code: 'custom', path: [field], message: 'Remove the username or password from the URL' })
     }
-  }), milestones: milestoneIds,
-})
+  }), milestones: milestoneIds, funding: milestoneFunding.optional(),
+}).refine(fundingMatchesSelection, { path: ['funding'], message: 'Choose funding only for selected milestones, once each' })
 
 export const completeGrantSchema = z.object({
   answers: draftAnswersSchema.extend({
-    demoUrl: httpLink, requestedAmount: amount, fundingUse: requiredText(2000), fit: requiredText(2000), xContact, extraUrl: optionalLink,
+    demoUrl: httpLink, requestedAmount: amount, fundingUse: requiredText(2000), xContact, extraUrl: optionalLink,
+    demoInstructions: requiredText(1000), expectedOutcome: requiredText(2000),
   }),
   milestones: milestoneIds.min(1, 'Choose one to three milestones'),
+  funding: milestoneFunding,
+}).superRefine((input, ctx) => {
+  const message = fundingMatchesSelection(input)
+    ? grantBudgetError(input.answers.requestedAmount, input.funding)
+    : 'Choose funding only for selected milestones, once each'
+  if (message) ctx.addIssue({ code: 'custom', path: ['funding'], message })
 })
 
 export const grantIdSchema = z.object({ id })
