@@ -119,6 +119,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
       baselineSource: 'Owner measurement', target90: '2', target180: '2', evidence: 'CI runs', changeReason: '',
     }
     await expect(store.writeGrantImpactMeasure(measure, reviewer)).rejects.toThrow('Approve the grant')
+    await store.writeGrantShortlist({ ...sample, expectedShortlistedAt: null, shortlisted: true }, reviewer)
     await store.writeGrantDecision({ ...sample, outcome: 'APPROVED', note: 'Approved.' }, reviewer)
     await expect(store.writeGrantImpactMeasure(measure, reader)).rejects.toThrow('project you belong to')
     await store.writeGrantImpactMeasure(measure, reviewer)
