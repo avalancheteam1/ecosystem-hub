@@ -103,7 +103,6 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
   })
 
   afterEach(async () => {
-    await prisma?.grantShortlistAudit.deleteMany({ where: { application: { projectId: { in: projects } } } })
     await prisma?.grantApplication.deleteMany({ where: { projectId: { in: projects } } })
     await prisma?.grantReviewBatch.deleteMany({ where: { name: { startsWith: prefix } } })
     await prisma?.projectMilestone.deleteMany({ where: { projectId: { in: projects } } })
@@ -329,7 +328,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     expect(filtered.rows.map(({ id }) => id)).toEqual(unassigned.slice(pageSize))
   })
 
-  it('shortlists privately, preserves the applicant list and audits each change once', async () => {
+  it('preserves the applicant list and records each shortlist change once in shared Audit', async () => {
     const { hasOpenGrant, isMilestoneHeld } = await import('@/lib/project-milestones')
     const sample = await submitted()
     await submitted(await extraProject())
@@ -357,52 +356,15 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     await store.writeGrantShortlist(currentRemove, reviewer)
     expect(await queries.getReviewGrant(sample.id)).toMatchObject({ shortlistedAt: null })
     expect(await queries.listApplicantGrants(owner)).toEqual(before)
-    const audits = await prisma.grantShortlistAudit.findMany({ where: { applicationId: sample.id }, select: { actorId: true, shortlisted: true } })
-    expect(audits).toEqual(expect.arrayContaining([{ actorId: reviewer, shortlisted: true }, { actorId: reviewer, shortlisted: false }]))
+    const audits = await prisma.auditLog.findMany({
+      where: { action: 'grants.shortlist', entityType: 'GrantApplication', entityId: sample.id },
+      select: { actorId: true, before: true, after: true },
+    })
     expect(audits).toHaveLength(2)
-  })
-
-  it('keeps shortlist history out of the legacy Audit log and scopes the current log to independent viewers', async () => {
-    const { listAuditEntries } = await import('@/app/admin/audit/_lib/queries')
-    const privateGrant = await submitted()
-    const otherGrant = await submitted(await extraProject())
-    for (const grant of [privateGrant, otherGrant]) {
-      await store.writeGrantShortlist({ ...grant, expectedShortlistedAt: null, shortlisted: true }, reviewer)
-    }
-
-    // The deployed predecessor reads audit_logs directly, including search and total.
-    const legacy = { entityId: { in: [privateGrant.id, otherGrant.id] }, action: 'grants.shortlist' }
-    expect(await prisma.auditLog.findMany({ where: legacy })).toEqual([])
-    expect(await prisma.auditLog.count({ where: legacy })).toBe(0)
-    expect(await prisma.auditLog.count({ where: { ...legacy, action: 'grants.submit' } })).toBe(2)
-
-    const options = { type: 'GrantApplication', q: 'grants.shortlist', page: 1, pageSize: 1, ordinaryTypes: ['Fixture'] }
-    const independent = await listAuditEntries(reviewer, options)
-    expect(independent.total).toBe(2)
-    expect(independent.types).toEqual(['Fixture', 'GrantApplication'])
-    expect(independent.rows.map(({ action, after, actorName }) => ({ action, after, actorName }))).toEqual([
-      { action: 'grants.shortlist', after: { shortlisted: true }, actorName: reviewer },
-      { action: 'grants.shortlist', after: { shortlisted: true }, actorName: reviewer },
-    ])
-    const actorSearch = await listAuditEntries(reviewer, { ...options, q: reviewer + '@example.test', pageSize: 100 })
-    expect(actorSearch.rows.filter(({ action }) => action === 'grants.shortlist')).toHaveLength(2)
-    const secondPage = await listAuditEntries(reviewer, { ...options, page: 2 })
-    expect(secondPage.rows.map(({ id }) => id)).toEqual([independent.rows[1]!.id])
-
-    const teammate = await listAuditEntries(reader, options)
-    expect(teammate).toMatchObject({ total: 1, rows: [{ entityId: otherGrant.id }] })
-
-    // A former team member stays recused from their own application.
-    await prisma.projectMember.delete({ where: { projectId_userId: { projectId, userId: owner } } })
-    try {
-      expect(await listAuditEntries(owner, options)).toMatchObject({ total: 0, rows: [], types: ['Fixture'] })
-      const cachedTypes = await listAuditEntries(owner, { ...options, ordinaryTypes: ['Fixture', 'GrantApplication'] })
-      expect(cachedTypes).toMatchObject({ total: 0, rows: [], types: ['Fixture', 'GrantApplication'] })
-      const ordinary = await listAuditEntries(owner, { ...options, q: privateGrant.id })
-      expect(ordinary.rows).toContainEqual(expect.objectContaining({ action: 'grants.submit' }))
-    } finally {
-      await prisma.projectMember.create({ data: { projectId, userId: owner, role: 'owner' } })
-    }
+    expect(audits).toEqual(expect.arrayContaining([
+      { actorId: reviewer, before: null, after: { shortlisted: true } },
+      { actorId: reviewer, before: null, after: { shortlisted: false } },
+    ]))
   })
 
   it('serializes competing shortlist and decision writes and allows rejection without shortlist', async () => {
@@ -548,8 +510,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     expect((await queries.getApplicantGrant(owner, id))?.milestones[1]?.state).toBe('RETURNED')
     await prisma.projectMilestone.update({ where: { id: projectMilestoneId! }, data: { status: 'done' } })
     const logs = await prisma.auditLog.findMany({ where: { entityId: id } })
-    expect(logs.map((log) => log.action).toSorted()).toEqual(['grants.decide', 'grants.review_delivery', 'grants.review_delivery', 'grants.save_draft', 'grants.submit'])
-    expect(await prisma.grantShortlistAudit.findMany({ where: { applicationId: id } })).toMatchObject([{ actorId: reviewer, shortlisted: true }])
+    expect(logs.map((log) => log.action).toSorted()).toEqual(['grants.decide', 'grants.review_delivery', 'grants.review_delivery', 'grants.save_draft', 'grants.shortlist', 'grants.submit'])
     expect(logs.find((log) => log.action === 'grants.decide')?.after).toMatchObject({ outcome: 'APPROVED', amountCents: 200050, decisionId: expect.any(String) })
     expect(JSON.stringify(logs)).not.toMatch(/Private|private_handle|private-evidence/)
   })

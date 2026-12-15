@@ -15,40 +15,14 @@ CREATE TABLE "grant_review_batches" (
     CONSTRAINT "grant_review_batches_pkey" PRIMARY KEY ("id")
 );
 
--- CreateTable
-CREATE TABLE "grant_shortlist_audits" (
-    "id" TEXT NOT NULL,
-    "applicationId" TEXT NOT NULL,
-    "actorId" TEXT,
-    "shortlisted" BOOLEAN NOT NULL,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "grant_shortlist_audits_pkey" PRIMARY KEY ("id")
-);
-
 -- CreateIndex
 CREATE UNIQUE INDEX "grant_review_batches_startsAt_key" ON "grant_review_batches"("startsAt");
-
--- CreateIndex
-CREATE INDEX "grant_shortlist_audits_applicationId_idx" ON "grant_shortlist_audits"("applicationId");
-
--- CreateIndex
-CREATE INDEX "grant_shortlist_audits_actorId_idx" ON "grant_shortlist_audits"("actorId");
-
--- CreateIndex
-CREATE INDEX "grant_shortlist_audits_createdAt_idx" ON "grant_shortlist_audits"("createdAt");
 
 -- CreateIndex
 CREATE INDEX "grant_applications_reviewBatchId_submittedAt_idx" ON "grant_applications"("reviewBatchId", "submittedAt" DESC);
 
 -- AddForeignKey
 ALTER TABLE "grant_applications" ADD CONSTRAINT "grant_applications_reviewBatchId_fkey" FOREIGN KEY ("reviewBatchId") REFERENCES "grant_review_batches"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "grant_shortlist_audits" ADD CONSTRAINT "grant_shortlist_audits_applicationId_fkey" FOREIGN KEY ("applicationId") REFERENCES "grant_applications"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "grant_shortlist_audits" ADD CONSTRAINT "grant_shortlist_audits_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- Seed historical windows from successful submissions, preserving Unassigned
 -- for cases without matching activity. On repeat submissions the earliest
