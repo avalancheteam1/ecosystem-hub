@@ -27,6 +27,10 @@ let queries: typeof import('@/app/(site)/grants/_lib/queries')
 
 const projects = [projectId]
 
+function createBatch(name: string, firstDay: string, lastDay: string) {
+  return store.writeGrantReviewBatch({ name: prefix + name, firstDay, lastDay }, reviewer)
+}
+
 /** A further project owned by `owner`, for tests that need more than one application (one per project). */
 async function extraProject() {
   const id = `${projectId}-${projects.length}`
@@ -100,6 +104,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
 
   afterEach(async () => {
     await prisma?.grantApplication.deleteMany({ where: { projectId: { in: projects } } })
+    await prisma?.grantReviewBatch.deleteMany({ where: { name: { startsWith: prefix } } })
     await prisma?.projectMilestone.deleteMany({ where: { projectId: { in: projects } } })
   })
 
@@ -110,7 +115,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     const { id } = await store.writeGrantDraft({ ...draft, answers: { ...answers, demoUrl: '' }, milestones: [] }, owner)
     expect(await queries.getApplicantGrant(reader, id)).toBeNull()
     expect(await queries.getReviewGrant(id)).toBeNull()
-    expect((await queries.listReviewGrants()).rows.some((row) => row.id === id)).toBe(false)
+    expect((await queries.listReviewGrants({ reviewerId: reviewer })).rows.some((row) => row.id === id)).toBe(false)
     await expect(store.writeGrantDraft({ ...draft, id }, reader)).rejects.toThrow('Application not found')
     await expect(submitWithFunding({ ...draft, id }, reader)).rejects.toThrow('Application not found')
     await expect(submitWithFunding({ ...draft, id, milestones: [] }, owner)).rejects.toThrow('Complete the required')
@@ -140,7 +145,9 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
       after: { amountCents: 200050, funding: [{ projectMilestoneId: planned, amountCents: 200050 }] },
     })
     const before = await queries.getGrantReviewCounts()
-    await store.writeGrantDecision({ id, submittedAt: review!.submittedAt!.toISOString(), outcome: 'APPROVED', note: 'Approved' }, reviewer)
+    const submittedAt = review!.submittedAt!.toISOString()
+    await store.writeGrantShortlist({ id, submittedAt, expectedShortlistedAt: null, shortlisted: true }, reviewer)
+    await store.writeGrantDecision({ id, submittedAt, outcome: 'APPROVED', note: 'Approved' }, reviewer)
     expect((await queries.getGrantReviewCounts()).evidence).toBe(before.evidence)
     await store.writeGrantProjectMilestone({
       ...terms[1], projectId, id: completed, status: 'done', update: { url: 'https://example.test/workshop-follow-up', note: null },
@@ -178,17 +185,248 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     const review = await queries.getReviewGrant(current.id)
     expect(review?.decisionReviewers[decisionId]).toBe(reviewer)
     expect(await queries.getApplicantGrant(owner, current.id)).not.toHaveProperty('decisionReviewers')
-    const projectMatches = await queries.listReviewGrants({ q: 'gRaNt SaMpLe', status: 'REJECTED' })
+    const projectMatches = await queries.listReviewGrants({ reviewerId: reviewer, q: 'gRaNt SaMpLe', status: 'REJECTED' })
     expect(projectMatches.rows.map(({ id }) => id)).toContain(current.id)
-    const applicantMatches = await queries.listReviewGrants({ q: owner, status: 'SUBMITTED' })
+    const applicantMatches = await queries.listReviewGrants({ reviewerId: reviewer, q: owner, status: 'SUBMITTED' })
     expect(applicantMatches).toMatchObject({ rows: [expect.objectContaining({ id: older.id })], total: 1 })
-    expect(await queries.listReviewGrants({ q: owner, status: 'SUBMITTED', page: 2 })).toEqual({ rows: [], total: 1 })
-    expect(await queries.listReviewGrants({ q: `${owner}%` })).toEqual({ rows: [], total: 0 })
-    const context = { id: current.id, submittedAt: new Date(current.submittedAt), status: 'SUBMITTED', q: owner } as const
+    expect(await queries.listReviewGrants({ reviewerId: reviewer, q: owner, status: 'SUBMITTED', page: 2 })).toEqual({ rows: [], total: 1 })
+    expect(await queries.listReviewGrants({ reviewerId: reviewer, q: `${owner}%` })).toEqual({ rows: [], total: 0 })
+    const context = { id: current.id, submittedAt: new Date(current.submittedAt), reviewBatch: review!.reviewBatch, status: 'SUBMITTED', q: owner } as const
     expect(await queries.getNextReviewGrant({ ...context, reviewerId: reviewer })).toEqual({ id: older.id })
     expect(await queries.getNextReviewGrant({ ...context, reviewerId: owner })).toBeNull()
     expect(await queries.getNextReviewGrant({ ...context, reviewerId: reviewer, status: 'REJECTED' })).toBeNull()
     await store.writeGrantDecision({ ...older, outcome: 'REJECTED', note: 'Close this queue fixture.' }, reviewer)
+  })
+
+  it('keeps the first UTC review batch through clarification and withdrawal resubmissions', async () => {
+    const q1 = await createBatch('Q1', '2027-01-01', '2027-03-31')
+    const q2 = await createBatch('Q2', '2027-04-01', '2027-06-30')
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-03-31T23:59:59.999Z'))
+    try {
+      const first = await submitted()
+      await store.writeGrantDecision({ ...first, outcome: 'CHANGES_REQUESTED', note: 'Clarify the scope.' }, reviewer)
+      clock.mockReturnValue(Date.parse('2027-04-01T00:00:00.000Z'))
+      const second = await submitted(await extraProject())
+      await submitWithFunding({ ...draft, id: first.id }, owner)
+      await store.writeGrantWithdrawal(first.id, owner)
+      await submitWithFunding({ ...draft, id: first.id }, owner)
+
+      expect(await prisma.grantApplication.findUnique({ where: { id: second.id } })).toMatchObject({ reviewBatchId: q2.id })
+      expect((await queries.listReviewGrants({ reviewerId: reviewer })).rows.map(({ id }) => id)).toEqual([second.id, first.id])
+      const filters = { reviewerId: reviewer, batch: q1.id, q: owner, status: 'SUBMITTED' } as const
+      expect(await queries.listReviewGrants(filters)).toMatchObject({
+        rows: [{ id: first.id, batch: { value: q1.id }, submittedAt: new Date('2027-04-01T00:00:00.001Z') }],
+        total: 1,
+      })
+      expect(await queries.listReviewGrants({ ...filters, page: 2 })).toEqual({ rows: [], total: 1 })
+      expect(await queries.getNextReviewGrant({
+        ...filters, id: first.id, reviewBatch: { id: q1.id, startsAt: new Date('2027-01-01T00:00:00Z') }, submittedAt: new Date('2027-04-01T00:00:00.001Z'),
+      })).toBeNull()
+      expect(await queries.getApplicantGrant(owner, first.id)).not.toHaveProperty('batch')
+      expect((await queries.listApplicantGrants(owner))[0]).not.toHaveProperty('reviewBatchId')
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('ends a named round early and moves a case without changing its applicant timeline', async () => {
+    const first = await createBatch('Winter round', '2027-01-10', '2027-02-20')
+    const second = await createBatch('Spring round', '2027-03-01', '2027-04-15')
+    await expect(createBatch('Overlap', '2027-02-20', '2027-03-01')).rejects.toThrow('overlap')
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-02-20T23:59:59.999Z'))
+    try {
+      const existing = await submitted()
+      const current = await prisma.grantReviewBatch.findUniqueOrThrow({ where: { id: first.id } })
+      const edit = {
+        existing: { id: first.id, updatedAt: current.updatedAt.toISOString() },
+        name: current.name, firstDay: '2027-01-10', lastDay: '2027-02-10',
+      }
+      await store.writeGrantReviewBatch(edit, reviewer)
+      await expect(store.writeGrantReviewBatch(edit, reviewer)).rejects.toThrow('Reload the page')
+      const batchAudits = await prisma.auditLog.findMany({
+        where: { entityId: first.id, entityType: 'GrantReviewBatch' },
+        select: { action: true, after: true },
+      })
+      expect(batchAudits).toEqual(expect.arrayContaining([
+        { action: 'grants.create_batch', after: { firstDay: '2027-01-10', lastDay: '2027-02-20' } },
+        { action: 'grants.edit_batch', after: { firstDay: '2027-01-10', lastDay: '2027-02-10' } },
+      ]))
+      clock.mockReturnValue(Date.parse('2027-02-21T00:00:00.000Z'))
+      const gap = await submitted(await extraProject())
+      clock.mockReturnValue(Date.parse('2027-01-01T00:00:00.000Z'))
+      const outside = await submitted(await extraProject())
+      const scope = { reviewerId: reviewer, q: owner }
+      expect(await queries.listReviewGrants({ ...scope, batch: first.id })).toMatchObject({ total: 1, rows: [{ id: existing.id }] })
+      expect(await queries.listReviewGrants({ ...scope, batch: 'unassigned' })).toMatchObject({ total: 2, rows: [{ id: gap.id }, { id: outside.id }] })
+      const before = await queries.getApplicantGrant(owner, existing.id)
+      await expect(store.writeGrantBatchMove({ id: existing.id, expectedBatchId: first.id, batchId: second.id }, reader)).rejects.toThrow()
+      await store.writeGrantBatchMove({ id: existing.id, expectedBatchId: first.id, batchId: second.id }, reviewer)
+      expect(await queries.getApplicantGrant(owner, existing.id)).toEqual(before)
+      await expect(store.writeGrantBatchMove({ id: existing.id, expectedBatchId: first.id, batchId: null }, reviewer)).rejects.toThrow('Reload the page')
+      await store.writeGrantDecision({ ...existing, outcome: 'CHANGES_REQUESTED', note: 'Clarify the scope.' }, reviewer)
+      clock.mockReturnValue(Date.parse('2027-01-20T12:00:00Z'))
+      await submitWithFunding({ ...draft, id: existing.id }, owner)
+      expect(await queries.listReviewGrants({ ...scope, batch: second.id })).toMatchObject({ total: 1, rows: [{ id: existing.id }] })
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('advances in queue order across original batches and Unassigned', async () => {
+    await createBatch('First', '2027-01-01', '2027-03-31')
+    await createBatch('Second', '2027-04-01', '2027-06-30')
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-01T12:00:00Z'))
+    try {
+      const earlierBatch = await submitted()
+      await store.writeGrantDecision({ ...earlierBatch, outcome: 'CHANGES_REQUESTED', note: 'Clarify the scope.' }, reviewer)
+      clock.mockReturnValue(Date.parse('2027-04-10T12:00:00Z'))
+      const sameBatchNext = await submitted(await extraProject())
+      clock.mockReturnValue(Date.parse('2027-04-19T12:00:00Z'))
+      const unassigned = await submitted(await extraProject())
+      await prisma.grantApplication.update({ where: { id: unassigned.id }, data: { reviewBatchId: null } })
+      clock.mockReturnValue(Date.parse('2027-04-20T12:00:00Z'))
+      const sameBatchFirst = await submitted(await extraProject())
+      clock.mockReturnValue(Date.parse('2027-05-01T12:00:00Z'))
+      await submitWithFunding({ ...draft, id: earlierBatch.id }, owner)
+
+      const scope = { reviewerId: reviewer, q: owner }
+      const next = async (id: string) => {
+        const { reviewBatch, submittedAt } = await prisma.grantApplication.findUniqueOrThrow({ where: { id }, include: { reviewBatch: true } })
+        return queries.getNextReviewGrant({ ...scope, id, reviewBatch, submittedAt: submittedAt! })
+      }
+      expect((await queries.listReviewGrants(scope)).rows.map(({ id }) => id)).toEqual([
+        sameBatchFirst.id, sameBatchNext.id, earlierBatch.id, unassigned.id,
+      ])
+      expect(await next(sameBatchFirst.id)).toEqual({ id: sameBatchNext.id })
+      expect(await next(sameBatchNext.id)).toEqual({ id: earlierBatch.id })
+      expect(await next(earlierBatch.id)).toEqual({ id: unassigned.id })
+      expect(await next(unassigned.id)).toEqual({ id: sameBatchFirst.id })
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('pages from assigned into Unassigned without skipping or repeating rows', async () => {
+    const batch = await createBatch('Winter', '2027-01-01', '2027-03-31')
+    const pageSize = queries.GRANT_REVIEW_PAGE_SIZE
+    const assigned = Array.from({ length: pageSize - 1 }, (_, index) => prefix + '-assigned-' + String(index).padStart(2, '0'))
+    const unassigned = Array.from({ length: pageSize + 3 }, (_, index) => prefix + '-unassigned-' + String(index).padStart(2, '0'))
+    await prisma.grantApplication.createMany({ data: [
+      ...assigned.map((id) => ({ id, reviewBatchId: batch.id, submittedAt: new Date('2027-03-01T12:00:00Z') })),
+      ...unassigned.map((id) => ({ id, reviewBatchId: null, submittedAt: new Date('2027-04-01T12:00:00Z') })),
+    ].map((row) => ({ ...row, applicantId: owner, projectId, status: 'SUBMITTED', answers })) })
+
+    const scope = { reviewerId: reviewer, q: owner, status: 'SUBMITTED' as const }
+    const expected = [...assigned.reverse(), ...unassigned.reverse()]
+    for (const page of [1, 2, 3, 4]) {
+      const { rows, total } = await queries.listReviewGrants({ ...scope, page })
+      expect(total).toBe(expected.length)
+      expect(rows.map(({ id }) => id)).toEqual(expected.slice((page - 1) * pageSize, page * pageSize))
+    }
+    const filtered = await queries.listReviewGrants({ ...scope, batch: 'unassigned', page: 2 })
+    expect(filtered.total).toBe(unassigned.length)
+    expect(filtered.rows.map(({ id }) => id)).toEqual(unassigned.slice(pageSize))
+  })
+
+  it('preserves the applicant list and records each shortlist change once in shared Audit', async () => {
+    const { hasOpenGrant, isMilestoneHeld } = await import('@/lib/project-milestones')
+    const sample = await submitted()
+    await submitted(await extraProject())
+    const before = await queries.listApplicantGrants(owner)
+    const counts = await queries.getGrantReviewCounts()
+    const mark = { ...sample, expectedShortlistedAt: null, shortlisted: true }
+    await expect(store.writeGrantShortlist(mark, owner)).rejects.toThrow('your own application')
+    await expect(store.writeGrantShortlist(mark, reader)).rejects.toThrow('project you belong to')
+    await Promise.all([store.writeGrantShortlist(mark, reviewer), store.writeGrantShortlist(mark, reviewer)])
+
+    const staffCase = await queries.getReviewGrant(sample.id)
+    expect(staffCase).toMatchObject({ status: 'SUBMITTED', shortlistedAt: expect.any(Date), decisions: [] })
+    expect(await queries.getApplicantGrant(owner, sample.id)).not.toHaveProperty('shortlistedAt')
+    expect(await queries.listApplicantGrants(owner)).toEqual(before)
+    expect(await queries.getGrantReviewCounts()).toEqual(counts)
+    expect(await hasOpenGrant(prisma, projectId)).toBe(true)
+    expect(await isMilestoneHeld(prisma, draft.milestones[0]!)).toBe(true)
+    expect((await queries.listReviewGrants({ reviewerId: reviewer, status: 'SUBMITTED' })).rows.find(({ id }) => id === sample.id)).not.toHaveProperty('shortlistedAt')
+    expect(await prisma.projectActivity.findMany({ where: { targetId: sample.id }, select: { event: true } })).toEqual([{ event: 'submitted' }])
+
+    const remove = { ...mark, shortlisted: false }
+    await expect(store.writeGrantShortlist(remove, reviewer)).rejects.toThrow('changed since')
+    const currentRemove = { ...remove, expectedShortlistedAt: staffCase!.shortlistedAt!.toISOString() }
+    await store.writeGrantShortlist(currentRemove, reviewer)
+    await store.writeGrantShortlist(currentRemove, reviewer)
+    expect(await queries.getReviewGrant(sample.id)).toMatchObject({ shortlistedAt: null })
+    expect(await queries.listApplicantGrants(owner)).toEqual(before)
+    const audits = await prisma.auditLog.findMany({
+      where: { action: 'grants.shortlist', entityType: 'GrantApplication', entityId: sample.id },
+      select: { actorId: true, before: true, after: true },
+    })
+    expect(audits).toHaveLength(2)
+    expect(audits).toEqual(expect.arrayContaining([
+      { actorId: reviewer, before: null, after: { shortlisted: true } },
+      { actorId: reviewer, before: null, after: { shortlisted: false } },
+    ]))
+  })
+
+  it('serializes competing shortlist and decision writes and allows rejection without shortlist', async () => {
+    const { hasOpenGrant, isMilestoneHeld } = await import('@/lib/project-milestones')
+    const sample = await submitted()
+    const mark = { ...sample, expectedShortlistedAt: null, shortlisted: true }
+    const decision = { ...sample, outcome: 'REJECTED' as const, note: 'Outside the program scope.' }
+    const [, result] = await Promise.allSettled([store.writeGrantShortlist(mark, reviewer), store.writeGrantDecision(decision, reviewer)])
+    expect(result.status).toBe('fulfilled')
+    expect(await queries.getReviewGrant(sample.id)).toMatchObject({ status: 'REJECTED', shortlistedAt: null, decisions: [{ outcome: 'REJECTED' }] })
+    expect(await hasOpenGrant(prisma, projectId)).toBe(false)
+    expect(await isMilestoneHeld(prisma, draft.milestones[0]!)).toBe(false)
+    await expect(store.writeGrantShortlist(mark, reviewer)).rejects.toThrow('changed since')
+  })
+
+  it('clears the shortlist when the applicant withdraws', async () => {
+    const sample = await submitted()
+    const mark = { ...sample, expectedShortlistedAt: null, shortlisted: true }
+    await store.writeGrantShortlist(mark, reviewer)
+    await store.writeGrantWithdrawal(sample.id, owner)
+    expect(await queries.getReviewGrant(sample.id)).toMatchObject({ status: 'WITHDRAWN', shortlistedAt: null })
+    await expect(store.writeGrantShortlist(mark, reviewer)).rejects.toThrow('changed since')
+  })
+
+  it('requires a fresh shortlist after withdrawal and resubmission', async () => {
+    const sample = await submitted()
+    await store.writeGrantShortlist({ ...sample, expectedShortlistedAt: null, shortlisted: true }, reviewer)
+    await store.writeGrantWithdrawal(sample.id, owner)
+    await submitWithFunding({ ...draft, id: sample.id }, owner)
+    const current = await prisma.grantApplication.findUniqueOrThrow({ where: { id: sample.id } })
+    expect(await queries.getReviewGrant(sample.id)).toMatchObject({ status: 'SUBMITTED', shortlistedAt: null })
+    expect((await queries.listReviewGrants({ stage: 'shortlist', reviewerId: reviewer })).rows.map(({ id }) => id)).not.toContain(sample.id)
+    await expect(store.writeGrantDecision({
+      id: sample.id, submittedAt: current.submittedAt!.toISOString(), outcome: 'APPROVED', note: 'Approve after resubmission.',
+    }, reviewer)).rejects.toThrow('Shortlist')
+  })
+
+  it('requires a shortlist for approval and keeps it through a clarification and reply', async () => {
+    const sample = await submitted()
+    const approval = { ...sample, outcome: 'APPROVED' as const, note: 'Approved for the proposed work.' }
+    await expect(store.writeGrantDecision(approval, reviewer)).rejects.toThrow('Shortlist')
+    await store.writeGrantShortlist({ ...sample, expectedShortlistedAt: null, shortlisted: true }, reviewer)
+    await store.writeGrantDecision({ ...sample, outcome: 'CHANGES_REQUESTED', note: 'Please clarify the rollout.' }, reviewer)
+    const matchingIds = async (stage: 'applications' | 'shortlist' | 'winners', reviewerId = reviewer) =>
+      (await queries.listReviewGrants({ reviewerId, stage })).rows.map((row) => row.id)
+    expect(await matchingIds('shortlist')).toContain(sample.id)
+    expect(await matchingIds('shortlist', reader)).not.toContain(sample.id)
+    expect(await matchingIds('winners')).not.toContain(sample.id)
+    await expect(store.writeGrantDecision(approval, reviewer)).rejects.toThrow('changed since')
+    const [first, second] = draft.milestones
+    await expect(store.writeGrantSubmission({ ...draft, id: sample.id, funding: [] }, owner)).rejects.toThrow('Choose at least one milestone to fund')
+    await store.writeGrantSubmission({
+      ...draft, id: sample.id,
+      funding: [{ milestoneId: first, amount: '800.25' }, { milestoneId: second, amount: '1200.25' }],
+    }, owner)
+    expect((await grantMilestones(sample.id)).map(({ requestedAmountCents }) => requestedAmountCents)).toEqual([80025, 120025])
+    const current = await queries.getReviewGrant(sample.id)
+    expect(current).toMatchObject({ status: 'SUBMITTED', shortlistedAt: expect.any(Date) })
+    await store.writeGrantDecision({ ...approval, submittedAt: current!.submittedAt!.toISOString() }, reviewer)
+    expect(await matchingIds('shortlist')).not.toContain(sample.id)
+    expect(await matchingIds('winners')).toContain(sample.id)
+    expect(await matchingIds('applications')).toContain(sample.id)
   })
 
   it('seals and audits once, keeps revised drafts private, and rejects stale or self-review', async () => {
@@ -197,13 +435,18 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     await expect(submitWithFunding(draft, reader)).rejects.toThrow('Only project owners and writers')
     expect(await prisma.projectVersion.findUniqueOrThrow({ where: { id: versionId } })).toMatchObject({ note: 'Submitted for a Mini Grant', sealedAt: expect.any(Date) })
     await expect(store.writeGrantDecision({ ...sample, outcome: 'APPROVED', note: 'Own case' }, owner)).rejects.toThrow('your own application')
+    const mark = { ...sample, expectedShortlistedAt: null, shortlisted: true }
+    await store.writeGrantShortlist(mark, reviewer)
     await store.writeGrantDecision({ ...sample, outcome: 'CHANGES_REQUESTED', note: 'Please clarify deployment.' }, reviewer)
+    expect(await queries.getReviewGrant(id)).toMatchObject({ shortlistedAt: expect.any(Date) })
     await store.writeGrantDraft({ ...draft, id, answers: { ...answers, fit: 'A revised answer' } }, owner)
     expect((await queries.getReviewGrant(id))?.answers.fit).toBe('')
     expect((await queries.getApplicantGrant(owner, id))?.answers.fit).toBe('A revised answer')
     await submitWithFunding({ ...draft, id, answers: { ...answers, fit: 'A revised answer' } }, owner)
     await expect(store.writeGrantDecision({ ...sample, outcome: 'APPROVED', note: 'Old submission' }, reviewer)).rejects.toThrow('changed since')
     const fresh = await queries.getReviewGrant(id)
+    expect(fresh?.shortlistedAt).toBeInstanceOf(Date)
+    await expect(store.writeGrantShortlist(mark, reviewer)).rejects.toThrow('changed since')
     expect(fresh?.answers.fit).toBe('A revised answer')
     expect(fresh?.projectVersionId).toBe(versionId)
     expect(await prisma.auditLog.count({ where: { action: 'grants.seal_project_version', entityId: versionId } })).toBe(1)
@@ -241,7 +484,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     await expect(submitWithFunding({ ...draft, projectId: other, id: partial, milestones: [bare.id] }, owner)).rejects.toThrow('was dropped')
   })
 
-  it('approves directly, verifies project evidence per milestone and audits only structured outcomes', async () => {
+  it('approves shortlisted applications, verifies project evidence per milestone and audits only structured outcomes', async () => {
     const sample = await submitted()
     const { id } = sample
     const m = (await grantMilestones(id)).map(({ id }) => id)
@@ -249,6 +492,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
       store.writeGrantDeliveryReview({ id, milestoneId, evidenceId, outcome, note: 'Private milestone note' }, reviewer)
     const early = await addEvidence(m[0]!)
     await expect(review(m[0]!, early.id, 'VERIFIED')).rejects.toThrow('changed since')
+    await store.writeGrantShortlist({ ...sample, expectedShortlistedAt: null, shortlisted: true }, reviewer)
     await store.writeGrantDecision({ ...sample, outcome: 'APPROVED', note: 'Private decision note' }, reviewer)
     const returned = await addEvidence(m[1]!)
     await review(m[0]!, early.id, 'VERIFIED')
@@ -266,7 +510,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     expect((await queries.getApplicantGrant(owner, id))?.milestones[1]?.state).toBe('RETURNED')
     await prisma.projectMilestone.update({ where: { id: projectMilestoneId! }, data: { status: 'done' } })
     const logs = await prisma.auditLog.findMany({ where: { entityId: id } })
-    expect(logs.map((log) => log.action).toSorted()).toEqual(['grants.decide', 'grants.review_delivery', 'grants.review_delivery', 'grants.save_draft', 'grants.submit'])
+    expect(logs.map((log) => log.action).toSorted()).toEqual(['grants.decide', 'grants.review_delivery', 'grants.review_delivery', 'grants.save_draft', 'grants.shortlist', 'grants.submit'])
     expect(logs.find((log) => log.action === 'grants.decide')?.after).toMatchObject({ outcome: 'APPROVED', amountCents: 200050, decisionId: expect.any(String) })
     expect(JSON.stringify(logs)).not.toMatch(/Private|private_handle|private-evidence/)
   })
@@ -277,6 +521,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     const reviewerToDelete = prefix + '-temporary-reviewer'
     await prisma.user.create({ data: { id: reviewerToDelete, name: 'Temporary Grants reviewer', email: reviewerToDelete + '@example.test' } })
     try {
+      await store.writeGrantShortlist({ ...sample, expectedShortlistedAt: null, shortlisted: true }, reviewerToDelete)
       await store.writeGrantDecision({ ...sample, outcome: 'APPROVED', note: 'Approved', internalNote: 'Staff-only decision remark' }, reviewerToDelete)
       const [milestone] = await grantMilestones(id)
       const evidence = await addEvidence(milestone!.id)
@@ -307,6 +552,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     const sample = await submitted()
     const decision = { ...sample, outcome: 'APPROVED', note: 'Approved' } as const
     await expect(store.writeGrantDecision(decision, reader)).rejects.toThrow('cannot review')
+    await store.writeGrantShortlist({ ...sample, expectedShortlistedAt: null, shortlisted: true }, reviewer)
     await store.writeGrantDecision(decision, reviewer)
     const [milestone] = await grantMilestones(sample.id)
     const evidence = await addEvidence(milestone!.id)
@@ -366,6 +612,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     await store.writeGrantDraft({ ...draft, projectId: await extraProject(), milestones: [] }, owner)
     await submitted(await extraProject())
     const approved = await submitted()
+    await store.writeGrantShortlist({ ...approved, expectedShortlistedAt: null, shortlisted: true }, reviewer)
     await store.writeGrantDecision({ ...approved, outcome: 'APPROVED', note: 'Approved' }, reviewer)
     const [milestone] = await grantMilestones(approved.id)
     await addEvidence(milestone!.id)
@@ -394,17 +641,25 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
   })
 
   it('sends a newer project version to an application in review', async () => {
-    const sample = await submitted()
+    const batch = await createBatch('Version', '2027-04-01', '2027-06-30')
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-06-30T23:59:59.999Z'))
+    const sample = await submitted().finally(() => clock.mockRestore())
     const { id } = sample
+    const mark = { ...sample, expectedShortlistedAt: null, shortlisted: true }
+    await store.writeGrantShortlist(mark, reviewer)
     await expect(store.writeGrantVersionUpdate(id, owner)).rejects.toThrow('has not changed')
     const newer = `${versionId}-update`
     const { _max } = await prisma.projectVersion.aggregate({ where: { projectId }, _max: { number: true } })
     await prisma.projectVersion.create({ data: { id: newer, projectId, number: (_max.number ?? 1) + 1, name: 'Updated project', shortDescription: 'Sample', fullDescription: 'Updated' } })
     await prisma.project.update({ where: { id: projectId }, data: { currentVersionId: newer } })
+    const updateClock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-07-01T00:00:00.000Z'))
     try {
       await expect(store.writeGrantVersionUpdate(id, reader)).rejects.toThrow('Application not found')
       await store.writeGrantVersionUpdate(id, owner)
-      expect(await prisma.grantApplication.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'SUBMITTED', projectVersionId: newer })
+      expect(await prisma.grantApplication.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        status: 'SUBMITTED', projectVersionId: newer, reviewBatchId: batch.id,
+        submittedAt: new Date('2027-07-01T00:00:00.000Z'), shortlistedAt: expect.any(Date),
+      })
       expect(await prisma.projectVersion.findUniqueOrThrow({ where: { id: newer } })).toMatchObject({ note: 'Submitted for a Mini Grant', sealedAt: expect.any(Date) })
       expect(await prisma.projectActivity.findMany({ where: { targetId: id, program: 'grants' } })).toEqual(expect.arrayContaining([
         expect.objectContaining({ event: 'replaced', versionId }),
@@ -412,9 +667,11 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
       ]))
       // A review form still showing the older submission is refused.
       await expect(store.writeGrantDecision({ ...sample, outcome: 'APPROVED', note: 'Stale' }, reviewer)).rejects.toThrow('changed since')
+      await expect(store.writeGrantShortlist(mark, reviewer)).rejects.toThrow('changed since')
       expect(await queries.getReviewGrant(id)).toMatchObject({ submittedProject: { id: newer, name: 'Updated project' } })
       expect(await queries.getApplicantGrant(owner, id)).toMatchObject({ submittedVersionNumber: (_max.number ?? 1) + 1, currentVersion: { id: newer } })
     } finally {
+      updateClock.mockRestore()
       await prisma.project.update({ where: { id: projectId }, data: { currentVersionId: versionId } })
     }
   })

@@ -29,6 +29,10 @@ model GrantApplication {
   status           GrantStatus     @default(DRAFT)
   answers          Json
   submittedAt      DateTime?
+  reviewBatchId    String?
+  reviewBatch      GrantReviewBatch? @relation(fields: [reviewBatchId], references: [id], onDelete: Restrict)
+  /// Staff-only mark that persists through clarification and version updates.
+  shortlistedAt    DateTime?
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
   milestones       GrantMilestone[]
@@ -37,9 +41,22 @@ model GrantApplication {
   @@index([applicantId, updatedAt])
   @@index([status, submittedAt])
   @@index([submittedAt])
+  @@index([reviewBatchId, submittedAt(sort: Desc)])
   @@index([projectId])
   @@index([projectVersionId])
   @@map("grant_applications")
+}
+
+/// Staff-only intake window. startsAt is included and endsAt is the exclusive UTC cutoff.
+model GrantReviewBatch {
+  id           String             @id @default(cuid())
+  name         String
+  startsAt     DateTime           @unique
+  endsAt       DateTime
+  updatedAt    DateTime           @updatedAt
+  applications GrantApplication[]
+
+  @@map("grant_review_batches")
 }
 
 /// One of the project's milestones in an application. The text columns hold the terms as last saved (frozen once

@@ -6,4 +6,5 @@ export const grantPermissions = {
     label: 'Review Mini Grants applications and milestones',
     sensitive: 'Sees private applications and records award decisions',
   },
+  'grants.manage': { group: 'grants', label: 'Manage Mini Grants review batches' },
 } satisfies Record<string, PermissionDef>
