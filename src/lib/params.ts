@@ -30,8 +30,8 @@ export function withFrom(href: string, params: Record<string, string | undefined
   return qs ? `${href}?from=${encodeURIComponent(`?${qs}`)}` : href
 }
 
-/** Reads `?from=` on a detail page: only a query string (starts with `?`, max 500 chars), never a path - append it to the list's own path. */
-export function fromParam(v: Param): string {
+/** Reads a bounded `?from=` query string for appending to the list's own path. */
+export function fromParam(v: Param, max = 500): string {
   const s = Array.isArray(v) ? v[0] : v
-  return s && s.startsWith('?') && s.length <= 500 ? s : ''
+  return s && s.startsWith('?') && s.length <= max ? s : ''
 }

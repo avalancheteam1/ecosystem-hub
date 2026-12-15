@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { grantExternalHref } from '@/app/(site)/grants/_lib/links'
 import * as grantRules from '@/app/(site)/grants/_lib/rules'
-import { grantReviewParams, grantXHref } from '@/app/(site)/grants/_lib/review'
+import { grantBatchDays, grantBatchWindow, grantReviewBatchOption, grantReviewFrom, grantReviewParams, grantXHref, UNASSIGNED_GRANT_BATCH_OPTION } from '@/app/(site)/grants/_lib/review'
+import { fromParam, withFrom } from '@/lib/params'
+
+const firstBatchId = 'c000000000000000000000001'
+const secondBatchId = 'c000000000000000000000002'
 
 describe('grant review display rules', () => {
   it('recuses the applicant and every current project member, but not another reviewer', () => {
@@ -26,7 +30,39 @@ describe('grant review display rules', () => {
   })
 
   it('parses review list context', () => {
-    expect(grantReviewParams({ q: [' Project & name ', 'ignore'], status: 'SUBMITTED', page: '2' })).toEqual({ q: 'Project & name', status: 'SUBMITTED', page: 2 })
-    expect(grantReviewParams({ status: 'DRAFT', page: 'invalid' })).toEqual({ q: undefined, status: undefined, page: 1 })
+    expect(grantReviewParams({ stage: 'shortlist', q: 'match', status: 'APPROVED', batch: secondBatchId })).toEqual({ stage: 'shortlist', q: 'match', status: undefined, page: 1, batch: secondBatchId })
+    expect(grantReviewParams({ stage: ['winners', 'shortlist'] }).stage).toBe('winners')
+    expect(grantReviewParams({ stage: 'unknown' }).stage).toBe('applications')
+    expect(grantReviewParams({ q: [' Project & name ', 'ignore'], status: 'SUBMITTED', page: '2', batch: [firstBatchId, secondBatchId] })).toEqual({ stage: 'applications', q: 'Project & name', status: 'SUBMITTED', page: 2, batch: firstBatchId })
+    expect(grantReviewParams({ status: 'DRAFT', page: 'invalid' })).toEqual({ stage: 'applications', q: undefined, status: undefined, page: 1 })
+    expect(grantReviewParams({ batch: 'unassigned' }).batch).toBe('unassigned')
+    for (const batch of ['2027-Q2', 'Q1 2027', 'c123']) {
+      expect(grantReviewParams({ batch }).batch).toBeUndefined()
+    }
+  })
+
+  it('includes the final UTC day, including leap day, and displays the same days on edit', () => {
+    const window = grantBatchWindow('2028-02-29', '2028-02-29')
+    expect(window).toEqual({ startsAt: new Date('2028-02-29T00:00:00Z'), endsAt: new Date('2028-03-01T00:00:00Z') })
+    expect(grantBatchDays(window)).toEqual({ firstDay: '2028-02-29', lastDay: '2028-02-29' })
+    expect(grantReviewBatchOption({ id: 'a', name: 'Unassigned', ...window }).label)
+      .toBe('Unassigned (29 Feb 2028 to 29 Feb 2028 UTC)')
+    expect(grantReviewBatchOption({ id: 'b', name: 'Unassigned', ...grantBatchWindow('2028-03-01', '2028-03-02') }).label)
+      .toBe('Unassigned (1 Mar 2028 to 2 Mar 2028 UTC)')
+    expect(UNASSIGNED_GRANT_BATCH_OPTION).toBe('Unassigned (no batch)')
+  })
+
+  it('round-trips full-length multibyte searches with review filters', () => {
+    const filters = { q: '界'.repeat(100), status: 'SUBMITTED', batch: secondBatchId, page: '10000' }
+    const detailHref = withFrom('/admin/grants/applications/sample', filters)
+    const from = new URL(detailHref, 'https://hub.example').searchParams.get('from')!
+    expect(fromParam(from)).toBe('')
+    expect(grantReviewFrom(from)).toBe(from)
+    expect(grantReviewParams(Object.fromEntries(new URLSearchParams(grantReviewFrom(from))))).toEqual({
+      ...filters, stage: 'applications', page: 10_000,
+    })
+    expect(grantReviewFrom([from, '?q=other'])).toBe(from)
+    expect(grantReviewFrom('/admin')).toBe('')
+    expect(grantReviewFrom('?' + 'a'.repeat(1024))).toBe('')
   })
 })

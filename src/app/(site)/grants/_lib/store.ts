@@ -7,8 +7,10 @@ import { canReviewGrantProject } from './queries'
 import { prisma } from '@/lib/db'
 import { PROJECT_PROGRAMS, recordProjectActivity, type ProjectActivityEvent } from '@/lib/project-activity'
 import { recordMilestoneDelivery } from '@/lib/project-milestones'
+import { currentGrantShortlist, grantBatchWindow } from './review'
+import { findGrantBatchForSubmission, lockGrantBatchWindows } from './review-batches'
 import { canEditGrant, canFundGrantMilestone, canReviewGrant, canReviewGrantMilestoneDelivery, canUpdateGrantVersion, canWithdrawGrant, GRANT_SEAL_NOTE, grantMilestoneState, OPEN_GRANT_STATUSES } from './rules'
-import { completeGrantSchema, draftAnswersSchema, grantAmountCents, type GrantAnswers, type MilestoneFunding, type decideGrantSchema, type grantProjectMilestoneSchema, type reviewDeliverySchema, type saveGrantDraftSchema } from './schemas'
+import { completeGrantSchema, draftAnswersSchema, grantAmountCents, type GrantAnswers, type MilestoneFunding, type decideGrantSchema, type grantProjectMilestoneSchema, type grantShortlistSchema, type grantReviewBatchSchema, type moveGrantBatchSchema, type reviewDeliverySchema, type saveGrantDraftSchema } from './schemas'
 import type { z } from 'zod'
 
 type Tx = Prisma.TransactionClient
@@ -182,8 +184,12 @@ export async function writeGrantSubmission(input: z.infer<typeof saveGrantDraftS
   return grantTransaction(async (tx, audits) => {
     const { grant, versionId, milestones } = await saveApplication(tx, { ...input, ...parsed.data }, actorId, true)
     const { id } = grant
+    if (!grant.submittedAt) await lockGrantBatchWindows(tx)
     const { now, sealed } = await pinVersion(tx, grant, versionId, actorId, audits)
-    const updated = await tx.grantApplication.update({ where: { id }, data: { status: 'SUBMITTED', submittedAt: now, projectVersionId: versionId } })
+    const reviewBatchId = grant.submittedAt ? grant.reviewBatchId : await findGrantBatchForSubmission(tx, now)
+    const updated = await tx.grantApplication.update({ where: { id }, data: {
+      status: 'SUBMITTED', submittedAt: now, projectVersionId: versionId, reviewBatchId,
+    } })
     if (grant.projectVersionId && grant.projectVersionId !== versionId) await activity(tx, grant, actorId, 'replaced')
     await activity(tx, updated, actorId, 'submitted')
     const funding = milestones.flatMap(({ projectMilestoneId, requestedAmountCents }) =>
@@ -201,7 +207,9 @@ export function writeGrantVersionUpdate(id: string, actorId: string) {
     const versionId = await editableProject(tx, grant.projectId, actorId)
     if (versionId === grant.projectVersionId) throw new ActionError('Your project has not changed since you submitted it')
     const { now, sealed } = await pinVersion(tx, grant, versionId, actorId, audits)
-    const updated = await tx.grantApplication.update({ where: { id }, data: { submittedAt: now, projectVersionId: versionId } })
+    const updated = await tx.grantApplication.update({ where: { id }, data: {
+      submittedAt: now, projectVersionId: versionId,
+    } })
     await activity(tx, grant, actorId, 'replaced')
     await activity(tx, updated, actorId, 'submitted')
     audits.push(audit(actorId, 'update_version', id, { projectVersionId: versionId, replacedVersionId: grant.projectVersionId, sealed }))
@@ -213,9 +221,29 @@ export function writeGrantWithdrawal(id: string, actorId: string) {
   return grantTransaction(async (tx, audits) => {
     const grant = await lockApplication(tx, id, actorId)
     if (!canWithdrawGrant(grant.status)) throw new ActionError('This application cannot be withdrawn')
-    await tx.grantApplication.update({ where: { id }, data: { status: 'WITHDRAWN' } })
+    await tx.grantApplication.update({ where: { id }, data: { status: 'WITHDRAWN', shortlistedAt: null } })
     await activity(tx, grant, actorId, 'withdrawn')
     audits.push(audit(actorId, 'withdraw', id, { status: 'WITHDRAWN', projectVersionId: grant.projectVersionId }))
+    return { id }
+  })
+}
+
+export function writeGrantShortlist(input: z.infer<typeof grantShortlistSchema>, actorId: string) {
+  return grantTransaction(async (tx, audits) => {
+    const { id, submittedAt, expectedShortlistedAt, shortlisted } = input
+    const grant = await lockApplication(tx, id)
+    await requireIndependentReviewer(tx, grant, actorId)
+    if (!canReviewGrant(grant.status) || grant.submittedAt?.toISOString() !== submittedAt) throw new ActionError(STALE)
+    const shortlistedAt = currentGrantShortlist(grant)
+    if (Boolean(shortlistedAt) === shortlisted) return { id }
+    if ((shortlistedAt?.toISOString() ?? null) !== expectedShortlistedAt) throw new ActionError(STALE)
+
+    // The applicant's list displays and sorts by updatedAt. A private action must leave it alone.
+    await tx.grantApplication.update({
+      where: { id },
+      data: { shortlistedAt: shortlisted ? new Date() : null, updatedAt: grant.updatedAt },
+    })
+    audits.push(audit(actorId, 'shortlist', id, { shortlisted }))
     return { id }
   })
 }
@@ -226,10 +254,54 @@ export function writeGrantDecision(input: z.infer<typeof decideGrantSchema>, act
     const grant = await lockApplication(tx, id)
     await requireIndependentReviewer(tx, grant, actorId)
     if (!canReviewGrant(grant.status) || grant.submittedAt?.toISOString() !== input.submittedAt) throw new ActionError(STALE)
+    if (outcome === 'APPROVED' && !currentGrantShortlist(grant)) throw new ActionError('Shortlist this application before approving it.')
     const decision = await tx.grantDecision.create({ data: { applicationId: id, outcome, note, internalNote: internalNote || null, reviewerId: actorId } })
-    await tx.grantApplication.update({ where: { id }, data: { status: outcome } })
+    await tx.grantApplication.update({ where: { id }, data: { status: outcome, ...(outcome !== 'CHANGES_REQUESTED' && { shortlistedAt: null }) } })
     await activity(tx, grant, actorId, outcome === 'APPROVED' ? 'grant_approved' : outcome === 'REJECTED' ? 'rejected' : 'changes_requested')
     audits.push(audit(actorId, 'decide', id, { outcome, decisionId: decision.id, amountCents: amountCents(draftAnswersSchema.parse(grant.answers)) }))
+    return { id }
+  })
+}
+
+export function writeGrantReviewBatch(input: z.infer<typeof grantReviewBatchSchema>, actorId: string) {
+  return grantTransaction(async (tx, audits) => {
+    await lockGrantBatchWindows(tx)
+    const { name, existing, firstDay, lastDay } = input
+    const { startsAt, endsAt } = grantBatchWindow(firstDay, lastDay)
+    if (existing) {
+      const current = await tx.grantReviewBatch.findUnique({ where: { id: existing.id }, select: { updatedAt: true } })
+      if (!current || current.updatedAt.toISOString() !== existing.updatedAt) throw new ActionError('This batch changed. Reload the page before trying again.')
+    }
+    const overlap = await tx.grantReviewBatch.findFirst({
+      where: { ...(existing && { id: { not: existing.id } }), startsAt: { lt: endsAt }, endsAt: { gt: startsAt } },
+      select: { id: true },
+    })
+    if (overlap) throw new ActionError('These intake dates overlap another batch')
+    const data = { name, startsAt, endsAt }
+    const { id } = existing
+      ? await tx.grantReviewBatch.update({
+        where: { id: existing.id },
+        data: { ...data, updatedAt: new Date(Math.max(Date.now(), Date.parse(existing.updatedAt) + 1)) },
+      })
+      : await tx.grantReviewBatch.create({ data })
+    audits.push(audit(actorId, existing ? 'edit_batch' : 'create_batch', id, { firstDay, lastDay }, 'GrantReviewBatch'))
+    return { id }
+  })
+}
+
+export function writeGrantBatchMove(input: z.infer<typeof moveGrantBatchSchema>, actorId: string) {
+  return grantTransaction(async (tx, audits) => {
+    const { id, batchId, expectedBatchId } = input
+    const grant = await lockApplication(tx, id)
+    if (grant.status === 'DRAFT' || !grant.submittedAt) throw new ForbiddenError('Application not found')
+    await requireIndependentReviewer(tx, grant, actorId)
+    if (grant.reviewBatchId === batchId) return { id }
+    if (grant.reviewBatchId !== expectedBatchId) throw new ActionError('The application’s batch changed. Reload the page before trying again.')
+    if (batchId && !await tx.grantReviewBatch.findUnique({ where: { id: batchId }, select: { id: true } })) {
+      throw new ActionError('Choose an existing review batch')
+    }
+    await tx.grantApplication.update({ where: { id }, data: { reviewBatchId: batchId, updatedAt: grant.updatedAt } })
+    audits.push(audit(actorId, 'move_batch', id, { previousBatchId: grant.reviewBatchId, batchId }))
     return { id }
   })
 }

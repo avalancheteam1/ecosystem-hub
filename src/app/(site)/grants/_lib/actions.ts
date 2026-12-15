@@ -2,9 +2,11 @@
 
 import { revalidatePath } from 'next/cache'
 import { action } from '@/lib/action'
+import { ForbiddenError } from '@/lib/action-error'
+import { can } from '@/lib/permissions'
 import { requireFlag } from '@/lib/flag-store'
-import { decideGrantSchema, grantIdSchema, grantProjectMilestoneSchema, reviewDeliverySchema, saveGrantDraftSchema } from './schemas'
-import { writeGrantDecision, writeGrantProjectMilestone, writeGrantDeliveryReview, writeGrantDraft, writeGrantSubmission, writeGrantVersionUpdate, writeGrantWithdrawal } from './store'
+import { decideGrantSchema, grantReviewBatchSchema, moveGrantBatchSchema, grantIdSchema, grantProjectMilestoneSchema, grantShortlistSchema, reviewDeliverySchema, saveGrantDraftSchema } from './schemas'
+import { writeGrantBatchMove, writeGrantReviewBatch, writeGrantDecision, writeGrantProjectMilestone, writeGrantDeliveryReview, writeGrantDraft, writeGrantShortlist, writeGrantSubmission, writeGrantVersionUpdate, writeGrantWithdrawal } from './store'
 
 function refresh(result: { id: string }) {
   revalidatePath('/grants/applications')
@@ -21,7 +23,9 @@ export const saveGrantDraft = action({ schema: saveGrantDraftSchema, permission:
 
 export const submitGrant = action({ schema: saveGrantDraftSchema, permission: 'user' }, async (input, user) => {
   await requireFlag('grants')
-  return refresh(await writeGrantSubmission(input, user.id))
+  const result = await writeGrantSubmission(input, user.id)
+  revalidatePath('/admin/grants/batches')
+  return refresh(result)
 })
 
 export const saveGrantProjectMilestone = action({ schema: grantProjectMilestoneSchema, permission: 'user' }, async (input, user) => {
@@ -46,7 +50,34 @@ export const decideGrant = action({ schema: decideGrantSchema, permission: 'gran
   return refresh(await writeGrantDecision(input, user.id))
 })
 
+export const setGrantShortlist = action({ schema: grantShortlistSchema, permission: 'grants.review' }, async (input, user) => {
+  await requireFlag('grants')
+  const { id } = await writeGrantShortlist(input, user.id)
+  revalidatePath('/admin/grants')
+  revalidatePath(`/admin/grants/applications/${id}`)
+  return { id }
+})
+
 export const reviewGrantDelivery = action({ schema: reviewDeliverySchema, permission: 'grants.review' }, async (input, user) => {
   await requireFlag('grants')
   return refresh(await writeGrantDeliveryReview(input, user.id))
+})
+
+export const saveGrantReviewBatch = action({ schema: grantReviewBatchSchema, permission: 'grants.manage' }, async (input, user) => {
+  await requireFlag('grants')
+  const result = await writeGrantReviewBatch(input, user.id)
+  revalidatePath('/admin/grants')
+  revalidatePath('/admin/grants/batches')
+  revalidatePath('/admin/grants/applications/[id]', 'page')
+  return result
+})
+
+export const moveGrantReviewBatch = action({ schema: moveGrantBatchSchema, permission: 'grants.manage' }, async (input, user) => {
+  await requireFlag('grants')
+  if (!can(user, 'grants.review')) throw new ForbiddenError('Review access is required to move applications')
+  const result = await writeGrantBatchMove(input, user.id)
+  revalidatePath('/admin/grants')
+  revalidatePath('/admin/grants/batches')
+  revalidatePath(`/admin/grants/applications/${result.id}`)
+  return result
 })
