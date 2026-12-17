@@ -1,0 +1,10 @@
+/// Latest health check requested by a super admin and run by the worker.
+model InferenceWorkerCheck {
+  id          String    @id
+  requestedAt DateTime
+  finishedAt  DateTime?
+  status      String
+  zdrFingerprint String?
+
+  @@map("inference_worker_checks")
+}

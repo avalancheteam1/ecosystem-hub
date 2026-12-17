@@ -60,6 +60,7 @@ model GrantApplication {
   milestones       GrantMilestone[]
   decisions        GrantDecision[]
   impactMeasures   GrantImpactMeasure[]
+  aiReviews        GrantAiReview[]
 
   @@index([applicantId, updatedAt])
   @@index([status, submittedAt])
@@ -220,4 +221,32 @@ model GrantImpactReview {
 
   @@index([reviewerId])
   @@map("grant_impact_reviews")
+}
+
+/// Shared pause switch and UTC attempt budget. Locked while reserving a worker attempt.
+model GrantAiReviewSettings {
+  id       String    @id
+  enabled  Boolean   @default(false)
+  usageDay DateTime? @db.Date
+  attempts Int       @default(0)
+
+  @@map("grant_ai_review_settings")
+}
+
+/// One assessment per submitted revision. A different submittedAt supersedes it.
+model GrantAiReview {
+  applicationId  String
+  application    GrantApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  submittedAt    DateTime
+  status         String           @default("queued")
+  attempts       Int              @default(0)
+  nextAttemptAt  DateTime         @default(now())
+  assessment     Json?
+  sourceFindings Json?
+  rubricVersion  String?
+  model          String?
+
+  @@id([applicationId, submittedAt])
+  @@index([status, nextAttemptAt])
+  @@map("grant_ai_reviews")
 }

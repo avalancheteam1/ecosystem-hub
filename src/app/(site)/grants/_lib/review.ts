@@ -10,7 +10,7 @@ export const grantReviewStageLabels: Record<GrantReviewStage, string> = {
   applications: 'Applications', shortlist: 'Shortlist', winners: 'Winners',
 }
 
-export type ReviewParams = Partial<Record<'stage' | 'status' | 'q' | 'page' | 'batch', string | string[]>>
+export type ReviewParams = Partial<Record<'stage' | 'status' | 'q' | 'page' | 'batch' | 'ai', string | string[]>>
 
 export function grantReviewFrom(value?: string | string[]) {
   // Percent encoding can use nine characters per search code unit, plus the other filters.
@@ -57,6 +57,7 @@ export function grantReviewParams(query: ReviewParams) {
     status: stage === 'applications' ? GRANT_REVIEW_STATUSES.find((status) => status === textParam(query.status)) : undefined,
     q: textParam(query.q),
     page: pageParam(query.page),
+    suggested: stage === 'applications' && textParam(query.ai) === 'suggested',
     batch: batch === UNASSIGNED_GRANT_BATCH || (batch && grantBatchIdPattern.test(batch)) ? batch : undefined,
   }
 }
