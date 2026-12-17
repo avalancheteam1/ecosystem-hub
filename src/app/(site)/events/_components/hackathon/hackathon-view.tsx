@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import type { Event as DbEvent } from '@prisma/client'
-import { ArrowUpRight, ExternalLink, Trophy } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, ExternalLink, Trophy } from 'lucide-react'
 import type { getMySubmissions, listMySharedDrafts, PublicHackathon } from '@/app/(site)/events/_lib/hackathons/queries'
 import { advancedStageIds, pickOpenStage, placeTitle, stageState } from '@/app/(site)/events/_lib/hackathons/rules'
 import { EventCover } from '@/components/event-cover'
@@ -193,6 +193,12 @@ export function HackathonView({ event, h, signedIn, mine, sharedDrafts, share, m
               {h.maxParticipants && <div className="flex justify-between gap-4 py-3"><dt className="meta">Spots</dt><dd className="text-fg-heading">{Math.max(h.maxParticipants - h._count.participants, 0)} of {h.maxParticipants} left</dd></div>}
               {h.termsUrl && <div className="py-3"><a href={h.termsUrl} target="_blank" rel="noreferrer" className="group inline-flex items-center gap-1.5 text-fg-body hover:text-fg-heading">Terms <ExternalLink className="size-3.5" aria-hidden /></a></div>}
             </dl>
+            {h.showBuilderHubLinks && (
+              <Link href="/start" className="group mt-8 flex min-h-11 items-center justify-between gap-3 rounded-lg border border-brand/40 bg-brand/5 px-4 py-3 text-sm text-fg-heading transition-colors hover:border-brand">
+                <span>Builder kit<span className="block text-fg-muted">Faucet, AI agent setup, deploy</span></span>
+                <ArrowRight className="arrow-nudge size-4 shrink-0 text-brand" aria-hidden />
+              </Link>
+            )}
             {linkGroups.map(([title, links]) => (
               <div key={title}>
                 <p className="meta mt-8 border-t border-line pt-3">{title}</p>

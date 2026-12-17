@@ -38,7 +38,7 @@ prisma/schema/<area>.prisma            the area's models (multi-file schema)
 ```
 - **Shared core** - `src/lib/*` (auth, session, permissions, guards, action, audit, db, mailer, api-keys, jobs, logger, monitoring, security-events) and `src/components/{ui,layout}`. Areas import from the core; the core never imports from an area except through the three registries below.
 - **Reads** = Server Components calling `queries.ts`. **Writes** = Server Actions in `actions.ts`, always wrapped in `action()`. `src/app/api/` is only for Better Auth (`api/auth`), `api/health`, the external `api/v1` and future webhooks - don't add internal JSON endpoints for the UI.
-- Never import another area's internals (`_components`, `_lib/queries`, …). If two areas need the same thing, move it to the core in its own PR. Exception: top-level pages that bring areas together (`/`, `/ecosystem`, `/dashboard`) may show an area's public building blocks (its card component, its public list query).
+- Never import another area's internals (`_components`, `_lib/queries`, …). If two areas need the same thing, move it to the core in its own PR. Exception: top-level pages that bring areas together (`/`, `/ecosystem`, `/dashboard`, `/llms.txt`) may show an area's public building blocks (its card component, its public list query).
 
 ### Adding an area - checklist
 1. Routes + private folders as above. Admin pages under `src/app/admin/<area>/`.
@@ -137,6 +137,7 @@ Each area keeps its rules in an `AGENTS.md` next to its code (Claude Code loads 
 - **Tooling** - `src/app/(site)/tooling/AGENTS.md` (builders submit live Developer Tooling projects, `tooling.review` approves sealed versions, `/admin/tooling`)
 - **Profile** - `src/app/(app)/profile/AGENTS.md` (profile fields, `hasCompleteBasicProfile`, `/profile/security`)
 - **Grants** - `src/app/(site)/grants/AGENTS.md` (continuous Mini Grants intake, reviewer decisions, milestone verification)
+- **Start building** - `src/app/(site)/start/AGENTS.md` (`/start` builder kit, `/start.md`, `/start/agent-rules.md`, `/llms.txt`; all from one content file)
 
 ## Conventions
 - **Local working files:** put temporary files, personal notes, generated plans, specs and review reports in `.local/` (gitignored). Configure tools to write there where supported. Reserve `docs/` for maintained, shared documentation.

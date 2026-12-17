@@ -43,7 +43,8 @@ function buildCsp(nonce: string): string {
     "style-src 'self' 'unsafe-inline'",
     `img-src ${IMG_SRC}`,
     "font-src 'self' data:",
-    "connect-src 'self' https://wal.team1.network",
+    // /start pings public Avalanche RPCs from the browser (block height + latency); read-only JSON-RPC, no credentials.
+    "connect-src 'self' https://wal.team1.network https://api.avax.network https://api.avax-test.network https://avalanche-c-chain-rpc.publicnode.com https://avalanche-fuji-c-chain-rpc.publicnode.com https://avalanche.drpc.org https://avalanche-fuji.drpc.org https://1rpc.io",
     // Cloudflare Turnstile (sign-in captcha) and education videos render in iframes.
     'frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com',
     "frame-ancestors 'none'",
