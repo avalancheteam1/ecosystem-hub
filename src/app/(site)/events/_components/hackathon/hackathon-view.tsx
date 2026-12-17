@@ -86,7 +86,7 @@ function TeamLine({ slug, myTeam }: { slug: string; myTeam: MyTeam }) {
       </TeamDialog>
       {myTeam.others > 0 && <>
         <span aria-hidden>·</span>
-        {/* ponytail: the others are only counted; the submit page's project picker is where you choose */}
+        {/* ponytail: the others are only counted and linked to the project list; which one is the team is picked when submitting */}
         <Link href="/projects" className="inline-flex min-h-11 items-center hover:text-fg-heading">+{myTeam.others} other {myTeam.others === 1 ? 'project' : 'projects'}</Link>
       </>}
     </div>

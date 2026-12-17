@@ -129,17 +129,19 @@ export async function getTeamRegistrations(hackathonId: string, projectId: strin
   return { team, registrations: await getRegistrations(hackathonId, team.map((m) => m.userId)) }
 }
 
+/** Open teammate invites, visible only to the project's owner (`viewerId`): no other member sees invited addresses. */
+const openTeamInvitesWhere = (viewerId: string) => ({
+  project: { members: { some: { userId: viewerId, role: 'owner' } } },
+  role: { in: TEAM_ROLES },
+  acceptedAt: null,
+  revokedAt: null,
+  expiresAt: { gt: new Date() },
+})
+
 /** An owner sees only the addresses they invited, never an account or registration looked up by email. */
 export async function listPendingTeamInvites(projectId: string, ownerId: string) {
   return prisma.projectInvite.findMany({
-    where: {
-      projectId,
-      project: { members: { some: { userId: ownerId, role: 'owner' } } },
-      role: { in: TEAM_ROLES },
-      acceptedAt: null,
-      revokedAt: null,
-      expiresAt: { gt: new Date() },
-    },
+    where: { projectId, ...openTeamInvitesWhere(ownerId) },
     orderBy: { createdAt: 'desc' },
     select: { id: true, email: true },
   })
@@ -160,9 +162,8 @@ export async function getMyTeamToForm(hackathonId: string, userId: string, exclu
         slug: true,
         currentVersion: { select: { name: true } },
         members: { where: { role: { in: TEAM_ROLES } }, select: { userId: true, role: true, user: { select: { name: true } } } },
-        // Same rule as listPendingTeamInvites: only the owner sees the addresses they invited.
         invites: {
-          where: { role: { in: TEAM_ROLES }, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() }, project: { members: { some: { userId, role: 'owner' } } } },
+          where: openTeamInvitesWhere(userId),
           orderBy: { createdAt: 'desc' },
           select: { id: true, email: true },
         },

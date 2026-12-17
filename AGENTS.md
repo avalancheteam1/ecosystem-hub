@@ -38,7 +38,7 @@ prisma/schema/<area>.prisma            the area's models (multi-file schema)
 ```
 - **Shared core** - `src/lib/*` (auth, session, permissions, guards, action, audit, db, mailer, api-keys, jobs, logger, monitoring, security-events) and `src/components/{ui,layout}`. Areas import from the core; the core never imports from an area except through the three registries below.
 - **Reads** = Server Components calling `queries.ts`. **Writes** = Server Actions in `actions.ts`, always wrapped in `action()`. `src/app/api/` is only for Better Auth (`api/auth`), `api/health`, the external `api/v1` and future webhooks - don't add internal JSON endpoints for the UI.
-- Never import another area's internals (`_components`, `_lib/queries`, …). If two areas need the same thing, move it to the core in its own PR. Exception: top-level pages that bring areas together (`/`, `/ecosystem`, `/dashboard`, `/llms.txt`) may show an area's public building blocks (its card component, its public list query).
+- Never import another area's internals (`_components`, `_lib/queries`, …). If two areas need the same thing, move it to the core in its own PR. Exception: top-level pages that bring areas together (`/`, `/ecosystem`, `/dashboard`, `/llms.txt`) may show an area's public building blocks (its card component, its public list query). Projects are the shared building block of the programs (hackathons, tooling, grants): their pages may use `ProjectForm` and `InviteForm` from `projects/_components` (see the projects area).
 
 ### Adding an area - checklist
 1. Routes + private folders as above. Admin pages under `src/app/admin/<area>/`.
