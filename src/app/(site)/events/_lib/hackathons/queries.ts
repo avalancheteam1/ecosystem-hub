@@ -125,7 +125,7 @@ export async function getRegistrations(hackathonId: string, userIds: string[]) {
 
 /** A project's hackathon team (readers excluded) with names, and each member's registration - for teamIssues. */
 export async function getTeamRegistrations(hackathonId: string, projectId: string) {
-  const team = (await prisma.projectMember.findMany({ where: { projectId, role: { in: TEAM_ROLES } }, select: { userId: true, user: { select: { name: true } } } })).map((m) => ({ userId: m.userId, name: m.user.name }))
+  const team = (await prisma.projectMember.findMany({ where: { projectId, role: { in: TEAM_ROLES } }, select: { userId: true, role: true, user: { select: { name: true } } } })).map((m) => ({ userId: m.userId, role: m.role, name: m.user.name }))
   return { team, registrations: await getRegistrations(hackathonId, team.map((m) => m.userId)) }
 }
 
@@ -143,6 +143,45 @@ export async function listPendingTeamInvites(projectId: string, ownerId: string)
     orderBy: { createdAt: 'desc' },
     select: { id: true, email: true },
   })
+}
+
+/**
+ * The viewer's team to form here: their most recently updated team project not in `exclude` (already submitted or shared
+ * here), with its team's registrations and open invites (owner only), plus how many other such projects they have.
+ */
+export async function getMyTeamToForm(hackathonId: string, userId: string, exclude: string[]) {
+  const where = { archivedAt: null, id: { notIn: exclude }, members: { some: { userId, role: { in: TEAM_ROLES } } } }
+  const [project, total] = await Promise.all([
+    prisma.project.findFirst({
+      where,
+      orderBy: { updatedAt: 'desc' },
+      select: {
+        id: true,
+        slug: true,
+        currentVersion: { select: { name: true } },
+        members: { where: { role: { in: TEAM_ROLES } }, select: { userId: true, role: true, user: { select: { name: true } } } },
+        // Same rule as listPendingTeamInvites: only the owner sees the addresses they invited.
+        invites: {
+          where: { role: { in: TEAM_ROLES }, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() }, project: { members: { some: { userId, role: 'owner' } } } },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true, email: true },
+        },
+      },
+    }),
+    prisma.project.count({ where }),
+  ])
+  if (!project) return { team: null, others: 0 }
+  const { members, invites, ...rest } = project
+  return {
+    team: {
+      project: rest,
+      team: members.map((m) => ({ userId: m.userId, role: m.role, name: m.user.name })),
+      registrations: await getRegistrations(hackathonId, members.map((m) => m.userId)),
+      pendingInvites: invites,
+      isOwner: members.some((m) => m.userId === userId && m.role === 'owner'),
+    },
+    others: total - 1,
+  }
 }
 
 /** The viewer's team submissions in this hackathon (via project membership, readers excluded), with entries and pinned versions. */

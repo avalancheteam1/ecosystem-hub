@@ -3,7 +3,7 @@ import { cache } from 'react'
 import { DEFAULT_OPTIONAL_PROJECT_FIELDS } from '@/lib/project-requirements'
 import { prisma } from '@/lib/db'
 import { teamActivityView } from '@/lib/project-activity'
-import { activityHref } from './rules'
+import { activityHref, hackathonSlugFromReturn } from './rules'
 import { OPEN_GRANT_STATUSES } from '@/lib/project-milestones'
 
 /** `roles` narrows to projects where I hold one of them, and counts only members holding them. */
@@ -85,7 +85,7 @@ export async function listMyInvites(userId: string) {
 
 /** Read the requirements for a project editor returning to a published hackathon. */
 export async function projectRequirementsForReturn(next: string | null): Promise<readonly string[]> {
-  const slug = next?.match(/^\/events\/([^/?#]+)\/submit(?:[?#]|$)/)?.[1]
+  const slug = hackathonSlugFromReturn(next)
   if (!slug) return DEFAULT_OPTIONAL_PROJECT_FIELDS
   const hackathon = await prisma.hackathon.findFirst({
     where: { status: 'published', event: { slug } },
