@@ -128,13 +128,18 @@ export async function getApplicantGrant(userId: string, id: string) {
   return { ...grant, draftFunding, onTeam, milestones: onTeam ? grant.milestones : grant.milestones.map((m) => ({ ...m, live: null, evidence: [], changed: false })) }
 }
 
-type ReviewScope = { reviewerId: string; stage?: GrantReviewStage; status?: GrantStatus; q?: string; batch?: string }
+type ReviewScope = {
+  reviewerId: string; stage?: GrantReviewStage; status?: GrantStatus; q?: string; batch?: string
+  suggestedRevisions?: { id: string; submittedAt: Date }[]
+}
 
 function independentReviewerWhere(reviewerId: string): Prisma.GrantApplicationWhereInput {
   return { applicantId: { not: reviewerId }, project: { members: { none: { userId: reviewerId } } } }
 }
 
-function reviewWhere({ reviewerId, stage, status, q, batch }: ReviewScope): Prisma.GrantApplicationWhereInput {
+function reviewWhere({ reviewerId, stage, status, q, batch, suggestedRevisions }: ReviewScope): Prisma.GrantApplicationWhereInput {
+  // Prisma can omit an empty nested OR. Keep the empty set even when "next" excludes the current ID.
+  if (suggestedRevisions?.length === 0) return { AND: { id: { in: [] } } }
   const contains = q?.replaceAll('\0', '').replace(/[\\%_]/g, '\\$&')
   const name = contains ? { contains, mode: 'insensitive' as const } : undefined
   return {
@@ -145,6 +150,7 @@ function reviewWhere({ reviewerId, stage, status, q, batch }: ReviewScope): Pris
       shortlistedAt: { not: null },
       ...independentReviewerWhere(reviewerId),
     }),
+    ...(suggestedRevisions && { AND: { status: 'SUBMITTED', ...independentReviewerWhere(reviewerId), OR: suggestedRevisions } }),
     ...(name && { OR: [
       { applicant: { name } },
       { projectVersion: { name } },

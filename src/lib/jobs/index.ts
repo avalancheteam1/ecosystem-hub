@@ -6,6 +6,8 @@ import { safeErrorMessage } from '@/lib/sentry-scrub'
 import { sendSystemAlert } from '@/lib/system-alert'
 import { eventsPortalImportJob } from '@/app/(site)/events/_lib/jobs/events-portal-import'
 import { eventsRefreshJob } from '@/app/(site)/events/_lib/jobs/events-refresh'
+import { grantAiReviewJob } from '@/app/(site)/grants/_lib/jobs/ai-review'
+import { inferenceWorkerCheckJob } from './inference-worker-check'
 import { authCleanupJob } from './auth-cleanup'
 import { chapterGroupsSyncJob } from './chapter-groups-sync'
 
@@ -24,6 +26,8 @@ export interface Job {
   description: string
   /** Cron schedule (UTC), e.g. '0 3 * * *' daily. */
   cron: string
+  /** Optional cheap check for frequent polls that only execute when work is waiting. */
+  isDue?(): Promise<boolean>
   /**
    * Execute and return a summary (stored on the JobRun). A non-empty `failed`
    * array marks the run 'partial'. `data` is a manual trigger's payload (cron
@@ -32,7 +36,7 @@ export interface Job {
   run(data?: Record<string, unknown>): Promise<Record<string, unknown>>
 }
 
-export const JOBS: Job[] = [authCleanupJob, eventsRefreshJob, eventsPortalImportJob, chapterGroupsSyncJob]
+export const JOBS: Job[] = [authCleanupJob, eventsRefreshJob, eventsPortalImportJob, chapterGroupsSyncJob, inferenceWorkerCheckJob, grantAiReviewJob]
 
 /** Run a job wrapped in a JobRun record. Never throws - failures are recorded. */
 export async function executeJob(job: Job, data?: Record<string, unknown>): Promise<void> {
