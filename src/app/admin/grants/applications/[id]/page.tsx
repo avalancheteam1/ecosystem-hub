@@ -7,6 +7,8 @@ import { listGrantReviewBatches } from '@/app/(site)/grants/_lib/review-batches'
 import { GrantDecisionButtons } from '@/app/(site)/grants/_components/case-actions'
 import { GrantCaseDetails, GrantDecisionHistory } from '@/app/(site)/grants/_components/grant-case'
 import { GrantStatusPill } from '@/app/(site)/grants/_components/grant-status'
+import { getCurrentGrantAssessment, grantSuggestedRevisions } from '@/app/(site)/grants/_lib/ai-review-queries'
+import { grantSourceLabels, grantSourceOutcomeLabels } from '@/app/(site)/grants/_lib/ai-source-findings'
 import { canReviewGrantProject, getNextReviewGrant, getReviewGrant } from '@/app/(site)/grants/_lib/queries'
 import { grantReviewBatchOption, grantReviewFrom, grantReviewParams, grantReviewStageLabels } from '@/app/(site)/grants/_lib/review'
 import { canReviewGrant, grantStatusLabels } from '@/app/(site)/grants/_lib/rules'
@@ -25,6 +27,8 @@ import { requirePermission } from '@/lib/guards'
 
 export const metadata: Metadata = { title: 'Review grant application' }
 
+const rubricLabels = { avalancheFit: 'Avalanche fit', impact: 'Impact', progress: 'Progress', delivery: 'Delivery' } as const
+
 export default async function StaffGrantPage({ params, searchParams }: {
   params: Promise<{ id: string }>
   searchParams: Promise<{ from?: string | string[] }>
@@ -42,13 +46,18 @@ export default async function StaffGrantPage({ params, searchParams }: {
   const winnersQuery = new URLSearchParams(fromQuery)
   winnersQuery.set('stage', 'winners')
   winnersQuery.delete('status')
+  winnersQuery.delete('ai')
   winnersQuery.delete('page')
   const latestDecision = grant.decisions[0]
   const next = canAct && grant.submittedAt && latestDecision?.outcome === grant.status
-    ? await getNextReviewGrant({ id, submittedAt: grant.submittedAt, reviewBatch: grant.reviewBatch, reviewerId: reviewer.id, ...context })
+    ? await getNextReviewGrant({
+      id, submittedAt: grant.submittedAt, reviewBatch: grant.reviewBatch, reviewerId: reviewer.id, ...context,
+      suggestedRevisions: context.suggested ? await grantSuggestedRevisions(reviewer.id) : undefined,
+    })
     : null
   const nextHref = next && `/admin/grants/applications/${next.id}${backQuery ? `?from=${encodeURIComponent(backQuery)}` : ''}`
   const reviewAt = canAct && canReviewGrant(grant.status) ? grant.submittedAt : null
+  const ai = reviewAt ? await getCurrentGrantAssessment(id, reviewAt) : null
 
   return (
     <>
@@ -70,6 +79,60 @@ export default async function StaffGrantPage({ params, searchParams }: {
       </SectionCard>
       {/* One column: the admin shell leaves too little width for two. The decision buttons sit above, like on Tooling. */}
       <div className="space-y-5">
+        {ai && (
+          <SectionCard title="AI assessment" description={ai.findings.length > 0
+            ? 'Based on this submitted revision and the source checks shown below.'
+            : 'Based on project evidence from this submitted revision.'}
+            actions={ai.advice.state === 'suggested'
+              ? <StatusPill tone="info">Consider for shortlist</StatusPill>
+              : ai.claimReview && <StatusPill>{ai.advice.state === 'clarification' ? 'Needs clarification' : 'Review manually'}</StatusPill>}>
+            {ai.claimReview && ai.advice.gaps.length > 0 && (
+              <p className="mb-4 text-sm text-fg-muted">{ai.advice.gaps.join(' · ')}</p>
+            )}
+            <dl className="space-y-4 text-sm">
+              {Object.entries(rubricLabels).map(([key, label]) => {
+                const criterion = key as keyof typeof rubricLabels
+                const rating = ai.assessment[criterion]
+                return (
+                  <div key={criterion}>
+                    <dt className="flex items-center gap-2 font-medium">{label}<StatusPill className="capitalize">{rating.rating}</StatusPill></dt>
+                    <dd className="mt-1 break-words text-fg-muted">
+                      <p>{rating.explanation}</p>
+                      {rating.evidenceIds.length > 0 && (
+                        <ul className="mt-1 list-disc space-y-1 pl-5">
+                          {[...new Set(rating.evidenceIds)].map((evidenceId) => {
+                            const evidence = ai.evidence[evidenceId - 1]
+                            return evidence?.criterion === criterion ? <li key={evidenceId}>{evidence.text}</li> : null
+                          })}
+                        </ul>
+                      )}
+                    </dd>
+                  </div>
+                )
+              })}
+            </dl>
+            {ai.findings.length > 0 && (
+              <div className="mt-5 border-t border-line pt-4">
+                <h3 className="font-medium">External evidence</h3>
+                <ul className="mt-2 divide-y divide-line text-sm">
+                  {ai.findings.map(({ source, href, outcome, checkedAt, block, blob, release, sample }) => (
+                    <li key={source + href} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                      <div>
+                        <a className="inline-flex min-h-11 items-center gap-1 underline underline-offset-4" href={href} target="_blank" rel="noopener noreferrer">
+                          {grantSourceLabels[source]} <span className="sr-only">(opens in a new tab)</span>
+                        </a>
+                        <p className="text-xs text-fg-muted"><time dateTime={checkedAt}>{formatUtc(new Date(checkedAt))}</time>{block && ` · Block ${Number(block).toLocaleString('en-US')}`}{blob && ` · README ${blob.slice(0, 7)}`}</p>
+                        {release && <p className="text-xs text-fg-muted">Published release found</p>}
+                        {sample && <p className="text-xs text-fg-muted">{sample.distinctCallers} distinct direct {sample.distinctCallers === 1 ? 'caller' : 'callers'} in {sample.transactions} sampled {sample.transactions === 1 ? 'transaction' : 'transactions'}</p>}
+                      </div>
+                      <StatusPill>{grantSourceOutcomeLabels[outcome]}</StatusPill>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </SectionCard>
+        )}
         <SectionCard title="Team" description="Current project members.">
           <ul className="flex flex-wrap gap-2">
             {grant.team.map((member) => (

@@ -30,11 +30,11 @@ describe('grant review display rules', () => {
   })
 
   it('parses review list context', () => {
-    expect(grantReviewParams({ stage: 'shortlist', q: 'match', status: 'APPROVED', batch: secondBatchId })).toEqual({ stage: 'shortlist', q: 'match', status: undefined, page: 1, batch: secondBatchId })
+    expect(grantReviewParams({ stage: 'shortlist', q: 'match', ai: 'suggested', status: 'APPROVED', batch: secondBatchId })).toEqual({ suggested: false, stage: 'shortlist', q: 'match', status: undefined, page: 1, batch: secondBatchId })
     expect(grantReviewParams({ stage: ['winners', 'shortlist'] }).stage).toBe('winners')
     expect(grantReviewParams({ stage: 'unknown' }).stage).toBe('applications')
-    expect(grantReviewParams({ q: [' Project & name ', 'ignore'], status: 'SUBMITTED', page: '2', batch: [firstBatchId, secondBatchId] })).toEqual({ stage: 'applications', q: 'Project & name', status: 'SUBMITTED', page: 2, batch: firstBatchId })
-    expect(grantReviewParams({ status: 'DRAFT', page: 'invalid' })).toEqual({ stage: 'applications', q: undefined, status: undefined, page: 1 })
+    expect(grantReviewParams({ q: [' Project & name ', 'ignore'], status: 'SUBMITTED', page: '2', ai: 'suggested', batch: [firstBatchId, secondBatchId] })).toEqual({ suggested: true, stage: 'applications', q: 'Project & name', status: 'SUBMITTED', page: 2, batch: firstBatchId })
+    expect(grantReviewParams({ status: 'DRAFT', page: 'invalid' })).toEqual({ suggested: false, stage: 'applications', q: undefined, status: undefined, page: 1 })
     expect(grantReviewParams({ batch: 'unassigned' }).batch).toBe('unassigned')
     for (const batch of ['2027-Q2', 'Q1 2027', 'c123']) {
       expect(grantReviewParams({ batch }).batch).toBeUndefined()
@@ -59,7 +59,7 @@ describe('grant review display rules', () => {
     expect(fromParam(from)).toBe('')
     expect(grantReviewFrom(from)).toBe(from)
     expect(grantReviewParams(Object.fromEntries(new URLSearchParams(grantReviewFrom(from))))).toEqual({
-      ...filters, stage: 'applications', page: 10_000,
+      ...filters, suggested: false, stage: 'applications', page: 10_000,
     })
     expect(grantReviewFrom([from, '?q=other'])).toBe(from)
     expect(grantReviewFrom('/admin')).toBe('')
