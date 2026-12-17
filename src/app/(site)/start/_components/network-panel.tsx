@@ -12,10 +12,14 @@ import { AvalancheLogo } from './avalanche-logo'
 import { Copyable } from './copyable'
 import { AddNetworkButton } from './wallet-buttons'
 
-type Probe = { block: number; ms: number } | 'down' | undefined
+/** undefined = not checked yet (third-party RPCs wait for "Check status"). */
+type Probe = { block: number; ms: number } | 'down' | 'checking' | undefined
+
+/** Only Avalanche's own RPCs are checked on load; third-party hosts get the visitor's IP only when they press "Check status". */
+const isOfficial = (r: Rpc) => /\.avax(-test)?\.network$/.test(new URL(r.http).hostname)
 
 /** eth_blockNumber from the browser: block height + round trip. The hosts are allowed in connect-src (src/proxy.ts). */
-async function probe(url: string): Promise<Probe> {
+async function probe(url: string): Promise<Exclude<Probe, 'checking' | undefined>> {
   const t = performance.now()
   try {
     const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }), signal: AbortSignal.timeout(6000) })
@@ -33,28 +37,32 @@ const SHOWN = 2
 const ext = { target: '_blank', rel: 'noopener noreferrer' } as const
 
 function RpcRow({ rpc: r, probe: p }: { rpc: Rpc; probe: Probe }) {
-  const tone = p === undefined ? null : latencyTone(p === 'down' ? null : p.ms)
+  const done = p !== undefined && p !== 'checking'
+  const tone = done ? latencyTone(p === 'down' ? null : p.ms) : null
+  const dot = tone ? TONE[tone] : p === 'checking' ? 'animate-pulse bg-fg-faint' : 'bg-fg-faint/40'
   return (
     <li className="grid grid-cols-[1fr_auto] items-center gap-x-4 px-5 py-2.5 sm:grid-cols-[1fr_7rem_5rem_auto]">
       <div className="col-span-2 min-w-0 sm:col-span-1">
         <p className="text-xs text-fg-muted">{r.provider}</p>
         <Copyable value={r.http} label={`${r.provider} RPC`} />
       </div>
-      <span className="font-mono text-xs text-fg-body tabular-nums sm:text-sm">{p === undefined ? 'checking…' : p === 'down' ? 'not reachable' : num.format(p.block)}</span>
+      <span className="font-mono text-xs text-fg-body tabular-nums sm:text-sm">{p === undefined ? 'not checked' : p === 'checking' ? 'checking…' : p === 'down' ? 'not reachable' : num.format(p.block)}</span>
       <span className="flex items-center justify-end gap-2 font-mono text-xs text-fg-body tabular-nums sm:text-sm">
-        {p && p !== 'down' && `${p.ms} ms`}
-        <span aria-hidden className={cn('size-2 rounded-full sm:hidden', tone ? TONE[tone] : 'animate-pulse bg-fg-faint')} />
+        {done && p !== 'down' && `${p.ms} ms`}
+        <span aria-hidden className={cn('size-2 rounded-full sm:hidden', dot)} />
       </span>
-      <span aria-hidden className={cn('hidden size-2 rounded-full sm:block', tone ? TONE[tone] : 'animate-pulse bg-fg-faint')} />
+      <span aria-hidden className={cn('hidden size-2 rounded-full sm:block', dot)} />
     </li>
   )
 }
 
 /** One announcement per check for screen readers, instead of one per row. */
 function summary(rpcs: Rpc[], probes: Record<string, Probe>) {
-  if (rpcs.some((r) => probes[r.http] === undefined)) return ''
-  const up = rpcs.filter((r) => probes[r.http] !== 'down').length
-  return `${up} of ${rpcs.length} RPC endpoints reachable.`
+  if (rpcs.some((r) => probes[r.http] === 'checking')) return ''
+  const checked = rpcs.filter((r) => probes[r.http] !== undefined)
+  if (!checked.length) return ''
+  const up = checked.filter((r) => probes[r.http] !== 'down').length
+  return `${up} of ${checked.length} checked RPC endpoints reachable.`
 }
 
 /** Fuji / Mainnet switch: network card (add to wallet, latest block), RPCs with live status, explorers. */
@@ -63,11 +71,12 @@ export function NetworkPanel({ networks }: { networks: Network[] }) {
   const n = networks.find((x) => x.id === id) ?? networks[0]
   const testnet = n.id === 'fuji'
 
-  // Both networks are probed on load, so switching shows numbers at once.
+  // Avalanche's own RPC of both networks is probed on load, so switching shows a block number at once.
   const [probes, setProbes] = useState<Record<string, Probe>>({})
   const [busy, setBusy] = useState(false)
   const check = useCallback(async (rpcs: Rpc[]) => {
     setBusy(true)
+    setProbes((prev) => ({ ...prev, ...Object.fromEntries(rpcs.map((r) => [r.http, 'checking' as const])) }))
     await Promise.all(rpcs.map(async (r) => {
       const p = await probe(r.http)
       setProbes((prev) => ({ ...prev, [r.http]: p }))
@@ -75,10 +84,10 @@ export function NetworkPanel({ networks }: { networks: Network[] }) {
     setBusy(false)
   }, [])
   // eslint-disable-next-line react-hooks/set-state-in-effect -- probing external endpoints once on mount is the point
-  useEffect(() => { void check(networks.flatMap((x) => x.rpcs)) }, [check, networks])
+  useEffect(() => { void check(networks.flatMap((x) => x.rpcs).filter(isOfficial)) }, [check, networks])
 
-  const blocks = n.rpcs.map((r) => probes[r.http]).flatMap((p) => (p && p !== 'down' ? [p.block] : []))
-  const latest = blocks.length ? num.format(Math.max(...blocks)) : n.rpcs.some((r) => probes[r.http] === undefined) ? '…' : 'n/a'
+  const blocks = n.rpcs.map((r) => probes[r.http]).flatMap((p) => (p && typeof p === 'object' ? [p.block] : []))
+  const latest = blocks.length ? num.format(Math.max(...blocks)) : n.rpcs.some((r) => probes[r.http] === 'checking') ? '…' : 'n/a'
   const more = [...n.rpcs.slice(SHOWN).map((r) => r.provider), 'WebSockets']
 
   return (
@@ -100,7 +109,7 @@ export function NetworkPanel({ networks }: { networks: Network[] }) {
               <dt className="meta">Chain ID</dt>
               <dd className="mt-1 flex items-center justify-center gap-1 font-mono text-lg text-fg-heading tabular-nums">
                 {n.chainId} <span className="text-sm text-fg-muted">({walletChainParams(n).chainId})</span>
-                <CopyButton value={String(n.chainId)} label={`Copy ${n.name} chain ID`} className="size-11 shrink-0 sm:size-8" />
+                <CopyButton value={String(n.chainId)} label={`Copy ${n.name} chain ID`} className="size-11 shrink-0 lg:size-8" />
               </dd>
             </div>
             <div className="border-r border-line px-3 py-4">
@@ -123,8 +132,8 @@ export function NetworkPanel({ networks }: { networks: Network[] }) {
         <div className="overflow-hidden rounded-xl border border-line bg-surface-2 lg:col-span-2">
           <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
             <h4 className="text-base">RPC endpoints</h4>
-            <Button type="button" variant="outline" size="sm" className="h-11 sm:h-8" onClick={() => check(n.rpcs)} disabled={busy}>
-              <RefreshCw className={cn(busy && 'animate-spin')} aria-hidden /> Refresh
+            <Button type="button" variant="outline" size="sm" className="h-11 lg:h-8" onClick={() => check(n.rpcs)} disabled={busy}>
+              <RefreshCw className={cn(busy && 'animate-spin')} aria-hidden /> Check status
             </Button>
           </div>
           <div aria-hidden className="meta hidden grid-cols-[1fr_7rem_5rem_auto] gap-x-4 border-b border-line px-5 py-2 sm:grid">

@@ -43,7 +43,7 @@ export function AddNetworkButton({ network, variant = 'outline', className }: { 
 
 export function AddUsdcButton({ network, address }: { network: Network; address: string }) {
   return (
-    <Button type="button" variant="outline" size="sm" className="h-11 sm:h-8" onClick={() => run(`USDC (${network.label}) added to your wallet`, async (eth) => {
+    <Button type="button" variant="outline" size="sm" className="h-11 lg:h-8" onClick={() => run(`USDC (${network.label}) added to your wallet`, async (eth) => {
       await ensureChain(eth, network)
       await eth.request({ method: 'wallet_watchAsset', params: { type: 'ERC20', options: { address, symbol: 'USDC', decimals: 6 } } })
     })}>

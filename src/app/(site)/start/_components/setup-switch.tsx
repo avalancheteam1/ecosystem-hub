@@ -2,6 +2,7 @@
 
 import { Fragment, useState } from 'react'
 import { SegmentedControl } from '@/components/segmented-control'
+import { NativeSelect } from '@/components/ui/native-select'
 import type { SetupOption } from '../_lib/content'
 import { CodeBlock } from './code-block'
 
@@ -12,9 +13,14 @@ export function SetupSwitch({ label, options }: { label: string; options: SetupO
   const o = options.find((x) => x.id === id) ?? options[0]
   return (
     <div>
-      {/* ponytail: SegmentedControl is meant for 2-4 options; it scrolls sideways for the 7 agents on phones */}
+      {/* SegmentedControl is for 2-4 short choices: longer lists (the agents) are a select until there is room for all of them */}
+      {options.length > 4 && (
+        <NativeSelect aria-label={label} value={id} onChange={(e) => setId(e.target.value)} className="lg:hidden">
+          {options.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+        </NativeSelect>
+      )}
       <SegmentedControl label={label} value={id} onChange={setId} options={options.map((x) => ({ value: x.id, label: x.label }))}
-        className="no-scrollbar max-w-full overflow-x-auto" />
+        className={options.length > 4 ? 'hidden lg:flex' : 'max-w-full overflow-x-auto'} />
       <div className="mt-6 space-y-3">
         {o.steps.map((s, i) => (
           <Fragment key={`${o.id}-${i}`}>

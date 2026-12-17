@@ -2,11 +2,11 @@
 // /start (page), /start.md and /start/agent-rules.md (agents) and /llms.txt. Verified against build.avax.network,
 // hardhat.org, developers.circle.com and each agent's docs on 2026-12-17 (RPCs, WebSockets, MCP tools and the
 // Routescan verifier with live calls) - re-check when a vendor renames something.
-import { ACADEMY_URL, BUILDER_HUB_URL } from '@/lib/builder-hub'
+import { ACADEMY_URL, BUILDER_HUB_URL, FAUCET_URL } from '@/lib/builder-hub'
 
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://hub.team1.network'
 export const AVALANCHE_MCP_URL = 'https://build.avax.network/api/mcp'
-export const FAUCET_URL = 'https://go.team1.network/faucet'
+export { FAUCET_URL }
 const USDC_FAUCET_URL = 'https://faucet.circle.com'
 /** Builder Hub sign-up (team1's tracked link). The faucet needs this account. */
 const BUILDER_HUB_SIGNUP_URL = BUILDER_HUB_URL
