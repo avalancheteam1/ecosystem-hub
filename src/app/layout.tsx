@@ -32,7 +32,7 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const nonce = (await headers()).get('x-nonce') ?? undefined
   return (
-    <html lang="en" className={`${kanit.variable} ${mono.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${kanit.variable} ${mono.variable}`} data-scroll-behavior="smooth" suppressHydrationWarning>
       <body className="min-h-dvh antialiased">
         <ThemeProvider nonce={nonce}>
           {children}

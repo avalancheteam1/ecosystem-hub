@@ -137,6 +137,7 @@ Each area keeps its rules in an `AGENTS.md` next to its code (Claude Code loads 
 - **Tooling** - `src/app/(site)/tooling/AGENTS.md` (builders submit live Developer Tooling projects, `tooling.review` approves sealed versions, `/admin/tooling`)
 - **Profile** - `src/app/(app)/profile/AGENTS.md` (profile fields, `hasCompleteBasicProfile`, `/profile/security`)
 - **Grants** - `src/app/(site)/grants/AGENTS.md` (continuous Mini Grants intake, reviewer decisions, milestone verification)
+- **Start building** - `src/app/(site)/start/AGENTS.md` (`/start` builder kit, `/start.md`, `/start/agent-rules.md`, `/llms.txt`; all from one content file)
 
 ## Conventions
 - **Local working files:** put temporary files, personal notes, generated plans, specs and review reports in `.local/` (gitignored). Configure tools to write there where supported. Reserve `docs/` for maintained, shared documentation.
