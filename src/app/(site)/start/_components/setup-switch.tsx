@@ -13,14 +13,13 @@ export function SetupSwitch({ label, options }: { label: string; options: SetupO
   const o = options.find((x) => x.id === id) ?? options[0]
   return (
     <div>
-      {/* SegmentedControl is for 2-4 short choices: longer lists (the agents) are a select until there is room for all of them */}
-      {options.length > 4 && (
-        <NativeSelect aria-label={label} value={id} onChange={(e) => setId(e.target.value)} className="lg:hidden">
-          {options.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-        </NativeSelect>
-      )}
+      {/* A select until every option fits on one row: from sm for up to 4 options, from xl for the 7 agents
+          (SegmentedControl is for short lists and can't shrink below its labels; checked at 1024 and 1100px). */}
+      <NativeSelect aria-label={label} value={id} onChange={(e) => setId(e.target.value)} className={options.length > 4 ? 'xl:hidden' : 'sm:hidden'}>
+        {options.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+      </NativeSelect>
       <SegmentedControl label={label} value={id} onChange={setId} options={options.map((x) => ({ value: x.id, label: x.label }))}
-        className={options.length > 4 ? 'hidden lg:flex' : 'max-w-full overflow-x-auto'} />
+        className={options.length > 4 ? 'hidden xl:flex' : 'hidden sm:flex'} />
       <div className="mt-6 space-y-3">
         {o.steps.map((s, i) => (
           <Fragment key={`${o.id}-${i}`}>

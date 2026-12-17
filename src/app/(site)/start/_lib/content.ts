@@ -8,8 +8,6 @@ export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://hub.team1.n
 export const AVALANCHE_MCP_URL = 'https://build.avax.network/api/mcp'
 export { FAUCET_URL }
 const USDC_FAUCET_URL = 'https://faucet.circle.com'
-/** Builder Hub sign-up (team1's tracked link). The faucet needs this account. */
-const BUILDER_HUB_SIGNUP_URL = BUILDER_HUB_URL
 /** Projects are what a hackathon team submits (src/app/(app)/projects). */
 export const NEW_PROJECT_PATH = '/projects/new'
 /** Not agents.md: that route folder would clash with start/AGENTS.md (this area's rules) on case-insensitive filesystems. */
@@ -111,7 +109,7 @@ export const NETWORKS = [FUJI, MAINNET]
 
 /** The six quickstart steps: all in start.md; the page shows the first three as Setup and uses the project step in Submit. */
 export const QUICKSTART = [
-  { id: 'builder-hub', title: 'Create a Builder Hub account', body: 'Your account on the Avalanche Builder Hub: the faucet needs it, and it opens docs, courses and grants.', href: BUILDER_HUB_SIGNUP_URL },
+  { id: 'builder-hub', title: 'Create a Builder Hub account', body: 'Your account on the Avalanche Builder Hub: the faucet needs it, and it opens docs, courses and grants.', href: BUILDER_HUB_URL },
   { id: 'wallet', title: 'Add Fuji to your wallet', body: 'Core, MetaMask, Rabby or any EVM wallet. Use a fresh wallet for testing, never your main one.' },
   // Builder Hub faucet rules (checked 2026-12-17): login needed (step 1), 0.5 AVAX/day, refused above 1 AVAX, no coupon.
   { id: 'faucet', title: 'Get Fuji test AVAX', body: 'Connect your wallet on the faucet. You get 0.5 AVAX per day, and wallets that already hold more than 1 AVAX are refused. No coupon needed.', href: FAUCET_URL },
