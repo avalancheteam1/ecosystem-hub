@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { ASSIGNABLE_ROLES, byActivity, canEditProject, canManageTeam, fieldsOf, milestoneDeliveryError, milestoneDoneAt, missingForSubmission, projectNudge, versionChanged } from '@/app/(app)/projects/_lib/rules'
+import { ASSIGNABLE_ROLES, byActivity, canEditProject, canManageTeam, fieldsOf, hackathonSlugFromReturn, milestoneDeliveryError, milestoneDoneAt, missingForSubmission, projectNudge, versionChanged } from '@/app/(app)/projects/_lib/rules'
 import { milestoneSchema, projectFieldsSchema, type ProjectFieldsInput } from '@/app/(app)/projects/_lib/schemas'
 
 const base: ProjectFieldsInput = {
@@ -230,4 +230,9 @@ test('milestoneDeliveryError: done needs a delivery link, a link needs done', ()
   assert.equal(milestoneDeliveryError('done', false, false, true), null)
   assert.match(milestoneDeliveryError('in_progress', true, false)!, /only be added to a done milestone/)
   assert.equal(milestoneDeliveryError('planned', false, true), null)
+})
+
+test('a project editor returning to a hackathon event or its submit page gets its requirements', () => {
+  for (const next of ['/events/x', '/events/x/submit', '/events/x?project=p', '/events/x/submit?project=p&created=1', '/events/x#team']) assert.equal(hackathonSlugFromReturn(next), 'x', next)
+  for (const next of [null, '/events/x/join', '/events', '/projects/x', '/events/x/submitted']) assert.equal(hackathonSlugFromReturn(next), null, String(next))
 })

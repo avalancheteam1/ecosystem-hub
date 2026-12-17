@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createElement, type ComponentProps } from 'react'
+import { createElement, type ComponentProps, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, test, vi } from 'vitest'
 import { HackathonView } from '@/app/(site)/events/_components/hackathon/hackathon-view'
@@ -10,6 +10,13 @@ vi.mock('@/app/(site)/events/_components/hackathon/participant-buttons', () => (
   LeaveHackathonButton: () => null,
   StopSharingDraftButton: ({ projectId }: { projectId: string }) => createElement('button', { 'data-project': projectId }, 'Stop sharing'),
   WithdrawSubmissionButton: () => null,
+}))
+// A closed dialog renders only its trigger: show the content inline to check it.
+vi.mock('@/app/(site)/events/_components/hackathon/team-dialog', () => ({
+  TeamDialog: ({ label, children }: { label: string; children: ReactNode }) => createElement('div', { 'data-dialog': label }, children),
+}))
+vi.mock('@/app/(app)/projects/_components/invite-form', () => ({
+  InviteForm: ({ projectId }: { projectId: string }) => createElement('form', { 'data-invite': projectId }),
 }))
 
 type ViewProps = ComponentProps<typeof HackathonView>
@@ -37,9 +44,9 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-function render(overrides: Partial<ViewProps['h']>, signedIn = false, sharedDrafts: ViewProps['sharedDrafts'] = []) {
+function render(overrides: Partial<ViewProps['h']>, signedIn = false, sharedDrafts: ViewProps['sharedDrafts'] = [], myTeam: ViewProps['myTeam'] = null) {
   return renderToStaticMarkup(createElement(HackathonView, {
-    event, h: { ...hackathon, ...overrides }, signedIn, mine: [], sharedDrafts, share: null,
+    event, h: { ...hackathon, ...overrides }, signedIn, mine: [], sharedDrafts, myTeam, share: null,
   }))
 }
 
@@ -88,4 +95,54 @@ test('a shared draft can be managed when registration and submissions are closed
   assert.match(html, /aria-label="Your shared draft: Fixture Draft"/)
   assert.match(html, /data-project="draft-id">Stop sharing/)
   assert.doesNotMatch(html, /Submit your project/)
+})
+
+const noTeam: ViewProps['myTeam'] = { team: null, others: 0 }
+const team = (isOwner: boolean, others = 0): ViewProps['myTeam'] => ({ others, team: {
+  project: { id: 'p1', slug: 'my-project', currentVersion: { name: 'My Project' } },
+  team: [{ userId: 'u1', role: isOwner ? 'owner' : 'writer', name: 'Ada' }],
+  registrations: new Map([['u1', 'active']]),
+  pendingInvites: [{ id: 'i1', email: 'bob@example.com' }],
+  isOwner,
+} })
+
+test('a registered builder without a project is asked to form a team', () => {
+  const html = render({ joined: true, registration: 'active' }, true, [], noTeam)
+  assert.match(html, /Teams form around a project/)
+  assert.match(html, />create one</)
+  assert.ok(html.includes(`href="/projects/new?next=${encodeURIComponent('/events/test-hackathon')}"`))
+})
+
+test.each([true, false])('a team not submitted yet shows its registrations, invite form only for the owner (owner=%s)', (isOwner) => {
+  const html = render({ joined: true, registration: 'active' }, true, [], team(isOwner))
+  assert.match(html, /Your team: <span[^>]*>My Project</)
+  assert.match(html, /1 member, 1 invited/)
+  assert.match(html, /bob@example.com/)
+  assert.equal(html.includes('data-invite="p1"'), isOwner)
+  assert.ok(html.includes(`data-dialog="${isOwner ? 'Invite teammates' : 'View team'}"`))
+  assert.doesNotMatch(html, /other project/)
+  assert.doesNotMatch(html, /Teams form around a project/)
+})
+
+test('no team line when there is no team to form', () => {
+  assert.doesNotMatch(render({ joined: true, registration: 'active' }, true), /Your team|Teams form around a project/)
+})
+
+test.each<[ViewProps['myTeam'], boolean]>([[noTeam, true], [null, false]])('the "stage upcoming" step points to the team only when there is a team line (myTeam=%j)', (myTeam, below) => {
+  const upcoming = { id: 's1', name: 'Build', order: 0, opensAt: new Date(now.getTime() + 1), closesAt: new Date(now.getTime() + 2), judgingClosedAt: null, advancedOnly: false, descriptionMd: null, criteria: [], fields: [], _count: { entries: 0 } } as unknown as ViewProps['h']['stages'][number]
+  const html = render({ joined: true, registration: 'active', stages: [upcoming] }, true, [], myTeam)
+  assert.equal(html.includes('Form your team'), below)
+  assert.match(html, /You’re in\./)
+})
+
+test('a pending registration can already form a team', () => {
+  const html = render({ registration: 'pending' }, true, [], noTeam)
+  assert.match(html, /Meanwhile, form your team\./)
+  assert.match(html, /Teams form around a project/)
+})
+
+test('other team projects are counted, not listed as teams', () => {
+  const html = render({ joined: true, registration: 'active' }, true, [], team(true, 2))
+  assert.equal(html.split('Your team:').length - 1, 1)
+  assert.match(html, /\+2 other projects/)
 })

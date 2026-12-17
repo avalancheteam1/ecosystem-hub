@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import type { Event as DbEvent } from '@prisma/client'
-import { ArrowRight, ArrowUpRight, ExternalLink, Trophy } from 'lucide-react'
-import type { getMySubmissions, listMySharedDrafts, PublicHackathon } from '@/app/(site)/events/_lib/hackathons/queries'
+import { ArrowRight, ArrowUpRight, ExternalLink, Trophy, Users } from 'lucide-react'
+import type { getMySubmissions, getMyTeamToForm, listMySharedDrafts, PublicHackathon } from '@/app/(site)/events/_lib/hackathons/queries'
 import { advancedStageIds, pickOpenStage, placeTitle, stageState } from '@/app/(site)/events/_lib/hackathons/rules'
 import { EventCover } from '@/components/event-cover'
 import { Markdown } from '@/components/markdown'
@@ -14,16 +14,19 @@ import { formatEventDate, formatEventRange, formatShortDate, formatTime } from '
 import { readLinks } from '@/lib/link-schemas'
 import { cn } from '@/lib/utils'
 import { LeaveHackathonButton, StopSharingDraftButton, WithdrawSubmissionButton } from './participant-buttons'
+import { TeamDialog } from './team-dialog'
+import { TeamRegistration } from './team-registration'
 
 type Mine = Awaited<ReturnType<typeof getMySubmissions>>
 type SharedDrafts = Awaited<ReturnType<typeof listMySharedDrafts>>
+type MyTeam = Awaited<ReturnType<typeof getMyTeamToForm>>
 const Dot = () => <span className="text-brand">.</span>
 
 /** lumaUrl null = private portal event (link hidden). */
 type Event = Omit<DbEvent, 'lumaUrl'> & { lumaUrl: string | null }
 
 /** The single next step for this viewer, as a button (or a sentence when there's none). */
-function nextStep(event: Event, h: PublicHackathon, signedIn: boolean, mine: Mine, now: Date): { href?: string; label: string } {
+function nextStep(event: Event, h: PublicHackathon, signedIn: boolean, mine: Mine, now: Date, teamBelow: boolean): { href?: string; label: string } {
   const open = h.stages[pickOpenStage(h.stages, now, advancedStageIds(mine))]
   if (!h.joined && h.registrationOpensAt && now < h.registrationOpensAt) return { label: `Registration opens ${formatEventRange(h.registrationOpensAt, null, h.timezone)}.` }
   if (h.joined) {
@@ -32,10 +35,10 @@ function nextStep(event: Event, h: PublicHackathon, signedIn: boolean, mine: Min
       const single = h.stages.length === 1
       return { href: `/events/${event.slug}/submit`, label: done && h.allowMultipleSubmissions ? 'Submit or update a project' : done ? (single ? 'Update your submission' : `Update your ${open.name} submission`) : single ? 'Submit your project' : `Submit to ${open.name}` }
     }
-    if (h.stages.some((s) => stageState(s, now) === 'upcoming')) return { label: 'You’re in. Submissions open with the next stage.' }
+    if (h.stages.some((s) => stageState(s, now) === 'upcoming')) return { label: teamBelow ? 'You’re in. Form your team - submissions open with the next stage.' : 'You’re in. Submissions open with the next stage.' }
     return { label: h.hasPublishedResults ? 'The hackathon is over - see the winners below.' : 'Submissions are closed. Results are coming.' }
   }
-  if (h.registration === 'pending') return { label: 'Registration received - the organisers will review it. We’ll email you once you’re in.' }
+  if (h.registration === 'pending') return { label: `Registration received - the organisers will review it. We’ll email you once you’re in.${teamBelow ? ' Meanwhile, form your team.' : ''}` }
   if (h.registration === 'rejected') return { label: 'Your registration wasn’t accepted.' }
   if (h.registrationClosesAt && now >= h.registrationClosesAt) return { label: 'Registration is closed.' }
   if (h.maxParticipants != null && h._count.participants >= h.maxParticipants) return { label: 'This hackathon is full.' }
@@ -58,9 +61,44 @@ function TeamSection({ label, project, action, children }: { label: string; proj
   )
 }
 
-export function HackathonView({ event, h, signedIn, mine, sharedDrafts, share, manage }: { event: Event; h: PublicHackathon; signedIn: boolean; mine: Mine; sharedDrafts: SharedDrafts; share: ReactNode; manage?: ReactNode }) {
+/** Under the next step: the builder's team to form here, its team and invite form in a dialog. */
+function TeamLine({ slug, myTeam }: { slug: string; myTeam: MyTeam }) {
+  const t = myTeam.team
+  if (!t) return (
+    <p className="mt-6 max-w-[60ch] text-sm text-fg-muted">
+      <Users className="mr-2 inline size-4 align-[-0.2em] text-brand" aria-hidden />
+      Teams form around a project: <Link href={`/projects/new?next=${encodeURIComponent(`/events/${slug}`)}`} className="py-3 text-fg-heading underline decoration-brand underline-offset-4">create one</Link> and invite your teammates, or ask a teammate to invite you.
+    </p>
+  )
+  const name = t.project.currentVersion?.name ?? 'your project'
+  const unregistered = t.team.filter((m) => t.registrations.get(m.userId) !== 'active').length
+  const label = t.isOwner ? 'Invite teammates' : 'View team'
+  return (
+    <div className="mt-6 flex flex-wrap items-center gap-x-2 text-sm text-fg-muted">
+      <Users className="size-4 shrink-0 text-brand" aria-hidden />
+      <span>Your team: <span className="text-fg-heading">{name}</span></span>
+      <span aria-hidden>·</span>
+      <span>{t.team.length} {t.team.length === 1 ? 'member' : 'members'}{t.pendingInvites.length > 0 && `, ${t.pendingInvites.length} invited`}{unregistered > 0 && ` (${unregistered} not registered yet)`}</span>
+      <span aria-hidden>·</span>
+      <TeamDialog name={name} label={label} ariaLabel={`${label}: ${name}`}>
+        <TeamRegistration team={t.team} registrations={t.registrations} pendingInvites={t.pendingInvites} inviteProjectId={t.isOwner ? t.project.id : undefined} />
+        <Link href={`/projects/${t.project.slug}`} className="group inline-flex min-h-11 items-center gap-1 text-sm text-fg-muted hover:text-fg-heading">Open project <ArrowUpRight className="arrow-nudge size-3.5" aria-hidden /></Link>
+      </TeamDialog>
+      {myTeam.others > 0 && <>
+        <span aria-hidden>·</span>
+        {/* ponytail: the others are only counted and linked to the project list; which one is the team is picked when submitting */}
+        <Link href="/projects" className="inline-flex min-h-11 items-center hover:text-fg-heading">+{myTeam.others} other {myTeam.others === 1 ? 'project' : 'projects'}</Link>
+      </>}
+    </div>
+  )
+}
+
+/** `myTeam` null = no team to form now (no active or pending registration, submissions over, or already submitted). */
+export function HackathonView({ event, h, signedIn, mine, sharedDrafts, myTeam, share, manage }: { event: Event; h: PublicHackathon; signedIn: boolean; mine: Mine; sharedDrafts: SharedDrafts; myTeam: MyTeam | null; share: ReactNode; manage?: ReactNode }) {
   const now = new Date()
-  const step = nextStep(event, h, signedIn, mine, now)
+  // Nothing to show once the builder's only team is already submitted or shared.
+  const teamBlock = myTeam && (myTeam.team || (!mine.length && !sharedDrafts.length)) ? myTeam : null
+  const step = nextStep(event, h, signedIn, mine, now, !!teamBlock)
   const results = h.prizes.flatMap((p) => p.awards.map((a) => ({ p, a })))
   // ponytail: a place without an amount is just a ranking slot for awards - not advertised as a prize
   const listed = h.prizes.filter((p) => p.amount)
@@ -117,6 +155,7 @@ export function HackathonView({ event, h, signedIn, mine, sharedDrafts, share, m
                 </a>
               )}
             </div>
+            {teamBlock && <TeamLine slug={event.slug} myTeam={teamBlock} />}
           </div>
         </div>
         <dl className="container-page grid grid-cols-2 border-t border-line lg:grid-cols-4">
