@@ -44,6 +44,8 @@ model User {
   grantApplications  GrantApplication[]
   grantDecisions     GrantDecision[]
   grantDeliveries    GrantDelivery[]
+  grantImpactMeasures GrantImpactMeasure[]
+  grantImpactReviews  GrantImpactReview[]
   projectMembers     ProjectMember[]
   projectInvites     ProjectInvite[]      @relation("ProjectInvitesSent")
   organizerOf        HackathonOrganizer[] @relation("OrganizerOf")
