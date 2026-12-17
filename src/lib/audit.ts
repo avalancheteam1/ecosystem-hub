@@ -50,8 +50,15 @@ function auditRow(args: AuditArgs, ip: string | null) {
   return { actorId: args.actorId, action: args.action, entityType: args.entityType, entityId: args.entityId ?? null, before: json(before), after: json(after), ip }
 }
 
-/** Persist an audit entry. Never throws - an audit failure must not break the action. */
-export async function recordAudit(args: AuditArgs): Promise<void> {
+/**
+ * Without `tx`, audit write failures are logged without throwing.
+ * With `tx`, an audit write failure propagates so the enclosing transaction rolls back.
+ */
+export async function recordAudit(args: AuditArgs, tx?: Prisma.TransactionClient): Promise<void> {
+  if (tx) {
+    await tx.auditLog.create({ data: auditRow(args, await requestIp()) })
+    return
+  }
   try {
     await prisma.auditLog.create({ data: auditRow(args, await requestIp()) })
   } catch (err) {
