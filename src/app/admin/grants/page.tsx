@@ -10,6 +10,7 @@ import { FilterChip } from '@/components/filter-chip'
 import { PageHeader } from '@/components/layout/page-header'
 import { Pager } from '@/components/layout/pager'
 import { SearchForm } from '@/components/layout/search-form'
+import { ReviewStatusFilter } from '@/components/review-status-filter'
 import { StatusPill } from '@/components/status-pill'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -81,23 +82,7 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
               {filters.map(({ href, label, active }) => <FilterChip key={href} href={href} active={active}>{label}</FilterChip>)}
             </nav>
             <div className="max-w-[45%] shrink-0 @min-[56rem]:hidden">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" className="min-h-11 max-w-full px-3 sm:px-4">
-                    <span className="min-w-0 truncate">Status: {status ? grantStatusLabels[status] : 'All'}</span>
-                    <ChevronDown aria-hidden />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="min-w-44">
-                  {filters.map(({ href, label, active }) => (
-                    <DropdownMenuItem key={href} asChild className="min-h-11">
-                      <Link href={href} aria-current={active ? 'true' : undefined}>
-                        <Check aria-hidden className={active ? undefined : 'invisible'} /> {label}
-                      </Link>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <ReviewStatusFilter label={`Status: ${status ? grantStatusLabels[status] : 'All'}`} options={filters} compact />
             </div>
           </>}
           <DropdownMenu>
