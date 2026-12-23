@@ -105,7 +105,7 @@ test('willEmails asks once for all kinds, and its token fits only these kinds an
   assert.ok(asked instanceof EmailConfirmationError)
   const { token, ...shown } = asked.confirmation
   assert.deepEqual(shown, { label: 'Registration approved', recipients: ['a@x.io', 'b@x.io'], more: [{ label: 'Team advanced', recipients: ['c@x.io'] }] })
-  assert.deepEqual(await ask(emails, token), new Map([['registration-approved', 'confirm'], ['stage-advanced', 'confirm']]))
+  assert.deepEqual(await ask(emails, token), { kinds: new Set(['registration-approved', 'stage-advanced']), confirmed: true })
   assert.ok(await ask({ ...emails, 'stage-advanced': ['a@x.io'], 'registration-approved': ['b@x.io', 'c@x.io'] }, token) instanceof EmailConfirmationError)
   assert.ok(await ask({ 'registration-approved': emails['registration-approved'] }, token) instanceof EmailConfirmationError)
   const single = await willEmail('stage-advanced', ['c@x.io'], undefined).catch((err) => err as EmailConfirmationError)

@@ -59,7 +59,9 @@ afterEach(() => {
 const MODES = [undefined, 'off', 'confirm', 'active']
 test.each(MODES.flatMap((a) => MODES.map((r) => [a, r] as const)))('approved %s, rejected %s: asks for and sends exactly the right emails', async (approved, rejected) => {
   setModes(approved, rejected)
-  const toAsk = [...(approved === 'confirm' ? [yes] : []), ...(rejected === 'confirm' ? [no] : [])]
+  const on = (mode?: string) => mode === 'active' || mode === 'confirm'
+  // One kind in confirmation is enough to list everything that goes out, active kinds included.
+  const toAsk = approved === 'confirm' || rejected === 'confirm' ? [...(on(approved) ? [yes] : []), ...(on(rejected) ? [no] : [])] : []
   let token: string | undefined
   if (toAsk.length) {
     const confirmation = await asks()
@@ -68,7 +70,6 @@ test.each(MODES.flatMap((a) => MODES.map((r) => [a, r] as const)))('approved %s,
     token = confirmation.token
   }
   const { emailed, send } = await prepareGrantResultEmails(results, token)
-  const on = (mode?: string) => mode === 'active' || mode === 'confirm'
   const expected = [...(on(rejected) ? no.recipients : []), ...(on(approved) ? yes.recipients : [])]
   assert.equal(emailed, expected.length)
   await flush()
@@ -90,7 +91,7 @@ test('each applicant gets their own outcome, project and link', async () => {
   }
 })
 
-test('a list, outcome or mode that changed between asking and confirming asks again', async () => {
+test('a list or outcome that changed between asking and confirming, or a kind switched off or on, asks again', async () => {
   setModes('confirm', 'confirm')
   const { token } = await asks()
   await asks('wrong')
@@ -99,14 +100,27 @@ test('a list, outcome or mode that changed between asking and confirming asks ag
   await asks(token, results.map((r) => ({ ...r, outcome: r.outcome === 'APPROVED' ? 'REJECTED' : 'APPROVED' })))
   setModes('confirm', 'off')
   assert.deepEqual(shown(await asks(token)), [yes])
-  setModes('active', 'confirm')
+  setModes('off', 'confirm')
   const onlyRejected = await asks(token)
   assert.deepEqual(shown(onlyRejected), [no])
-  setModes('confirm', 'confirm')
+  setModes('active', 'confirm')
   assert.deepEqual(shown(await asks(onlyRejected.token)), [yes, no])
 })
 
-test('a mode changed right before sending: off and unconfirmed emails stay in', async () => {
+test('an active kind that was in the confirmed dialog is still sent when it switches to confirmation, but not when off', async () => {
+  setModes('active', 'confirm')
+  const { token } = await asks()
+  setModes('confirm', 'confirm') // same emails as shown: no second question
+  await prepareGrantResultEmails(results, token)
+  setModes('active', 'confirm')
+  const { send } = await prepareGrantResultEmails(results, token)
+  setModes('confirm', 'off')
+  send()
+  await flush()
+  assert.deepEqual(sentTo(), yes.recipients)
+})
+
+test('nobody was asked and a mode changes right before sending: off and unconfirmed emails stay in', async () => {
   setModes('active', 'active')
   const { send } = await prepareGrantResultEmails(results, undefined)
   setModes('confirm', 'off')

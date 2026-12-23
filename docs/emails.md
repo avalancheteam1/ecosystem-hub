@@ -21,14 +21,14 @@ Every email the hub sends is an entry in `EMAILS` (`src/lib/emails.ts`): text, t
 `willEmail` knows one kind and one token, so calling it twice would ask forever. Call `willEmails` once instead, also before the first write:
 
 ```ts
-const sending = await willEmails({ 'grant-approved': approvedEmails, 'grant-rejected': rejectedEmails }, emailsConfirmed)
+const { kinds, confirmed } = await willEmails({ 'grant-approved': approvedEmails, 'grant-rejected': rejectedEmails }, emailsConfirmed)
 // after the writes, per email:
-if (sending.has(kind)) after(() => sendMail(kind, to, data, { confirmed: sending.get(kind) === 'confirm' }).catch(() => {}))
+if (kinds.has(kind)) after(() => sendMail(kind, to, data, { confirmed }).catch(() => {}))
 ```
 
-- One dialog lists the recipients per email, only for kinds in Confirmation mode. Cancelling stops the whole action, so Active kinds are not sent either.
-- The token covers exactly those kinds and recipients: if a mode or a list changes before the OK, the person is asked again.
-- `sending` holds the kinds that go out. Off kinds and empty lists are not in it.
+- If at least one kind is in Confirmation mode, one dialog lists every email that will go out with its recipients, Active kinds included. Cancelling stops the whole action, so nothing is sent. If only Active kinds go out, nobody is asked.
+- The token covers exactly the listed kinds and recipients: if that list changes before the OK, the person is asked again.
+- `confirmed` is true only if the person saw and confirmed exactly these emails. `kinds` holds the kinds that go out. Off kinds and empty lists are neither listed nor sent.
 
 Example: `prepareGrantResultEmails` (`src/app/(site)/grants/_lib/result-emails.ts`).
 

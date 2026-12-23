@@ -11,19 +11,17 @@ const kindOf = (result: GrantResult) => result.outcome === 'APPROVED' ? 'grant-a
  * Call before the first write. Throws until the person confirmed the recipients (modes: /admin/emails). `send` runs after
  * the response and never throws; call it only once the results are visible in the hub.
  */
-export async function prepareGrantResultEmails(results: GrantResult[], confirmed: string | undefined): Promise<{ emailed: number; send: () => void }> {
+export async function prepareGrantResultEmails(results: GrantResult[], token: string | undefined): Promise<{ emailed: number; send: () => void }> {
   const to = (outcome: GrantResult['outcome']) => results.filter((r) => r.outcome === outcome).map((r) => r.to)
-  const sending = await willEmails({ 'grant-approved': to('APPROVED'), 'grant-rejected': to('REJECTED') }, confirmed)
-  const mails = results.filter((r) => sending.has(kindOf(r)))
+  const { kinds, confirmed } = await willEmails({ 'grant-approved': to('APPROVED'), 'grant-rejected': to('REJECTED') }, token)
+  const mails = results.filter((r) => kinds.has(kindOf(r)))
   return {
     emailed: mails.length,
     send: () => {
       if (!mails.length) return
-      after(() => Promise.allSettled(mails.map((r) => {
-        const kind = kindOf(r)
-        // Only what was confirmed counts as confirmed: a kind switched from Active to Confirmation meanwhile is not sent.
-        return sendMail(kind, r.to, { project: r.project, url: `${siteUrl()}/grants/applications/${r.applicationId}` }, { confirmed: sending.get(kind) === 'confirm' }) // failures are logged by sendMail
-      })))
+      after(() => Promise.allSettled(mails.map((r) =>
+        sendMail(kindOf(r), r.to, { project: r.project, url: `${siteUrl()}/grants/applications/${r.applicationId}` }, { confirmed }), // failures are logged by sendMail
+      )))
     },
   }
 }
