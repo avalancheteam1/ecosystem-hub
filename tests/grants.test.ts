@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canEditGrant, canFundGrantMilestone, canReviewGrant, canReviewGrantMilestoneDelivery, canWithdrawGrant, GRANT_STATUSES, grantMilestoneState, milestoneChanged } from '@/app/(site)/grants/_lib/rules'
+import { canEditGrant, canFundGrantMilestone, canReviewGrant, canReviewGrantMilestoneDelivery, canWithdrawGrant, GRANT_OUTCOMES, GRANT_STATUSES, grantMilestoneState, holdsGrantDecision, milestoneChanged } from '@/app/(site)/grants/_lib/rules'
 import { acceptsGrantAmountInput, completeGrantSchema, decideGrantSchema, grantProjectMilestoneSchema, saveGrantDraftSchema } from '@/app/(site)/grants/_lib/schemas'
 import { milestoneUpdateSchema } from '@/app/(app)/projects/_lib/schemas'
 
@@ -78,6 +78,11 @@ it('allows edits, review, withdrawals and evidence only in the intended states',
   expect(GRANT_STATUSES.filter(canEditGrant)).toEqual(['DRAFT', 'CHANGES_REQUESTED', 'WITHDRAWN'])
   expect(GRANT_STATUSES.filter(canReviewGrant)).toEqual(['SUBMITTED'])
   expect(GRANT_STATUSES.filter(canWithdrawGrant)).toEqual(['SUBMITTED', 'CHANGES_REQUESTED'])
+})
+
+it('holds only approvals and rejections of cases in a batch', () => {
+  expect(GRANT_OUTCOMES.filter((outcome) => holdsGrantDecision(outcome, true))).toEqual(['APPROVED', 'REJECTED'])
+  expect(GRANT_OUTCOMES.filter((outcome) => holdsGrantDecision(outcome, false))).toEqual([])
 })
 
 it('funds only planned and in-progress milestones', () => {

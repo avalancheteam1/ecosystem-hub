@@ -3,6 +3,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { PrismaClient } from '@prisma/client'
 
 vi.mock('server-only', () => ({}))
+const prepareGrantResultEmails = vi.hoisted(() => vi.fn(async (results: unknown[]) => ({ emailed: results.length, send: () => {} })))
+vi.mock('@/app/(site)/grants/_lib/result-emails', () => ({ prepareGrantResultEmails }))
 
 const url = process.env.GRANTS_TEST_DATABASE_URL
 if (url && !new URL(url).pathname.endsWith('_test')) throw new Error('GRANTS_TEST_DATABASE_URL must point to a database ending in _test')
@@ -71,6 +73,25 @@ async function submitted(project = projectId) {
   const row = await prisma.grantApplication.findUniqueOrThrow({ where: { id } })
   return { id, submittedAt: row.submittedAt!.toISOString() }
 }
+
+/** A shortlisted case in a review batch, as it is right before an approval. */
+async function shortlistedInBatch() {
+  const batch = await createBatch('Held', '2027-01-01', '2027-03-31')
+  const sample = await submitted()
+  await prisma.grantApplication.update({ where: { id: sample.id }, data: { reviewBatchId: batch.id } })
+  await store.writeGrantShortlist({ ...sample, expectedShortlistedAt: null, shortlisted: true }, reviewer)
+  return { batch, sample, approval: { ...sample, outcome: 'APPROVED' as const, note: 'Secret approval note', internalNote: 'Secret staff note' } }
+}
+
+/** Makes a newer unsealed version current, like editing the project after submitting. */
+async function newerVersion(name: string) {
+  const { _max } = await prisma.projectVersion.aggregate({ where: { projectId }, _max: { number: true } })
+  const id = `${versionId}-${name}`
+  await prisma.projectVersion.create({ data: { id, projectId, number: (_max.number ?? 1) + 1, name: 'Grant sample', shortDescription: 'Sample', fullDescription: 'Updated' } })
+  await prisma.project.update({ where: { id: projectId }, data: { currentVersionId: id } })
+}
+
+const states = async (applicationId: string) => (await prisma.grantDecision.findMany({ where: { applicationId }, orderBy: { createdAt: 'asc' }, select: { state: true } })).map(({ state }) => state)
 
 describe.skipIf(!url)('Grants PostgreSQL', () => {
   beforeAll(async () => {
@@ -766,5 +787,149 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
       updateClock.mockRestore()
       await prisma.project.update({ where: { id: projectId }, data: { currentVersionId: versionId } })
     }
+  })
+
+  it('holds a batch decision without a trace for the applicant and the team', async () => {
+    const { batch, sample, approval } = await shortlistedInBatch()
+    const { id } = sample
+    const { listProjectActivityForTeam } = await import('@/app/(app)/projects/_lib/queries')
+    const applicantView = async () => JSON.stringify([
+      await queries.getApplicantGrant(owner, id), await queries.listApplicantGrants(owner), await queries.getGrantProjects(owner),
+      await listProjectActivityForTeam({ id: projectId, slug: projectId, members: [], toolingListing: null }, reader),
+    ])
+    const before = await applicantView()
+    const row = await prisma.grantApplication.findUniqueOrThrow({ where: { id } })
+    const waiting = (await queries.getGrantReviewCounts()).applications
+    prepareGrantResultEmails.mockClear()
+
+    expect(await store.writeGrantDecision({ ...approval, held: true }, reviewer)).toMatchObject({ id, held: true, emailed: 0 })
+    expect(prepareGrantResultEmails).not.toHaveBeenCalled()
+    expect(await applicantView()).toBe(before)
+    expect(await prisma.grantApplication.findUniqueOrThrow({ where: { id } })).toEqual(row)
+    expect(await prisma.auditLog.findFirst({ where: { entityId: id, action: 'grants.decide' } })).toMatchObject({ actorId: reviewer, after: { outcome: 'APPROVED', held: true } })
+
+    // Staff who can act see it; a recused reviewer, or a read without a viewer, sees a case in review.
+    const scope = { reviewerId: reviewer, q: owner }
+    const staffView = await queries.getReviewGrant(id, reviewer)
+    expect(staffView).toMatchObject({ status: 'SUBMITTED', decisions: [{ outcome: 'APPROVED', state: 'HELD' }] })
+    expect(Object.values(staffView!.decisionNotes)).toEqual(['Secret staff note'])
+    expect((await queries.listReviewGrants(scope)).rows).toMatchObject([{ id, status: 'SUBMITTED', held: 'APPROVED', shortlisted: false }])
+    for (const recused of [reader, owner, undefined]) {
+      const view = await queries.getReviewGrant(id, recused)
+      expect(view).toMatchObject({ status: 'SUBMITTED', decisions: [], decisionReviewers: {} })
+      expect(JSON.stringify(view)).not.toContain('Secret')
+      if (recused) expect((await queries.listReviewGrants({ ...scope, reviewerId: recused })).rows).toMatchObject([{ id, status: 'SUBMITTED', held: undefined }])
+    }
+    expect((await queries.getGrantReviewCounts()).applications).toBe(waiting - 1)
+    expect(await queries.getGrantReviewStageCounts(reviewer, owner)).toEqual({ applications: 1, shortlist: 0, winners: 0 })
+    const other = await submitted(await extraProject())
+    expect(await queries.getNextReviewGrant({ ...scope, id: other.id, submittedAt: new Date(other.submittedAt), reviewBatch: null })).toBeNull()
+
+    // Once released, the applicant sees it dated by the release.
+    const releasedAt = new Date('2027-04-02T10:00:00Z')
+    await prisma.grantDecision.updateMany({ where: { applicationId: id }, data: { state: 'RELEASED', releasedAt } })
+    expect((await queries.getApplicantGrant(owner, id))!.decisions).toMatchObject([{ outcome: 'APPROVED', createdAt: releasedAt, releasedAt: null }])
+    expect((await queries.getReviewGrant(id, reviewer))!.decisions[0]!.releasedAt).toEqual(releasedAt)
+    expect(batch.id).toBe(row.reviewBatchId)
+  })
+
+  it('shows a held decision on an earlier application only to staff who can act on it', async () => {
+    const { sample, approval } = await shortlistedInBatch()
+    await store.writeGrantDecision(approval, reviewer)
+    const other = await prisma.grantApplication.create({ data: { applicantId: owner, projectId, status: 'WITHDRAWN', answers } })
+    expect((await queries.getReviewGrant(other.id, reviewer))!.earlier).toMatchObject([{ id: sample.id, held: 'APPROVED', latestDecision: { note: 'Secret approval note' } }])
+    expect((await queries.getReviewGrant(other.id, reader))!.earlier).toMatchObject([{ id: sample.id, held: undefined, latestDecision: null }])
+    const { decisions } = (await queries.getReviewGrant(sample.id, reviewer))!
+    await store.writeGrantDecisionTakeBack({ id: sample.id, decisionId: decisions[0]!.id }, reviewer)
+    expect((await queries.getReviewGrant(other.id, reviewer))!.earlier).toMatchObject([{ held: undefined, latestDecision: null }])
+  })
+
+  it('decides right away without a batch and for clarifications, and emails only final results', async () => {
+    const { sample } = await shortlistedInBatch()
+    prepareGrantResultEmails.mockClear()
+    expect(await store.writeGrantDecision({ ...sample, outcome: 'CHANGES_REQUESTED', note: 'Clarify' }, reviewer)).toMatchObject({ held: false, emailed: 0 })
+    expect(prepareGrantResultEmails).not.toHaveBeenCalled()
+    expect(await queries.getApplicantGrant(owner, sample.id)).toMatchObject({ status: 'CHANGES_REQUESTED', decisions: [{ outcome: 'CHANGES_REQUESTED' }] })
+
+    const unassigned = await submitted(await extraProject())
+    const rejection = { ...unassigned, outcome: 'REJECTED' as const, note: 'Not a fit' }
+    // The person still has to confirm the recipients: nothing may be written.
+    prepareGrantResultEmails.mockRejectedValueOnce(new Error('confirm first'))
+    await expect(store.writeGrantDecision(rejection, reviewer)).rejects.toThrow('confirm first')
+    expect(await states(unassigned.id)).toEqual([])
+    expect(await store.writeGrantDecision({ ...rejection, held: false, emailsConfirmed: 'token' }, reviewer)).toMatchObject({ held: false, emailed: 1 })
+    expect(prepareGrantResultEmails).toHaveBeenLastCalledWith([{ to: `${owner}@example.test`, project: 'Grant sample', outcome: 'REJECTED', applicationId: unassigned.id }], 'token')
+    expect(await queries.getApplicantGrant(owner, unassigned.id)).toMatchObject({ status: 'REJECTED', decisions: [{ outcome: 'REJECTED' }] })
+    expect(await states(unassigned.id)).toEqual(['RELEASED'])
+  })
+
+  it('refuses a decision whose form announced the other visibility', async () => {
+    const { batch, sample, approval } = await shortlistedInBatch()
+    await expect(store.writeGrantDecision({ ...approval, held: false }, reviewer)).rejects.toThrow('batch changed')
+    await store.writeGrantBatchMove({ id: sample.id, batchId: null, expectedBatchId: batch.id }, reviewer)
+    await expect(store.writeGrantDecision({ ...approval, held: true }, reviewer)).rejects.toThrow('batch changed')
+    expect(await states(sample.id)).toEqual([])
+  })
+
+  it('keeps one held decision until an independent reviewer takes it back', async () => {
+    const { sample, approval } = await shortlistedInBatch()
+    const { id } = sample
+    const rejection = { ...approval, outcome: 'REJECTED' as const }
+    const results = await Promise.allSettled([store.writeGrantDecision(approval, reviewer), store.writeGrantDecision(rejection, reviewer)])
+    expect(results.map(({ status }) => status).toSorted()).toEqual(['fulfilled', 'rejected'])
+    await expect(store.writeGrantDecision({ ...approval, outcome: 'CHANGES_REQUESTED' }, reviewer)).rejects.toThrow('already has a decision')
+    const row = await prisma.grantApplication.findUniqueOrThrow({ where: { id } })
+    await expect(store.writeGrantShortlist({ ...sample, expectedShortlistedAt: row.shortlistedAt!.toISOString(), shortlisted: false }, reviewer)).rejects.toThrow('already has a decision')
+
+    const held = await prisma.grantDecision.findFirstOrThrow({ where: { applicationId: id } })
+    const takeBack = { id, decisionId: held.id }
+    await expect(store.writeGrantDecisionTakeBack(takeBack, owner)).rejects.toThrow('your own application')
+    await expect(store.writeGrantDecisionTakeBack(takeBack, reader)).rejects.toThrow('project you belong to')
+    await expect(store.writeGrantDecisionTakeBack({ id, decisionId: 'other' }, reviewer)).rejects.toThrow('changed since')
+    await store.writeGrantDecisionTakeBack(takeBack, reviewer)
+    await expect(store.writeGrantDecisionTakeBack(takeBack, reviewer)).rejects.toThrow('changed since')
+    expect(await prisma.grantApplication.findUniqueOrThrow({ where: { id } })).toEqual(row)
+    expect(await prisma.projectActivity.findMany({ where: { targetId: id }, select: { event: true } })).toEqual([{ event: 'submitted' }])
+    expect(await prisma.auditLog.findMany({ where: { entityId: id, action: 'grants.take_back_decision' } })).toMatchObject([{ actorId: reviewer, after: { decisionId: held.id, outcome: held.outcome } }])
+    expect((await queries.getApplicantGrant(owner, id))!.decisions).toEqual([])
+    expect((await queries.getReviewGrant(id, reader))!.decisions).toEqual([])
+    expect((await queries.listReviewGrants({ reviewerId: reviewer, q: owner, stage: 'shortlist' })).rows).toMatchObject([{ id, held: undefined, shortlisted: true }])
+
+    await store.writeGrantDecision(rejection, reviewer)
+    expect(await states(id)).toEqual(['DISCARDED', 'HELD'])
+    expect((await queries.getReviewGrant(id, reviewer))!.decisions.map(({ state }) => state)).toEqual(['HELD', 'DISCARDED'])
+  })
+
+  it('discards a held decision when the applicant sends a newer version or withdraws', async () => {
+    const { sample, approval } = await shortlistedInBatch()
+    const { id } = sample
+    await store.writeGrantDecision(approval, reviewer)
+    await newerVersion('held')
+    try {
+      await store.writeGrantVersionUpdate(id, owner)
+      expect(await states(id)).toEqual(['DISCARDED'])
+      const { submittedAt } = await prisma.grantApplication.findUniqueOrThrow({ where: { id } })
+      await store.writeGrantDecision({ ...approval, submittedAt: submittedAt!.toISOString() }, reviewer)
+      await store.writeGrantWithdrawal(id, owner)
+      expect(await states(id)).toEqual(['DISCARDED', 'DISCARDED'])
+      expect(await queries.getApplicantGrant(owner, id)).toMatchObject({ status: 'WITHDRAWN', decisions: [] })
+      expect(await prisma.auditLog.count({ where: { entityId: id, actorId: owner, action: 'grants.discard_decision' } })).toBe(2)
+      expect((await prisma.projectActivity.findMany({ where: { targetId: id }, select: { event: true } })).map(({ event }) => event).toSorted()).toEqual(['replaced', 'submitted', 'submitted', 'withdrawn'])
+    } finally {
+      await prisma.project.update({ where: { id: projectId }, data: { currentVersionId: versionId } })
+    }
+  })
+
+  it('keeps a held decision on a move to another batch and refuses Unassigned', async () => {
+    const { batch, sample, approval } = await shortlistedInBatch()
+    const { id } = sample
+    const next = await createBatch('Later', '2027-04-01', '2027-06-30')
+    await store.writeGrantDecision(approval, reviewer)
+    await expect(store.writeGrantBatchMove({ id, batchId: null, expectedBatchId: batch.id }, reviewer)).rejects.toThrow('Take back the decision first')
+    await store.writeGrantBatchMove({ id, batchId: next.id, expectedBatchId: batch.id }, reviewer)
+    expect(await states(id)).toEqual(['HELD'])
+    await store.writeGrantDecisionTakeBack({ id, decisionId: (await prisma.grantDecision.findFirstOrThrow({ where: { applicationId: id } })).id }, reviewer)
+    await store.writeGrantBatchMove({ id, batchId: null, expectedBatchId: next.id }, reviewer)
+    expect(await prisma.grantApplication.findUniqueOrThrow({ where: { id } })).toMatchObject({ reviewBatchId: null })
   })
 })

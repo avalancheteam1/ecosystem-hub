@@ -9,13 +9,15 @@ import { prisma } from '@/lib/db'
 import { PROJECT_PROGRAMS, recordProjectActivity, type ProjectActivityEvent } from '@/lib/project-activity'
 import { recordMilestoneDelivery } from '@/lib/project-milestones'
 import { currentGrantShortlist, grantBatchWindow } from './review'
+import { prepareGrantResultEmails } from './result-emails'
 import { findGrantBatchForSubmission, lockGrantBatchWindows } from './review-batches'
-import { canEditGrant, canFundGrantMilestone, canReviewGrant, canReviewGrantMilestoneDelivery, canUpdateGrantVersion, canWithdrawGrant, GRANT_SEAL_NOTE, grantMilestoneState, OPEN_GRANT_STATUSES } from './rules'
-import { completeGrantSchema, draftAnswersSchema, grantAmountCents, type GrantAnswers, type MilestoneFunding, type decideGrantSchema, type grantProjectMilestoneSchema, type grantShortlistSchema, type grantReviewBatchSchema, type moveGrantBatchSchema, type reviewDeliverySchema, type saveGrantDraftSchema, type grantImpactMeasureSchema, type grantImpactReviewSchema, type grantImpactSubmissionSchema } from './schemas'
+import { canEditGrant, canFundGrantMilestone, canReviewGrant, canReviewGrantMilestoneDelivery, canUpdateGrantVersion, canWithdrawGrant, GRANT_SEAL_NOTE, grantMilestoneState, holdsGrantDecision, OPEN_GRANT_STATUSES } from './rules'
+import { completeGrantSchema, draftAnswersSchema, grantAmountCents, type GrantAnswers, type MilestoneFunding, type decideGrantSchema, type grantProjectMilestoneSchema, type grantShortlistSchema, type grantReviewBatchSchema, type moveGrantBatchSchema, type reviewDeliverySchema, type saveGrantDraftSchema, type takeBackGrantDecisionSchema, type grantImpactMeasureSchema, type grantImpactReviewSchema, type grantImpactSubmissionSchema } from './schemas'
 import type { z } from 'zod'
 
 type Tx = Prisma.TransactionClient
 const STALE = 'This application changed since you opened it. Reload and try again.'
+const BATCH_CHANGED = 'The application’s batch changed. Reload the page before trying again.'
 
 // Serialize writes to an application, including edits and delivery decisions. The review forms
 // also carry the submission or delivery they actually displayed, so a newer attempt is never decided by an old form.
@@ -66,6 +68,23 @@ async function grantTransaction<T>(fn: (tx: Tx, audits: AuditEntry[]) => Promise
 async function requireIndependentReviewer(tx: Tx, grant: { applicantId: string; projectId: string }, actorId: string) {
   if (grant.applicantId === actorId) throw new ForbiddenError('You cannot review your own application')
   if (!await canReviewGrantProject(tx, grant, actorId)) throw new ForbiddenError('You cannot review a grant for a project you belong to')
+}
+
+/** The decision waiting for the batch's release, at most one. Call after `lockApplication`. */
+function heldDecision(tx: Tx, applicationId: string) {
+  return tx.grantDecision.findFirst({ where: { applicationId, state: 'HELD' }, select: { id: true, outcome: true } })
+}
+
+async function requireNoHeldDecision(tx: Tx, applicationId: string) {
+  if (await heldDecision(tx, applicationId)) throw new ActionError('This application already has a decision. Take back the decision first')
+}
+
+/** The applicant changed or withdrew what was decided. They don't know about the decision, so only the audit log says so. */
+async function discardHeldDecision(tx: Tx, applicationId: string, actorId: string, audits: AuditEntry[]) {
+  const held = await heldDecision(tx, applicationId)
+  if (!held) return
+  await tx.grantDecision.update({ where: { id: held.id }, data: { state: 'DISCARDED' } })
+  audits.push(audit(actorId, 'discard_decision', applicationId, { decisionId: held.id, outcome: held.outcome }))
 }
 
 function activity(tx: Tx, grant: { id: string; projectId: string; projectVersionId: string | null }, actorId: string, event: ProjectActivityEvent) {
@@ -207,6 +226,7 @@ export function writeGrantVersionUpdate(id: string, actorId: string) {
     if (!canUpdateGrantVersion(grant.status)) throw new ActionError('Only an application in review can be updated')
     const versionId = await editableProject(tx, grant.projectId, actorId)
     if (versionId === grant.projectVersionId) throw new ActionError('Your project has not changed since you submitted it')
+    await discardHeldDecision(tx, id, actorId, audits)
     const { now, sealed } = await pinVersion(tx, grant, versionId, actorId, audits)
     const updated = await tx.grantApplication.update({ where: { id }, data: {
       submittedAt: now, projectVersionId: versionId,
@@ -222,6 +242,7 @@ export function writeGrantWithdrawal(id: string, actorId: string) {
   return grantTransaction(async (tx, audits) => {
     const grant = await lockApplication(tx, id, actorId)
     if (!canWithdrawGrant(grant.status)) throw new ActionError('This application cannot be withdrawn')
+    await discardHeldDecision(tx, id, actorId, audits)
     await tx.grantApplication.update({ where: { id }, data: { status: 'WITHDRAWN', shortlistedAt: null } })
     await activity(tx, grant, actorId, 'withdrawn')
     audits.push(audit(actorId, 'withdraw', id, { status: 'WITHDRAWN', projectVersionId: grant.projectVersionId }))
@@ -235,6 +256,7 @@ export function writeGrantShortlist(input: z.infer<typeof grantShortlistSchema>,
     const grant = await lockApplication(tx, id)
     await requireIndependentReviewer(tx, grant, actorId)
     if (!canReviewGrant(grant.status) || grant.submittedAt?.toISOString() !== submittedAt) throw new ActionError(STALE)
+    await requireNoHeldDecision(tx, id)
     const shortlistedAt = currentGrantShortlist(grant)
     if (Boolean(shortlistedAt) === shortlisted) return { id }
     if ((shortlistedAt?.toISOString() ?? null) !== expectedShortlistedAt) throw new ActionError(STALE)
@@ -249,17 +271,50 @@ export function writeGrantShortlist(input: z.infer<typeof grantShortlistSchema>,
   })
 }
 
-export function writeGrantDecision(input: z.infer<typeof decideGrantSchema>, actorId: string) {
+/**
+ * Holds an award or rejection until its batch is released: only the decision and its audit entry are written, so
+ * nothing the applicant or team sees moves. Everything else counts right away; the caller then runs `send`.
+ */
+export function writeGrantDecision(input: z.infer<typeof decideGrantSchema> & { emailsConfirmed?: string }, actorId: string) {
   return grantTransaction(async (tx, audits) => {
     const { id, outcome, note, internalNote } = input
     const grant = await lockApplication(tx, id)
     await requireIndependentReviewer(tx, grant, actorId)
     if (!canReviewGrant(grant.status) || grant.submittedAt?.toISOString() !== input.submittedAt) throw new ActionError(STALE)
+    await requireNoHeldDecision(tx, id)
     if (outcome === 'APPROVED' && !currentGrantShortlist(grant)) throw new ActionError('Shortlist this application before approving it.')
-    const decision = await tx.grantDecision.create({ data: { applicationId: id, outcome, note, internalNote: internalNote || null, reviewerId: actorId } })
-    await tx.grantApplication.update({ where: { id }, data: { status: outcome, ...(outcome !== 'CHANGES_REQUESTED' && { shortlistedAt: null }) } })
-    await activity(tx, grant, actorId, outcome === 'APPROVED' ? 'grant_approved' : outcome === 'REJECTED' ? 'rejected' : 'changes_requested')
-    audits.push(audit(actorId, 'decide', id, { outcome, decisionId: decision.id, amountCents: amountCents(draftAnswersSchema.parse(grant.answers)) }))
+    const held = holdsGrantDecision(outcome, grant.reviewBatchId !== null)
+    if (outcome !== 'CHANGES_REQUESTED' && input.held !== undefined && input.held !== held) throw new ActionError(BATCH_CHANGED)
+    // Under the lock, so a batch move can't slip in between holding the decision and preparing its email.
+    const { emailed, send } = held || outcome === 'CHANGES_REQUESTED' ? { emailed: 0, send: () => {} }
+      : await prepareGrantResultEmails([{ ...await resultRecipient(tx, id), outcome, applicationId: id }], input.emailsConfirmed)
+    const decision = await tx.grantDecision.create({ data: { applicationId: id, outcome, note, internalNote: internalNote || null, reviewerId: actorId, state: held ? 'HELD' : 'RELEASED' } })
+    if (!held) {
+      await tx.grantApplication.update({ where: { id }, data: { status: outcome, ...(outcome !== 'CHANGES_REQUESTED' && { shortlistedAt: null }) } })
+      await activity(tx, grant, actorId, outcome === 'APPROVED' ? 'grant_approved' : outcome === 'REJECTED' ? 'rejected' : 'changes_requested')
+    }
+    audits.push(audit(actorId, 'decide', id, { outcome, decisionId: decision.id, amountCents: amountCents(draftAnswersSchema.parse(grant.answers)), ...(held && { held }) }))
+    return { id, held, emailed, send }
+  })
+}
+
+async function resultRecipient(tx: Tx, id: string) {
+  const { applicant, projectVersion, project } = await tx.grantApplication.findUniqueOrThrow({
+    where: { id }, select: { applicant: { select: { email: true } }, projectVersion: { select: { name: true } }, project: { select: { slug: true } } },
+  })
+  return { to: applicant.email, project: projectVersion?.name ?? project.slug }
+}
+
+/** Undoes a held decision, so the case is in review for the staff too. */
+export function writeGrantDecisionTakeBack(input: z.infer<typeof takeBackGrantDecisionSchema>, actorId: string) {
+  return grantTransaction(async (tx, audits) => {
+    const { id, decisionId } = input
+    const grant = await lockApplication(tx, id)
+    await requireIndependentReviewer(tx, grant, actorId)
+    const held = await heldDecision(tx, id)
+    if (held?.id !== decisionId) throw new ActionError(STALE)
+    await tx.grantDecision.update({ where: { id: decisionId }, data: { state: 'DISCARDED' } })
+    audits.push(audit(actorId, 'take_back_decision', id, { decisionId, outcome: held.outcome }))
     return { id }
   })
 }
@@ -297,7 +352,8 @@ export function writeGrantBatchMove(input: z.infer<typeof moveGrantBatchSchema>,
     if (grant.status === 'DRAFT' || !grant.submittedAt) throw new ForbiddenError('Application not found')
     await requireIndependentReviewer(tx, grant, actorId)
     if (grant.reviewBatchId === batchId) return { id }
-    if (grant.reviewBatchId !== expectedBatchId) throw new ActionError('The application’s batch changed. Reload the page before trying again.')
+    if (grant.reviewBatchId !== expectedBatchId) throw new ActionError(BATCH_CHANGED)
+    if (!batchId && await heldDecision(tx, id)) throw new ActionError('Take back the decision first')
     if (batchId && !await tx.grantReviewBatch.findUnique({ where: { id: batchId }, select: { id: true } })) {
       throw new ActionError('Choose an existing review batch')
     }

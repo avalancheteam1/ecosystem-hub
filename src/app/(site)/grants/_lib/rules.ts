@@ -23,6 +23,8 @@ export const canReviewGrant = (status: GrantStatus) => status === 'SUBMITTED'
 export const canFundGrantMilestone = (status: string) => status === 'planned' || status === 'in_progress'
 // Legacy milestones have no explicit funding selection and remain eligible for delivery review.
 export const canReviewGrantMilestoneDelivery = (fundingRequested: boolean | null) => fundingRequested !== false
+/** An award or rejection in a review batch waits for the batch's release. Without a batch nothing would release it, so it counts right away. */
+export const holdsGrantDecision = (outcome: (typeof GRANT_OUTCOMES)[number], inBatch: boolean) => outcome !== 'CHANGES_REQUESTED' && inBatch
 /** While in review the applicant can send the project's newer version (like updating a hackathon submission). Answers stay as submitted. */
 export const canUpdateGrantVersion = (status: GrantStatus) => status === 'SUBMITTED'
 

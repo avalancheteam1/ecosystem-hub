@@ -60,9 +60,14 @@ export function GrantDecisionHistory({ grant, decisionReviewers, decisionNotes }
       <ol className="space-y-4">
         {grant.decisions.map((decision) => (
           <li key={decision.id} className="rounded-lg border border-line p-4">
-            <p className="font-medium text-fg-heading">{grantStatusLabels[decision.outcome]}</p>
+            <p className="flex flex-wrap items-center gap-2 font-medium text-fg-heading">
+              {grantStatusLabels[decision.outcome]}
+              {decision.state === 'HELD' && <StatusPill tone="warning">Not released</StatusPill>}
+              {decision.state === 'DISCARDED' && <StatusPill>Discarded, never shown to the applicant</StatusPill>}
+            </p>
             <div className="flex flex-wrap gap-x-3 gap-y-1">
               <GrantTime date={decision.createdAt} />
+              {decision.releasedAt && <span className="text-sm text-fg-muted">Released <GrantTime date={decision.releasedAt} /></span>}
               {decisionReviewers && <span className="text-sm text-fg-muted">{decisionReviewers[decision.id] ? `Reviewed by ${decisionReviewers[decision.id]}` : 'Reviewer unavailable'}</span>}
             </div>
             <p className="mt-2 whitespace-pre-wrap break-words text-fg-body">{decision.note}</p>

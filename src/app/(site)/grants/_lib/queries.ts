@@ -18,7 +18,7 @@ const listSelect = {
   project: { select: { slug: true, currentVersion: { select: { id: true, name: true, number: true } } } },
 } satisfies Prisma.GrantApplicationSelect
 
-const decisionSelect = { id: true, outcome: true, note: true, createdAt: true } as const
+const decisionSelect = { id: true, outcome: true, note: true, createdAt: true, state: true, releasedAt: true } as const
 const deliverySelect = { id: true, evidenceId: true, status: true, note: true, createdAt: true } as const
 const historyOrder = [{ createdAt: 'desc' }, { id: 'desc' }] as const
 const projectMilestoneSelect = {
@@ -32,7 +32,8 @@ const reviewerSelect = { select: { name: true } } as const
 const caseSelect = {
   ...listSelect,
   applicantId: true, answers: true,
-  decisions: { orderBy: [...historyOrder], select: decisionSelect },
+  // Held and discarded decisions are staff-only.
+  decisions: { where: { state: 'RELEASED' }, orderBy: [...historyOrder], select: decisionSelect },
   milestones: { orderBy: { position: 'asc' }, select: { ...milestoneSelect, deliveries: { orderBy: [...historyOrder], select: deliverySelect } } },
 } satisfies Prisma.GrantApplicationSelect
 
@@ -42,7 +43,7 @@ const staffCaseSelect = {
   reviewBatch: { select: { id: true, name: true, startsAt: true } },
   shortlistedAt: true,
   project: { select: { ...listSelect.project.select, members: { select: { role: true, user: { select: { id: true, name: true } } } } } },
-  decisions: { ...caseSelect.decisions, select: { ...decisionSelect, internalNote: true, reviewer: reviewerSelect } },
+  decisions: { orderBy: [...historyOrder], select: { ...decisionSelect, internalNote: true, reviewer: reviewerSelect } },
   milestones: { ...caseSelect.milestones, select: { ...milestoneSelect, deliveries: { orderBy: [...historyOrder], select: { ...deliverySelect, internalNote: true, reviewer: reviewerSelect } } } },
 } satisfies Prisma.GrantApplicationSelect
 
@@ -76,9 +77,14 @@ function grantMilestone(m: CaseRow['milestones'][number]) {
 
 const emptyAnswers: GrantAnswers = { demoUrl: '', demoInstructions: '', expectedOutcome: '', traction: '', requestedAmount: '', fundingUse: '', fit: '', xContact: '', telegram: '', extraUrl: '' }
 
+/** Released decisions, dated by when they became visible: a held one must not show how long it waited. */
+function publicDecisions<T extends { state: string; createdAt: Date; releasedAt: Date | null }>(decisions: T[]) {
+  return decisions.filter(({ state }) => state === 'RELEASED').map((d) => ({ ...d, createdAt: d.releasedAt ?? d.createdAt, releasedAt: null as Date | null }))
+}
+
 function grantCase(row: CaseRow, showAnswers: boolean) {
   return {
-    ...grantRow(row), applicantId: row.applicantId, projectSlug: row.project.slug, decisions: row.decisions,
+    ...grantRow(row), applicantId: row.applicantId, projectSlug: row.project.slug, decisions: publicDecisions(row.decisions),
     submittedVersionNumber: row.projectVersion?.number ?? null,
     currentVersion: row.project.currentVersion && { id: row.project.currentVersion.id, number: row.project.currentVersion.number },
     answers: showAnswers ? draftAnswersSchema.parse(row.answers) : emptyAnswers,
@@ -128,6 +134,9 @@ export async function getApplicantGrant(userId: string, id: string) {
   return { ...grant, draftFunding, onTeam, milestones: onTeam ? grant.milestones : grant.milestones.map((m) => ({ ...m, live: null, evidence: [], changed: false })) }
 }
 
+/** Not decided yet: a held decision only waits for the batch's release. */
+const undecided = { decisions: { none: { state: 'HELD' } } } satisfies Prisma.GrantApplicationWhereInput
+
 type ReviewScope = { reviewerId: string; stage?: GrantReviewStage; status?: GrantStatus; q?: string; batch?: string }
 
 function independentReviewerWhere(reviewerId: string): Prisma.GrantApplicationWhereInput {
@@ -143,6 +152,7 @@ function reviewWhere({ reviewerId, stage, status, q, batch }: ReviewScope): Pris
       : stage === 'shortlist' ? { in: ['SUBMITTED', 'CHANGES_REQUESTED'] } : { not: 'DRAFT' },
     ...(stage === 'shortlist' && {
       shortlistedAt: { not: null },
+      ...undecided,
       ...independentReviewerWhere(reviewerId),
     }),
     ...(name && { OR: [
@@ -159,6 +169,7 @@ export async function listReviewGrants({ page = 1, ...scope }: ReviewScope & { p
   const skip = (page - 1) * GRANT_REVIEW_PAGE_SIZE
   const select = {
     ...listSelect, applicantId: true, shortlistedAt: true,
+    decisions: { where: { state: 'HELD' }, take: 1, select: { outcome: true } },
     reviewBatch: { select: { id: true, name: true } },
     impactMeasures: { where: { submissions: { some: { review: { is: null } } } }, take: 1, select: { id: true } },
     project: { select: { ...listSelect.project.select, members: { where: { userId: scope.reviewerId }, select: { userId: true } } } },
@@ -177,12 +188,16 @@ export async function listReviewGrants({ page = 1, ...scope }: ReviewScope & { p
     if (remaining > 0) rows.push(...await read({ ...where, reviewBatchId: null }, Math.max(0, skip - assignedCount), remaining))
     return { rows, total }
   }, { isolationLevel: 'RepeatableRead' })
-  return { rows: rows.map((row) => ({
-    ...grantRow(row),
-    batch: grantReviewBatch(row.reviewBatch),
-    checkInWaiting: row.status === 'APPROVED' && row.impactMeasures.length > 0,
-    shortlisted: currentGrantShortlist(row) !== null && canActOnGrant(row.applicantId, scope.reviewerId, row.project.members.length > 0),
-  })), total }
+  return { rows: rows.map((row) => {
+    const canAct = canActOnGrant(row.applicantId, scope.reviewerId, row.project.members.length > 0)
+    const held = canAct ? row.decisions[0]?.outcome : undefined
+    return {
+      ...grantRow(row), held,
+      batch: grantReviewBatch(row.reviewBatch),
+      checkInWaiting: row.status === 'APPROVED' && row.impactMeasures.length > 0,
+      shortlisted: canAct && !held && currentGrantShortlist(row) !== null,
+    }
+  }), total }
 }
 
 export async function getGrantReviewStageCounts(reviewerId: string, q?: string, batch?: string) {
@@ -198,7 +213,7 @@ export async function getNextReviewGrant({ id, submittedAt, reviewBatch, ...scop
   id: string; submittedAt: Date; reviewBatch: { id: string; startsAt: Date } | null
 }) {
   if (scope.stage === 'winners' || (scope.status && scope.status !== 'SUBMITTED')) return null
-  const where = { ...reviewWhere({ ...scope, status: 'SUBMITTED' }), ...independentReviewerWhere(scope.reviewerId), id: { not: id } }
+  const where = { ...reviewWhere({ ...scope, status: 'SUBMITTED' }), ...independentReviewerWhere(scope.reviewerId), ...undecided, id: { not: id } }
   const find = (filter: Prisma.GrantApplicationWhereInput) =>
     prisma.grantApplication.findFirst({ where: { AND: [where, filter] }, select: { id: true }, orderBy: reviewOrder })
   const withinBatch = { OR: [{ submittedAt: { lt: submittedAt } }, { submittedAt, id: { lt: id } }] }
@@ -217,7 +232,7 @@ export async function getNextReviewGrant({ id, submittedAt, reviewBatch, ...scop
 
 export async function getGrantReviewCounts() {
   const [applications, evidence, checkIns] = await Promise.all([
-    prisma.grantApplication.count({ where: { status: 'SUBMITTED' } }),
+    prisma.grantApplication.count({ where: { status: 'SUBMITTED', ...undecided } }),
     // Same rule as grantMilestoneState: approved, milestone done, not verified, latest delivery link not answered yet.
     prisma.$queryRaw<[{ count: number }]>`
       SELECT count(*)::int AS count FROM grant_milestones gm
@@ -245,18 +260,22 @@ export async function canReviewGrantProject(
   return canActOnGrant(grant.applicantId, reviewerId, Boolean(member))
 }
 
-export async function getReviewGrant(id: string) {
+/** `reviewerId`: the viewer. Held and discarded decisions are only included if they can act on the case, so never without one. */
+export async function getReviewGrant(id: string, reviewerId?: string) {
   const row = await prisma.grantApplication.findFirst({ where: { id, status: { not: 'DRAFT' } }, select: staffCaseSelect })
   if (!row) return null
   const [submittedProject, earlier] = await Promise.all([
     row.projectVersionId ? getSubmittedGrantProject(row.projectId, row.projectVersionId) : null,
-    // Other applications of the same project that reached staff (drafts never do), with their latest decision.
+    // Other applications of the same project that reached staff (drafts never do), with their latest decision that stands.
     prisma.grantApplication.findMany({
       where: { projectId: row.projectId, id: { not: id }, status: { not: 'DRAFT' } },
-      select: { id: true, status: true, submittedAt: true, decisions: { orderBy: [...historyOrder], take: 1, select: { outcome: true, note: true, createdAt: true } } },
+      select: { id: true, applicantId: true, status: true, submittedAt: true, decisions: { where: { state: { not: 'DISCARDED' } }, orderBy: [...historyOrder], select: { outcome: true, note: true, state: true } } },
       orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
     }),
   ])
+  const isMember = row.project.members.some(({ user }) => user.id === reviewerId)
+  const canAct = (applicantId: string) => reviewerId !== undefined && canActOnGrant(applicantId, reviewerId, isMember)
+  const decisions = canAct(row.applicantId) ? row.decisions : publicDecisions(row.decisions)
   const reviewers = (items: { id: string; reviewer: { name: string } | null }[]) =>
     Object.fromEntries(items.flatMap(({ id, reviewer }) => reviewer ? [[id, reviewer.name]] : [])) as Record<string, string>
   const notes = (items: { id: string; internalNote: string | null }[]) =>
@@ -265,16 +284,20 @@ export async function getReviewGrant(id: string) {
   // Revised or withdrawn answers are not published to reviewers by a draft save.
   return {
     ...grantCase(row, row.status !== 'CHANGES_REQUESTED' && row.status !== 'WITHDRAWN'),
+    decisions,
     reviewBatch: row.reviewBatch,
     shortlistedAt: currentGrantShortlist(row),
     submittedProject,
-    earlier: earlier.map(({ decisions, ...application }) => ({ ...application, latestDecision: decisions[0] ?? null })),
+    earlier: earlier.map(({ decisions, applicantId, ...application }) => {
+      const latest = decisions.find(({ state }) => state === 'RELEASED' || canAct(applicantId))
+      return { ...application, held: latest?.state === 'HELD' ? latest.outcome : undefined, latestDecision: latest ? { outcome: latest.outcome, note: latest.note } : null }
+    }),
     team: row.project.members
       .map(({ role, user }) => ({ id: user.id, name: user.name, role }))
       .toSorted((a, b) => roleOrder.indexOf(a.role) - roleOrder.indexOf(b.role) || a.name.localeCompare(b.name)),
-    decisionReviewers: reviewers(row.decisions),
+    decisionReviewers: reviewers(decisions),
     deliveryReviewers: reviewers(deliveries),
-    decisionNotes: notes(row.decisions),
+    decisionNotes: notes(decisions),
     deliveryNotes: notes(deliveries),
   }
 }
