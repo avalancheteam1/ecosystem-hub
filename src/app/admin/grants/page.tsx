@@ -141,7 +141,7 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
             applicant: grant.applicantName,
             status: (
               <div className="flex flex-wrap items-center gap-2">
-                {grant.status === 'CHANGES_REQUESTED' ? <StatusPill tone="warning">Awaiting applicant reply</StatusPill> : <GrantStatusPill status={grant.status} />}
+                {grant.status === 'CHANGES_REQUESTED' ? <StatusPill tone="warning">Awaiting applicant reply</StatusPill> : <GrantStatusPill status={grant.status} held={grant.held} />}
                 {stage === 'applications' && grant.shortlisted && <Badge variant="secondary">Shortlisted</Badge>}
                 {grant.checkInWaiting && <StatusPill tone="warning">Check-in to review</StatusPill>}
               </div>

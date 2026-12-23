@@ -13,6 +13,13 @@ enum GrantOutcome {
   CHANGES_REQUESTED
 }
 
+/// HELD: decided, but only staff may know until the batch is released. DISCARDED: taken back or overtaken by the applicant, never shown to them.
+enum GrantDecisionState {
+  HELD
+  RELEASED
+  DISCARDED
+}
+
 enum GrantDeliveryStatus {
   VERIFIED
   RETURNED
@@ -130,6 +137,9 @@ model GrantDecision {
   note          String
   /// Staff-only, never shown to the applicant.
   internalNote  String?
+  state         GrantDecisionState @default(RELEASED)
+  /// When a held decision became visible. Null = visible since `createdAt`.
+  releasedAt    DateTime?
   createdAt     DateTime         @default(now())
 
   reviewerId    String?

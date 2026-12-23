@@ -11,8 +11,8 @@ import { MilestoneDialog } from '@/components/milestone-dialog'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useActionToast } from '@/hooks/use-action-toast'
-import { decideGrant, reviewGrantDelivery, saveGrantProjectMilestone, setGrantShortlist, updateGrantVersion, withdrawGrant } from '../_lib/actions'
-import { DELIVERY_OUTCOMES, GRANT_OUTCOMES } from '../_lib/rules'
+import { decideGrant, reviewGrantDelivery, saveGrantProjectMilestone, setGrantShortlist, takeBackGrantDecision, updateGrantVersion, withdrawGrant } from '../_lib/actions'
+import { DELIVERY_OUTCOMES, GRANT_OUTCOMES, isGrantResult } from '../_lib/rules'
 
 type LiveMilestone = { id: string; title: string; description: string | null; deliverable: string | null; targetDate: string; status: string; updatedAt: Date }
 
@@ -126,19 +126,23 @@ const decisionChoices: ReviewChoice<(typeof GRANT_OUTCOMES)[number]>[] = [
   { outcome: 'REJECTED', label: 'Not approve', title: 'Not approve application', description: 'Closes this application. The project can apply again with a new application.', icon: <X aria-hidden />, variant: 'ghost', className: caseActionClass },
 ]
 
-/** Staff decision on a submitted application. `submittedAt` is the submission this page showed, so a newer one is never decided by a stale page. */
-export function GrantDecisionButtons({ id, submittedAt, shortlistedAt, winnersHref }: { id: string; submittedAt: string; shortlistedAt: string | null; winnersHref: string }) {
+/** Staff decision on a submitted application. `submittedAt` is the submission this page showed, so a newer one is never decided by a stale page. `batch`: its review batch; without one only a clarification can be requested. */
+export function GrantDecisionButtons({ id, submittedAt, shortlistedAt, batch }: { id: string; submittedAt: string; shortlistedAt: string | null; batch: string | null }) {
   const { pending, run } = useActionToast()
-  const router = useRouter()
   const shortlisted = shortlistedAt !== null
+  const choices = decisionChoices.filter(({ outcome }) => isGrantResult(outcome) ? batch !== null && (shortlisted || outcome !== 'APPROVED') : true).map((choice) => ({
+    ...choice,
+    description: `${choice.description} ${isGrantResult(choice.outcome)
+      ? `The result is held: the applicant sees “In review” until batch “${batch}” is released.`
+      : 'The applicant sees this right away.'}`,
+  }))
   return (
     <ReviewButtons
-      choices={shortlisted ? decisionChoices : decisionChoices.filter(({ outcome }) => outcome !== 'APPROVED')}
+      choices={choices}
       pending={pending}
       submit={(outcome, notes) => run(
         () => decideGrant({ id, submittedAt, outcome, ...notes }),
-        'Decision recorded',
-        outcome === 'APPROVED' ? () => router.push(winnersHref) : undefined,
+        isGrantResult(outcome) ? 'Decision held until the batch is released' : 'Clarification requested',
       )}
     >
       <Button
@@ -157,6 +161,12 @@ export function GrantDecisionButtons({ id, submittedAt, shortlistedAt, winnersHr
       </Button>
     </ReviewButtons>
   )
+}
+
+/** Undoes a decision that isn't released yet. The applicant never knew about it. */
+export function TakeBackGrantDecisionButton({ id, decisionId }: { id: string; decisionId: string }) {
+  const { pending, run } = useActionToast()
+  return <ConfirmButton size="default" variant="outline" disabled={pending} message="Take back this decision? The application goes back to review and needs a new decision." onConfirm={() => void run(() => takeBackGrantDecision({ id, decisionId }), 'Decision taken back')}>Take back decision</ConfirmButton>
 }
 
 const deliveryChoices = (position: number): ReviewChoice<(typeof DELIVERY_OUTCOMES)[number]>[] => [

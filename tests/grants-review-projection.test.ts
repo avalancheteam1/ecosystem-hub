@@ -49,7 +49,7 @@ describe('staff Grants case read boundary', () => {
     seedReviewCase('sealed-1')
     db.grantApplication.findFirst.mockResolvedValue({
       ...application,
-      decisions: [{ id: 'decision-1', outcome: 'REJECTED', note: 'Not approved', createdAt: new Date(0), reviewer: { name: 'Example reviewer' } }],
+      decisions: [{ id: 'decision-1', outcome: 'REJECTED', note: 'Not approved', createdAt: new Date(0), state: 'RELEASED', releasedAt: null, reviewer: { name: 'Example reviewer' } }],
     })
     expect(await grants.getReviewGrant(application.id)).toMatchObject({ decisionReviewers: { 'decision-1': 'Example reviewer' } })
   })
