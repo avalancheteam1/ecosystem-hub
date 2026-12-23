@@ -3,7 +3,6 @@
 import { revalidatePath } from 'next/cache'
 import { action } from '@/lib/action'
 import { ForbiddenError } from '@/lib/action-error'
-import { emailsConfirmed } from '@/lib/mailer'
 import { can } from '@/lib/permissions'
 import { requireFlag } from '@/lib/flag-store'
 import { decideGrantSchema, grantReviewBatchSchema, moveGrantBatchSchema, grantIdSchema, grantProjectMilestoneSchema, grantShortlistSchema, reviewDeliverySchema, saveGrantDraftSchema, takeBackGrantDecisionSchema, grantImpactMeasureSchema, grantImpactReviewSchema, grantImpactSubmissionSchema } from './schemas'
@@ -45,12 +44,9 @@ export const withdrawGrant = action({ schema: grantIdSchema, permission: 'user' 
   return refresh(await writeGrantWithdrawal(id, user.id))
 })
 
-export const decideGrant = action({ schema: decideGrantSchema.extend({ emailsConfirmed }), permission: 'grants.review' }, async (input, user) => {
+export const decideGrant = action({ schema: decideGrantSchema, permission: 'grants.review' }, async (input, user) => {
   await requireFlag('grants')
-  const { id, held, emailed, send } = await writeGrantDecision(input, user.id)
-  send()
-  refresh({ id })
-  return { id, held, emailed }
+  return refresh(await writeGrantDecision(input, user.id))
 })
 
 export const takeBackGrantDecision = action({ schema: takeBackGrantDecisionSchema, permission: 'grants.review' }, async (input, user) => {

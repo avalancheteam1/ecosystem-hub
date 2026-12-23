@@ -9,9 +9,8 @@ import { prisma } from '@/lib/db'
 import { PROJECT_PROGRAMS, recordProjectActivity, type ProjectActivityEvent } from '@/lib/project-activity'
 import { recordMilestoneDelivery } from '@/lib/project-milestones'
 import { currentGrantShortlist, grantBatchWindow } from './review'
-import { prepareGrantResultEmails } from './result-emails'
 import { findGrantBatchForSubmission, lockGrantBatchWindows } from './review-batches'
-import { canEditGrant, canFundGrantMilestone, canReviewGrant, canReviewGrantMilestoneDelivery, canUpdateGrantVersion, canWithdrawGrant, GRANT_SEAL_NOTE, grantMilestoneState, holdsGrantDecision, OPEN_GRANT_STATUSES } from './rules'
+import { canEditGrant, canFundGrantMilestone, canReviewGrant, canReviewGrantMilestoneDelivery, canUpdateGrantVersion, canWithdrawGrant, GRANT_SEAL_NOTE, grantMilestoneState, isGrantResult, OPEN_GRANT_STATUSES } from './rules'
 import { completeGrantSchema, draftAnswersSchema, grantAmountCents, type GrantAnswers, type MilestoneFunding, type decideGrantSchema, type grantProjectMilestoneSchema, type grantShortlistSchema, type grantReviewBatchSchema, type moveGrantBatchSchema, type reviewDeliverySchema, type saveGrantDraftSchema, type takeBackGrantDecisionSchema, type grantImpactMeasureSchema, type grantImpactReviewSchema, type grantImpactSubmissionSchema } from './schemas'
 import type { z } from 'zod'
 
@@ -272,10 +271,10 @@ export function writeGrantShortlist(input: z.infer<typeof grantShortlistSchema>,
 }
 
 /**
- * Holds an award or rejection until its batch is released: only the decision and its audit entry are written, so
- * nothing the applicant or team sees moves. Everything else counts right away; the caller then runs `send`.
+ * Holds an award or rejection until its batch is released (`release.ts`): only the decision and its audit entry are
+ * written, so nothing the applicant or team sees moves. A clarification request counts right away.
  */
-export function writeGrantDecision(input: z.infer<typeof decideGrantSchema> & { emailsConfirmed?: string }, actorId: string) {
+export function writeGrantDecision(input: z.infer<typeof decideGrantSchema>, actorId: string) {
   return grantTransaction(async (tx, audits) => {
     const { id, outcome, note, internalNote } = input
     const grant = await lockApplication(tx, id)
@@ -283,26 +282,16 @@ export function writeGrantDecision(input: z.infer<typeof decideGrantSchema> & { 
     if (!canReviewGrant(grant.status) || grant.submittedAt?.toISOString() !== input.submittedAt) throw new ActionError(STALE)
     await requireNoHeldDecision(tx, id)
     if (outcome === 'APPROVED' && !currentGrantShortlist(grant)) throw new ActionError('Shortlist this application before approving it.')
-    const held = holdsGrantDecision(outcome, grant.reviewBatchId !== null)
-    if (outcome !== 'CHANGES_REQUESTED' && input.held !== undefined && input.held !== held) throw new ActionError(BATCH_CHANGED)
-    // Under the lock, so a batch move can't slip in between holding the decision and preparing its email.
-    const { emailed, send } = held || outcome === 'CHANGES_REQUESTED' ? { emailed: 0, send: () => {} }
-      : await prepareGrantResultEmails([{ ...await resultRecipient(tx, id), outcome, applicationId: id }], input.emailsConfirmed)
+    const held = isGrantResult(outcome)
+    if (held && !grant.reviewBatchId) throw new ActionError('Move this application to a review batch first. Its result goes out when the batch is released.')
     const decision = await tx.grantDecision.create({ data: { applicationId: id, outcome, note, internalNote: internalNote || null, reviewerId: actorId, state: held ? 'HELD' : 'RELEASED' } })
     if (!held) {
-      await tx.grantApplication.update({ where: { id }, data: { status: outcome, ...(outcome !== 'CHANGES_REQUESTED' && { shortlistedAt: null }) } })
-      await activity(tx, grant, actorId, outcome === 'APPROVED' ? 'grant_approved' : outcome === 'REJECTED' ? 'rejected' : 'changes_requested')
+      await tx.grantApplication.update({ where: { id }, data: { status: outcome } })
+      await activity(tx, grant, actorId, 'changes_requested')
     }
     audits.push(audit(actorId, 'decide', id, { outcome, decisionId: decision.id, amountCents: amountCents(draftAnswersSchema.parse(grant.answers)), ...(held && { held }) }))
-    return { id, held, emailed, send }
+    return { id }
   })
-}
-
-async function resultRecipient(tx: Tx, id: string) {
-  const { applicant, projectVersion, project } = await tx.grantApplication.findUniqueOrThrow({
-    where: { id }, select: { applicant: { select: { email: true } }, projectVersion: { select: { name: true } }, project: { select: { slug: true } } },
-  })
-  return { to: applicant.email, project: projectVersion?.name ?? project.slug }
 }
 
 /** Undoes a held decision, so the case is in review for the staff too. */

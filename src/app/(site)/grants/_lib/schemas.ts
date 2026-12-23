@@ -105,8 +105,7 @@ const note = requiredText(2000)
 /** Staff-only, optional. Empty means none. */
 const internalNote = draftText(2000).optional()
 
-/** `held`: whether the form said the result is held until release, so a batch move meanwhile can't make it visible unannounced. */
-export const decideGrantSchema = grantIdSchema.extend({ submittedAt, outcome: z.enum(GRANT_OUTCOMES), note, internalNote, held: z.boolean().optional() })
+export const decideGrantSchema = grantIdSchema.extend({ submittedAt, outcome: z.enum(GRANT_OUTCOMES), note, internalNote })
 /** `decisionId`: the held decision the reviewer saw. */
 export const takeBackGrantDecisionSchema = grantIdSchema.extend({ decisionId: id })
 export const grantShortlistSchema = grantIdSchema.extend({ submittedAt, expectedShortlistedAt: z.iso.datetime().nullable(), shortlisted: z.boolean() })

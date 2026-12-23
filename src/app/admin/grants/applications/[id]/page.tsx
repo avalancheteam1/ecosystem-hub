@@ -40,10 +40,6 @@ export default async function StaffGrantPage({ params, searchParams }: {
   const backQuery = grantReviewFrom(from)
   const fromQuery = new URLSearchParams(backQuery)
   const context = grantReviewParams(Object.fromEntries(fromQuery))
-  const winnersQuery = new URLSearchParams(fromQuery)
-  winnersQuery.set('stage', 'winners')
-  winnersQuery.delete('status')
-  winnersQuery.delete('page')
   const latestDecision = grant.decisions[0]
   const held = canAct ? grant.decisions.find(({ state }) => state === 'HELD') : undefined
   const next = canAct && grant.submittedAt && (held || latestDecision?.outcome === grant.status)
@@ -61,7 +57,8 @@ export default async function StaffGrantPage({ params, searchParams }: {
       </PageHeader>
       <div className="mb-5 space-y-3 empty:hidden">
         {grant.submittedAt && <p className="text-sm text-fg-muted">Submitted <time dateTime={grant.submittedAt.toISOString()}>{formatUtc(grant.submittedAt)}</time></p>}
-        {reviewAt && <GrantDecisionButtons id={grant.id} submittedAt={reviewAt.toISOString()} shortlistedAt={grant.shortlistedAt?.toISOString() ?? null} batch={grant.reviewBatch?.name ?? null} winnersHref={`/admin/grants?${winnersQuery}`} />}
+        {reviewAt && <GrantDecisionButtons id={grant.id} submittedAt={reviewAt.toISOString()} shortlistedAt={grant.shortlistedAt?.toISOString() ?? null} batch={grant.reviewBatch?.name ?? null} />}
+        {reviewAt && !grant.reviewBatch && <p className="text-sm text-fg-muted">To approve or decline this application, {canMove ? 'move it to a review batch below' : 'ask a batch manager to move it to a review batch'}. Results go out when a batch is released.</p>}
         {held && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 p-3">
             <p className="text-sm text-fg-body">Decision: {grantStatusLabels[held.outcome]}. The applicant still sees “In review” and gets the result when batch “{grant.reviewBatch?.name}” is released.</p>

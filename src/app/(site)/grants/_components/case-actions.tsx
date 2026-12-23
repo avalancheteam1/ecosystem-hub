@@ -12,7 +12,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useActionToast } from '@/hooks/use-action-toast'
 import { decideGrant, reviewGrantDelivery, saveGrantProjectMilestone, setGrantShortlist, takeBackGrantDecision, updateGrantVersion, withdrawGrant } from '../_lib/actions'
-import { DELIVERY_OUTCOMES, GRANT_OUTCOMES, holdsGrantDecision } from '../_lib/rules'
+import { DELIVERY_OUTCOMES, GRANT_OUTCOMES, isGrantResult } from '../_lib/rules'
 
 type LiveMilestone = { id: string; title: string; description: string | null; deliverable: string | null; targetDate: string; status: string; updatedAt: Date }
 
@@ -126,14 +126,13 @@ const decisionChoices: ReviewChoice<(typeof GRANT_OUTCOMES)[number]>[] = [
   { outcome: 'REJECTED', label: 'Not approve', title: 'Not approve application', description: 'Closes this application. The project can apply again with a new application.', icon: <X aria-hidden />, variant: 'ghost', className: caseActionClass },
 ]
 
-/** Staff decision on a submitted application. `submittedAt` is the submission this page showed, so a newer one is never decided by a stale page. `batch`: its review batch, null for none. */
-export function GrantDecisionButtons({ id, submittedAt, shortlistedAt, batch, winnersHref }: { id: string; submittedAt: string; shortlistedAt: string | null; batch: string | null; winnersHref: string }) {
+/** Staff decision on a submitted application. `submittedAt` is the submission this page showed, so a newer one is never decided by a stale page. `batch`: its review batch; without one only a clarification can be requested. */
+export function GrantDecisionButtons({ id, submittedAt, shortlistedAt, batch }: { id: string; submittedAt: string; shortlistedAt: string | null; batch: string | null }) {
   const { pending, run } = useActionToast()
-  const router = useRouter()
   const shortlisted = shortlistedAt !== null
-  const choices = decisionChoices.filter(({ outcome }) => shortlisted || outcome !== 'APPROVED').map((choice) => ({
+  const choices = decisionChoices.filter(({ outcome }) => isGrantResult(outcome) ? batch !== null && (shortlisted || outcome !== 'APPROVED') : true).map((choice) => ({
     ...choice,
-    description: `${choice.description} ${holdsGrantDecision(choice.outcome, batch !== null)
+    description: `${choice.description} ${isGrantResult(choice.outcome)
       ? `The result is held: the applicant sees “In review” until batch “${batch}” is released.`
       : 'The applicant sees this right away.'}`,
   }))
@@ -142,9 +141,8 @@ export function GrantDecisionButtons({ id, submittedAt, shortlistedAt, batch, wi
       choices={choices}
       pending={pending}
       submit={(outcome, notes) => run(
-        (emailsConfirmed) => decideGrant({ id, submittedAt, outcome, held: batch !== null, emailsConfirmed, ...notes }),
-        ({ held, emailed }) => held ? 'Decision held until the batch is released' : emailed ? 'Decision recorded, email sent' : 'Decision recorded',
-        outcome === 'APPROVED' && batch === null ? () => router.push(winnersHref) : undefined,
+        () => decideGrant({ id, submittedAt, outcome, ...notes }),
+        isGrantResult(outcome) ? 'Decision held until the batch is released' : 'Clarification requested',
       )}
     >
       <Button

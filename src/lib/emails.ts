@@ -136,12 +136,12 @@ export const EMAILS = {
     }),
   }),
   'grant-approved': grantResult({
-    label: 'Grant approved', trigger: 'Staff release a batch with approved applications, or approve one that is in no batch',
+    label: 'Grant approved', trigger: 'Staff release a batch with approved applications',
     subject: (project) => `Your Mini Grant application for ${project} was approved`,
     before: 'Congrats - your Mini Grant application for', after: 'was approved.',
   }),
   'grant-rejected': grantResult({
-    label: 'Grant not approved', trigger: 'Staff release a batch with applications that were not approved, or decline one that is in no batch',
+    label: 'Grant not approved', trigger: 'Staff release a batch with applications that were not approved',
     subject: (project) => `Your Mini Grant application for ${project}`,
     before: 'Thank you for applying for a Mini Grant with', after: 'and for the work you put into it. We reviewed your application and it was not approved this time.',
   }),
