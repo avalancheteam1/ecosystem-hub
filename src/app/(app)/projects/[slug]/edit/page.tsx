@@ -35,7 +35,7 @@ export default async function EditProjectPage({ params, searchParams }: { params
           <h2 id="danger-zone" className="text-lg">Danger zone</h2>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-4">
             <p className="max-w-prose text-sm text-fg-muted">Deleting removes the project for the whole team. Submissions to finished hackathons keep their submitted version. Not possible while the project is in a running hackathon.</p>
-            <DeleteProjectButton projectId={project.id} name={v.name} />
+            <DeleteProjectButton projectId={project.id} name={v.name} hasOrganization={!!project.organization} />
           </div>
         </section>
       )}

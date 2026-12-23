@@ -1,13 +1,10 @@
-// Organizations: shared by every area (campus today; partners, sponsors, ... later).
-// Server logic in src/lib/organizations.ts, rules (ORG_TYPES, name matching) in src/lib/campus.ts,
-// admin at /admin/campus/organizations.
+// Organizations: shared identity for Campus and Projects.
+// Campus derives its directory and picker scope from ORG_TYPES in src/lib/campus.ts.
 
-/// A university or blockchain club (more types later - ORG_TYPES, only add). Exists only once someone
-/// uses it: universities picked from UniversityCatalog (rorId set, verified) or typed in by a user
-/// (unverified), clubs typed in.
+/// A university, blockchain club, or private builder organization.
 model Organization {
   id                String         @id @default(cuid())
-  /// university | blockchain_club (ORG_TYPES - persisted, only add)
+  /// university | blockchain_club | builder (persisted, only add)
   type              String
   name              String
   /// normalizeOrgName(name) - finds duplicates
@@ -37,6 +34,7 @@ model Organization {
 
   members     UniversityMembership[] @relation("MembershipUniversity")
   clubMembers UniversityMembership[] @relation("MembershipClub")
+  projectOrganization ProjectOrganization?
 
   @@index([type, normalizedName])
   @@index([normalizedAliases], type: Gin)

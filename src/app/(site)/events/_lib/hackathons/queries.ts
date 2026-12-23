@@ -11,6 +11,7 @@ import { assignAll, entryTracks } from './judging'
 import { TEAM_ROLES } from '@/app/(app)/projects/_lib/rules'
 import { canManageHackathon, needsOrganizerTerms } from './rules'
 import { submissionFilterWhere, type SubmissionFilters } from './sponsor-prizes'
+import { submittedRoster, type SubmittedMember } from './submission-team'
 
 /** Full hackathon for the organiser console, or null if the user may not manage it. */
 export const getManagedHackathon = cache(async (id: string, user: CurrentUser) => {
@@ -250,14 +251,28 @@ export async function listAwardableSubmissions(hackathonId: string) {
 
 /** `q` matches the project name or a team member's name/email. */
 export async function listSubmissions(hackathonId: string, q?: string, filters: SubmissionFilters = {}) {
-  return prisma.submission.findMany({
-    where: { hackathonId, ...submissionFilterWhere(filters), ...(q && { project: { OR: [{ currentVersion: { name: { contains: q, mode: 'insensitive' } } }, { members: { some: { user: userSearchWhere(q) } } }] } }) },
+  const rows = await prisma.submission.findMany({
+    where: { hackathonId, ...submissionFilterWhere(filters) },
     orderBy: { createdAt: 'asc' },
     include: {
-      project: { include: { currentVersion: { select: { name: true, shortDescription: true } }, members: { include: { user: { select: { name: true, email: true } } } } } },
+      project: { include: { currentVersion: { select: { name: true, shortDescription: true } }, members: { where: { role: { in: TEAM_ROLES } }, select: { userId: true, role: true, user: { select: { name: true } } } } } },
       entries: { orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }], select: { stageId: true, advancedAt: true, teamSnapshot: true, projectVersion: { select: { number: true, maturity: true } } } },
     },
   })
+  const submissions = rows.map((row) => ({ ...row, roster: submittedRoster(row.entries.at(-1)?.teamSnapshot as SubmittedMember[] | undefined, row.project.members) }))
+  const emails = await submittedRosterEmails(submissions.map((row) => row.roster))
+  const term = q?.toLowerCase()
+  return submissions.map(({ roster, ...row }) => ({
+    ...row,
+    roster: roster.map((member) => ({ ...member, email: emails.get(member.userId) ?? '' })),
+  })).filter((row) => !term || row.project.currentVersion?.name.toLowerCase().includes(term) ||
+    row.roster.some((person) => person.name.toLowerCase().includes(term) || person.email.toLowerCase().includes(term)))
+}
+
+export async function submittedRosterEmails(rosters: SubmittedMember[][]) {
+  const ids = [...new Set(rosters.flatMap((roster) => roster.map((member) => member.userId)))]
+  const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, email: true } }) : []
+  return new Map(users.map(({ id, email }) => [id, email]))
 }
 
 /** Recent correction reasons for the organiser view, after getManagedHackathon checks access. */
@@ -321,7 +336,7 @@ export async function listMySharedDrafts(hackathonId: string, userId: string) {
 /** These reads are organiser-only: the caller must first check access with getManagedHackathon. */
 export async function listManagedDrafts(hackathonId: string, q?: string) {
   return prisma.hackathonSharedDraft.findMany({
-    where: { ...sharedDraftWhere(hackathonId), ...(q && { AND: { project: { OR: [{ currentVersion: { name: { contains: q, mode: 'insensitive' } } }, { members: { some: { user: userSearchWhere(q) } } }] } } }) },
+    where: { ...sharedDraftWhere(hackathonId), ...(q && { AND: { project: { OR: [{ currentVersion: { name: { contains: q, mode: 'insensitive' } } }, { members: { some: { role: { in: TEAM_ROLES }, user: userSearchWhere(q) } } }] } } }) },
     orderBy: [{ createdAt: 'asc' }, { projectId: 'asc' }],
     select: { projectId: true, createdAt: true, project: { select: {
       currentVersion: { select: { name: true, maturity: true } },

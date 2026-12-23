@@ -109,6 +109,25 @@ export const EMAILS = {
       }),
     }),
   }),
+  'organization-invite': define<{ inviter: string; organization: string; project: string; to: string; url: string; days: number }>({
+    group: 'Projects', label: 'Organization invite', trigger: 'An organization admin invites a teammate', recipients: 'The invited person',
+    sample: { inviter: 'Alex Example', organization: 'Example Studio', project: 'Example Project', to: 'sam@example.com', url: 'https://hub.team1.network/projects/organizations/invite/example', days: 14 },
+    render: ({ inviter, organization, project, to, url, days }) => ({
+      subject: 'You’re invited to join a team1 organization',
+      text: `${inviter} invited you to join ${organization} on the team1 Ecosystem Hub. Joining also gives you access to ${project}.
+
+Sign in with ${to} to accept:
+${url}
+
+The link expires in ${days} days.`,
+      html: brandedShell({
+        preheader: `You’re invited to join ${organization}`,
+        body: cell(`${p(`${esc(inviter)} invited you to join <strong>${esc(organization)}</strong>. Joining also gives you access to ${esc(project)}.`)}
+          ${p(`Sign in with ${esc(to)} to accept. This link expires in ${days} days.`)}
+          ${button(url, 'Accept invite')}`),
+      }),
+    }),
+  }),
   'organiser-invite': roleInvite({ label: 'Organiser invite', trigger: 'An organiser adds another organiser', recipients: 'The added organiser', what: 'help organise', cta: 'Open the hackathon' }),
   'judge-invite': roleInvite({ label: 'Judge invite', trigger: 'An organiser adds a judge', recipients: 'The added judge', what: 'judge', cta: 'Open judging' }),
   'registration-approved': define<{ event: string; url: string }>({
@@ -124,7 +143,7 @@ export const EMAILS = {
     }),
   }),
   'stage-advanced': define<{ project: string; stage: string; event: string; url: string }>({
-    group: 'Hackathons', label: 'Team advanced', trigger: 'An organiser advances teams to the next stage', recipients: 'Every member of each advanced project', default: 'confirm',
+    group: 'Hackathons', label: 'Team advanced', trigger: 'An organiser advances teams to the next stage', recipients: 'Teammates on the submitted roster of each advanced project', default: 'confirm',
     sample: { project: 'Example Project', stage: 'Finals', event: 'Example Hackathon', url: 'https://hub.team1.network/events' },
     render: ({ project, stage, event, url }) => ({
       subject: `${project} advanced to ${stage}`,

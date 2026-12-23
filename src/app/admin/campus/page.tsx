@@ -49,7 +49,7 @@ export default async function CampusStudentsPage({ searchParams }: { searchParam
       },
     }),
     prisma.universityMembership.count({ where }),
-    university ? prisma.organization.findUnique({ where: { id: university }, select: { name: true } }) : null,
+    university ? prisma.organization.findUnique({ where: { id: university, type: 'university' }, select: { name: true } }) : null,
   ])
   const list = rows.slice(0, PAGE_SIZE)
   const params = { q, kind, university, coordinator: coordinator ? '1' : undefined }

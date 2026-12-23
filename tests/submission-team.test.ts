@@ -1,11 +1,22 @@
 import { expect, test } from 'vitest'
-import { planTeamCorrection, submissionTeamWhere, teamCorrectionSchema, unavailableBuilder } from '@/app/(site)/events/_lib/hackathons/submission-team'
+import { planTeamCorrection, submittedRoster, submissionTeamWhere, teamCorrectionSchema, unavailableBuilder } from '@/app/(site)/events/_lib/hackathons/submission-team'
 import { managedSubmissionStatusLabel, registrationStatusLabel, submissionState } from '@/app/(site)/events/_lib/hackathons/submission-presentation'
 
 const original = [{ userId: 'a', name: 'A' }, { userId: 'b', name: 'B' }]
 const add = { userId: 'c', name: 'C' }
 const limits = { teamSizeMin: 2, teamSizeMax: 2 }
 const input = { hackathonId: 'h', entryId: 'e', addEmail: ' Builder@Example.test ', removeUserId: '', reason: 'Correct roster' }
+
+test('submitted rosters retain corrections and legacy fallback excludes project Readers', () => {
+  const live = [
+    { userId: 'a', role: 'owner', user: { name: 'A' } },
+    { userId: 'b', role: 'writer', user: { name: 'B' } },
+    { userId: 'reader', role: 'reader', user: { name: 'Reader' } },
+  ]
+  expect(submittedRoster([original[0]!, add], live)).toEqual([original[0], add])
+  expect(submittedRoster(undefined, live)).toEqual(original)
+  expect(submittedRoster([], live)).toEqual([])
+})
 
 test('adds by normalized email only and requires a reason and a change', () => {
   expect(teamCorrectionSchema.parse(input).addEmail).toBe('builder@example.test')

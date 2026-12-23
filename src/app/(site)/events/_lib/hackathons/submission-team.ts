@@ -3,6 +3,10 @@ import { z } from 'zod'
 import { TEAM_ROLES } from '@/app/(app)/projects/_lib/rules'
 
 export type SubmittedMember = { userId: string; name: string }
+
+export function submittedRoster(snapshot: SubmittedMember[] | undefined, live: { userId: string; role: string; user: { name: string } }[]): SubmittedMember[] {
+  return snapshot ?? live.filter((member) => TEAM_ROLES.includes(member.role)).map(({ userId, user }) => ({ userId, name: user.name }))
+}
 export const unavailableBuilder = 'Could not add that builder. Check the email and their eligibility for this hackathon.'
 
 export const teamCorrectionSchema = z.object({

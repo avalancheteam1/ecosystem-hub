@@ -31,6 +31,7 @@ export const getProjectForMember = cache(async (slug: string, userId: string) =>
       currentVersion: true,
       milestones: { orderBy: [{ targetDate: 'asc' }, { createdAt: 'asc' }], include: { evidence: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] } } },
       members: { include: { user: { select: { id: true, name: true, email: true, image: true } } }, orderBy: { createdAt: 'asc' } },
+      organization: { select: { id: true, organization: { select: { name: true } }, invitesPaused: true, members: { where: { userId }, select: { role: true } } } },
       invites: { where: { acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } }, orderBy: { createdAt: 'desc' }, select: { id: true, email: true, role: true } },
       toolingListing: { select: { approvedVersionId: true, pendingVersionId: true } },
       grantApplications: { where: { status: { in: [...OPEN_GRANT_STATUSES] } }, select: { id: true, status: true, projectVersionId: true, applicantId: true } },
