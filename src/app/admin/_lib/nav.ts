@@ -5,6 +5,7 @@ import { campusAdminNav } from '@/app/(app)/campus/_lib/nav'
 import { eventsAdminNav } from '@/app/(site)/events/_lib/nav'
 import { grantsAdminNav } from '@/app/(site)/grants/_lib/nav'
 import { toolingAdminNav } from '@/app/(site)/tooling/_lib/nav'
+import { projectsAdminNav } from '@/app/(app)/projects/_lib/nav'
 import { can, type AuthzUser } from '@/lib/permissions'
 
 // Admin sidebar registry. Each entry's `show` must mirror the guard of its page.
@@ -17,7 +18,7 @@ export type AdminNavGroup = { label?: string; items: AdminNavItem[] }
 const superAdmin = (u: AuthzUser) => u.isSuperAdmin
 
 export const ADMIN_NAV: AdminNavGroup[] = [
-  { items: [{ href: '/admin', label: 'Overview', icon: LayoutDashboard, show: () => true }] },
+  { items: [{ href: '/admin', label: 'Overview', icon: LayoutDashboard, show: () => true }, ...projectsAdminNav] },
   { label: 'Programs', items: [...eventsAdminNav, ...referralsAdminNav, ...toolingAdminNav, ...grantsAdminNav] },
   { label: 'Campus', items: [...campusAdminNav] },
   { label: 'People', items: [{ href: '/admin/users', label: 'Users', icon: Users, show: (u) => can(u, 'users.view') }] },

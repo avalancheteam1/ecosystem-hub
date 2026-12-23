@@ -1,10 +1,33 @@
 import 'server-only'
+import type { Prisma } from '@prisma/client'
 import { cache } from 'react'
 import { DEFAULT_OPTIONAL_PROJECT_FIELDS } from '@/lib/project-requirements'
 import { prisma } from '@/lib/db'
 import { teamActivityView } from '@/lib/project-activity'
 import { activityHref, hackathonSlugFromReturn } from './rules'
 import { OPEN_GRANT_STATUSES } from '@/lib/project-milestones'
+
+/** Project directory for the guarded admin page, independent of program submissions. */
+export async function listRegisteredProjects({ q, skip, take, dir }: {
+  q: string | undefined
+  skip: number
+  take: number
+  dir: 'asc' | 'desc'
+}) {
+  const where: Prisma.ProjectWhereInput = { archivedAt: null }
+  if (q) {
+    where.currentVersion = { name: { contains: q.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' } }
+  }
+  const [projects, total] = await Promise.all([
+    prisma.project.findMany({
+      where, skip, take,
+      orderBy: [{ createdAt: dir }, { id: 'asc' }],
+      select: { id: true, createdAt: true, currentVersion: { select: { name: true } } },
+    }),
+    prisma.project.count({ where }),
+  ])
+  return { projects, total }
+}
 
 /** `roles` narrows to projects where I hold one of them, and counts only members holding them. */
 export async function listMyProjects(userId: string, roles?: string[]) {
