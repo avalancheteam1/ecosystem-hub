@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { PrismaClient } from '@prisma/client'
 
 vi.mock('server-only', () => ({}))
+vi.mock('@/app/(site)/grants/_lib/jobs/public-page-check', () => ({ checkPublicPage: vi.fn(async () => 'page_responded') }))
 
 const url = process.env.GRANTS_TEST_DATABASE_URL
 if (url && !new URL(url).pathname.endsWith('_test')) throw new Error('GRANTS_TEST_DATABASE_URL must point to a database ending in _test')
@@ -106,6 +107,150 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     await prisma?.grantApplication.deleteMany({ where: { projectId: { in: projects } } })
     await prisma?.grantReviewBatch.deleteMany({ where: { name: { startsWith: prefix } } })
     await prisma?.projectMilestone.deleteMany({ where: { projectId: { in: projects } } })
+  })
+
+  it('claims only the current submitted revision, respects pause and cap, and bounds retries', async () => {
+    const { grantAiReviewJob } = await import('@/app/(site)/grants/_lib/jobs/ai-review')
+    const { checkPublicPage } = await import('@/app/(site)/grants/_lib/jobs/public-page-check')
+    const { inferenceWorkerCheckJob } = await import('@/lib/jobs/inference-worker-check')
+    const { grantAiDailyLimit, grantAiSettingsId, grantAiUsageDay } = await import('@/app/(site)/grants/_lib/ai-review-policy')
+    const { id } = await submitted()
+    // The test fixture opts into metadata that can be assessed without sending private fields.
+    await prisma.projectVersion.update({ where: { id: versionId }, data: { maturity: 'prototype' } })
+    const key = { id: grantAiSettingsId }
+    const lookup = () => prisma.grantAiReview.findFirstOrThrow({ where: { applicationId: id }, orderBy: { submittedAt: 'desc' } })
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => new Response(null, { status: 503 }))
+    vi.stubEnv('AI_API_BASE_URL', 'http://127.0.0.1:1234/v1')
+    vi.stubEnv('AI_MODEL', 'fixture')
+    vi.stubEnv('GRANTS_X_BEARER_TOKEN', '')
+    const route = JSON.stringify({ mode: 'provider-enforced', baseUrl: 'http://127.0.0.1:1234/v1', model: 'fixture', expiresAt: '2099-01-01T00:00:00Z' })
+    vi.stubEnv('AI_ZDR_ROUTE', route)
+    vi.stubGlobal('fetch', fetcher)
+    try {
+      expect(await lookup()).toMatchObject({ status: 'queued', attempts: 0 })
+      expect(await grantAiReviewJob.isDue!()).toBe(false)
+      await grantAiReviewJob.run()
+      expect(fetcher).not.toHaveBeenCalled()
+
+      await prisma.featureFlag.create({ data: { key: 'grants', enabled: true } })
+      await prisma.grantAiReviewSettings.create({
+        data: { ...key, enabled: true, usageDay: grantAiUsageDay(new Date()), attempts: grantAiDailyLimit },
+      })
+      expect(await grantAiReviewJob.isDue!()).toBe(false)
+      await grantAiReviewJob.run()
+      expect(fetcher).not.toHaveBeenCalled()
+
+      await prisma.grantAiReviewSettings.update({
+        where: key, data: { usageDay: new Date('2000-01-01'), attempts: grantAiDailyLimit },
+      })
+      const old = await lookup()
+      const previous = new Date(old.submittedAt.valueOf() - 1)
+      await prisma.grantAiReview.create({ data: { applicationId: id, submittedAt: previous } })
+      const requestedAt = new Date()
+      await prisma.inferenceWorkerCheck.create({ data: { id: 'worker', status: 'queued', requestedAt } })
+      vi.stubEnv('AI_ZDR_ROUTE', undefined)
+      expect(await inferenceWorkerCheckJob.run()).toEqual({ outcome: 'zdr_required' })
+      expect(fetcher).not.toHaveBeenCalled()
+      vi.stubEnv('AI_ZDR_ROUTE', route)
+      await prisma.inferenceWorkerCheck.update({ where: { id: 'worker' }, data: { status: 'queued' } })
+      fetcher.mockResolvedValueOnce(Response.json({ choices: [{
+        finish_reason: 'stop', message: { content: JSON.stringify({ result: 'hub-connection-test' }) },
+      }] }))
+      expect(await inferenceWorkerCheckJob.run()).toEqual({ outcome: 'passed' })
+      fetcher.mockClear()
+      vi.stubEnv('AI_API_KEY', 'rotated')
+      expect(await grantAiReviewJob.isDue!()).toBe(false)
+      await grantAiReviewJob.run()
+      expect(fetcher).not.toHaveBeenCalled()
+      expect(await lookup()).toMatchObject({ status: 'queued', attempts: 0 })
+      vi.stubEnv('AI_API_KEY', undefined)
+      expect(await grantAiReviewJob.isDue!()).toBe(true)
+      await Promise.all([grantAiReviewJob.run(), grantAiReviewJob.run()])
+      expect(fetcher).toHaveBeenCalledTimes(1)
+      const request = String(fetcher.mock.calls[0][1]?.body)
+      expect(request).toContain('Prototype')
+      expect(request).toContain('Submitted demo check: Page responded')
+      expect(request).not.toContain('private')
+      expect(request).not.toContain(id)
+      expect(request).not.toContain(answers.demoUrl)
+      expect(request).not.toContain('https://x.com/project')
+      expect(await lookup()).toMatchObject({
+        status: 'queued', attempts: 1,
+        sourceFindings: { version: 2, findings: [
+          { source: 'demo', href: answers.demoUrl, outcome: 'page_responded' },
+          { source: 'x_account', href: 'https://x.com/project', outcome: 'credential_required' },
+        ] },
+      })
+      expect(await prisma.grantAiReviewSettings.findUniqueOrThrow({ where: key })).toMatchObject({ attempts: 1 })
+
+      for (let attempt = 2; attempt <= 3; attempt++) {
+        await prisma.grantAiReview.update({
+          where: { applicationId_submittedAt: { applicationId: id, submittedAt: old.submittedAt } },
+          data: { nextAttemptAt: new Date(0) },
+        })
+        await grantAiReviewJob.run()
+        expect(await lookup()).toMatchObject({ attempts: attempt, status: attempt === 3 ? 'failed' : 'queued' })
+      }
+      await grantAiReviewJob.run()
+      expect(fetcher).toHaveBeenCalledTimes(3)
+      expect(checkPublicPage).toHaveBeenCalledTimes(1)
+      expect(await prisma.grantAiReview.findUnique({ where: { applicationId_submittedAt: { applicationId: id, submittedAt: previous } } }))
+        .toMatchObject({ attempts: 0 })
+    } finally {
+      vi.unstubAllGlobals()
+      vi.stubEnv('AI_API_BASE_URL', undefined)
+      vi.stubEnv('AI_MODEL', undefined)
+      vi.stubEnv('AI_ZDR_ROUTE', undefined)
+      vi.stubEnv('AI_API_KEY', undefined)
+      vi.stubEnv('GRANTS_X_BEARER_TOKEN', undefined)
+      await prisma.inferenceWorkerCheck.deleteMany({ where: { id: 'worker' } })
+      await prisma.featureFlag.deleteMany({ where: { key: 'grants' } })
+      await prisma.grantAiReviewSettings.deleteMany({ where: key })
+      await prisma.projectVersion.update({ where: { id: versionId }, data: { maturity: null } })
+    }
+  })
+
+  it('only surfaces shortlist suggestions for the current submitted revision and eligible reviewers', async () => {
+    const { getCurrentGrantAssessment, grantSuggestedRevisions } = await import('@/app/(site)/grants/_lib/ai-review-queries')
+    const { getGrantAiCalibration } = await import('@/app/(site)/grants/_lib/ai-calibration')
+    const sample = await submitted()
+    const { id } = sample
+    const review = await prisma.grantAiReview.findFirstOrThrow({ where: { applicationId: id } })
+    const { submittedAt } = review
+    const rating = { rating: 'credible', evidenceIds: [1], explanation: 'Fixture evidence' }
+    await prisma.grantAiReview.update({
+      where: { applicationId_submittedAt: { applicationId: id, submittedAt } },
+      data: {
+        status: 'ready', rubricVersion: 'mini-grants-v4',
+        assessment: { avalancheFit: { ...rating, rating: 'strong' }, impact: rating, progress: rating, delivery: rating },
+        sourceFindings: [{ source: 'demo', href: answers.demoUrl, outcome: 'page_responded', checkedAt: submittedAt.toISOString() }],
+      },
+    })
+    const suggestedRevisions = await grantSuggestedRevisions(reviewer)
+    expect(suggestedRevisions).toEqual([{ id, submittedAt }])
+    expect(await grantSuggestedRevisions(owner)).toEqual([])
+    expect(await getCurrentGrantAssessment(id, submittedAt)).toMatchObject({
+      advice: { state: 'suggested' }, findings: [{ source: 'demo', outcome: 'page_responded' }],
+    })
+    const scope = { reviewerId: reviewer, suggestedRevisions }
+    expect((await queries.listReviewGrants({ ...scope, q: 'sample', batch: 'unassigned' })).total).toBe(1)
+    expect((await queries.listReviewGrants({ ...scope, suggestedRevisions: [] })).total).toBe(0)
+    expect(await queries.getNextReviewGrant({ ...scope, suggestedRevisions: [], id: 'previous', submittedAt, reviewBatch: null })).toBeNull()
+    expect((await queries.listReviewGrants({ ...scope, reviewerId: reader })).total).toBe(0)
+    expect((await getGrantAiCalibration(reviewer)).suggestedElsewhere).toEqual([{ id, project: 'Grant sample' }])
+
+    await store.writeGrantShortlist({ ...sample, expectedShortlistedAt: null, shortlisted: true }, reviewer)
+    expect(await getGrantAiCalibration(reviewer)).toMatchObject({ total: 1, surfaced: 1, unassessed: 0, suggestedElsewhere: [] })
+    for (const user of [owner, reader]) {
+      expect(await getGrantAiCalibration(user)).toMatchObject({ total: 0, suggestedElsewhere: [] })
+    }
+    await store.writeGrantDecision({ ...sample, outcome: 'CHANGES_REQUESTED', note: 'Clarify the proposed release.' }, reviewer)
+    expect(await getGrantAiCalibration(reviewer)).toMatchObject({ total: 0, surfaced: 0 })
+    await submitWithFunding({ ...draft, id }, owner)
+    expect(await getGrantAiCalibration(reviewer)).toMatchObject({ total: 1, surfaced: 0, unassessed: 1, misses: [] })
+    expect(await grantSuggestedRevisions(reviewer)).toEqual([])
+    expect(await getCurrentGrantAssessment(id, submittedAt)).toBeNull()
+    expect((await queries.listReviewGrants({ reviewerId: reviewer, suggestedRevisions })).total).toBe(0)
   })
 
   it('keeps drafts private and prevents unauthorized reads, edits and submission', async () => {
@@ -656,10 +801,15 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     try {
       await expect(store.writeGrantVersionUpdate(id, reader)).rejects.toThrow('Application not found')
       await store.writeGrantVersionUpdate(id, owner)
-      expect(await prisma.grantApplication.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      const latest = await prisma.grantApplication.findUniqueOrThrow({ where: { id } })
+      expect(latest).toMatchObject({
         status: 'SUBMITTED', projectVersionId: newer, reviewBatchId: batch.id,
         submittedAt: new Date('2027-07-01T00:00:00.000Z'), shortlistedAt: expect.any(Date),
       })
+      expect(await prisma.grantAiReview.findMany({ where: { applicationId: id }, orderBy: { submittedAt: 'asc' } })).toEqual([
+        expect.objectContaining({ submittedAt: new Date(sample.submittedAt), status: 'queued' }),
+        expect.objectContaining({ submittedAt: latest.submittedAt, status: 'queued' }),
+      ])
       expect(await prisma.projectVersion.findUniqueOrThrow({ where: { id: newer } })).toMatchObject({ note: 'Submitted for a Mini Grant', sealedAt: expect.any(Date) })
       expect(await prisma.projectActivity.findMany({ where: { targetId: id, program: 'grants' } })).toEqual(expect.arrayContaining([
         expect.objectContaining({ event: 'replaced', versionId }),

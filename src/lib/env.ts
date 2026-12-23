@@ -1,4 +1,5 @@
 import { logger } from '@/lib/logger'
+import { inferenceEnvProblems } from '@/lib/inference'
 import { z } from 'zod'
 
 // Server env, checked at boot (src/instrumentation.ts logs a warning) and shown to super admins in /admin. Never blocks a start.
@@ -32,6 +33,7 @@ const schema = z.object({
   DB_POOL_MAX: opt(int),
   DB_POOL_IDLE_MS: opt(int),
   DB_POOL_CONNECT_MS: opt(int),
+  GRANTS_X_BEARER_TOKEN: opt(z.string().trim().min(1)),
 })
 
 /** What's wrong with this env, one line per problem (empty = fine). Pure, for tests. */
@@ -47,6 +49,7 @@ export function envProblems(env: Record<string, string | undefined>): string[] {
   if (s3) problems.push(...missing(['STORAGE_S3_ENDPOINT', 'STORAGE_S3_REGION', 'STORAGE_S3_ACCESS_KEY_ID', 'STORAGE_S3_SECRET_ACCESS_KEY', 'STORAGE_S3_BUCKET', 'STORAGE_PUBLIC_BASE_URL']))
   // Only what has no fallback in code (site URL, MAIL_FROM and the auth URL all do).
   if (env.NODE_ENV === 'production') problems.push(...missing(['BETTER_AUTH_SECRET', 'SMTP_HOST', 'TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY', 'LOG_HASH_SECRET']))
+  problems.push(...inferenceEnvProblems(env))
   return problems
 }
 

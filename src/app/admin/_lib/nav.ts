@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { Activity, KeyRound, LayoutDashboard, ScrollText, ShieldCheck, ToggleRight, Users } from 'lucide-react'
+import { Activity, KeyRound, LayoutDashboard, Network, ScrollText, ShieldCheck, ToggleRight, Users } from 'lucide-react'
 import { referralsAdminNav } from '@/app/(app)/referrals/_lib/nav'
 import { campusAdminNav } from '@/app/(app)/campus/_lib/nav'
 import { eventsAdminNav } from '@/app/(site)/events/_lib/nav'
@@ -29,6 +29,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
       { href: '/admin/audit', label: 'Audit log', icon: ScrollText, show: superAdmin },
       { href: '/admin/jobs', label: 'Jobs', icon: Activity, show: superAdmin },
       { href: '/admin/api-keys', label: 'API keys', icon: KeyRound, show: superAdmin },
+      { href: '/admin/ai-inference', label: 'AI inference', icon: Network, show: superAdmin },
     ],
   },
 ]

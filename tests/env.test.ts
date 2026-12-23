@@ -4,6 +4,15 @@ import { envProblems } from '@/lib/env'
 
 const base = { DATABASE_URL: 'postgresql://hub:hub@localhost:5433/hub' }
 
+test('reports incomplete remote inference configuration without printing the key', () => {
+  const problems = envProblems({ ...base, AI_API_BASE_URL: 'https://xavainf.com/v1', AI_MODEL: 'provider/model' })
+  assert.deepEqual(problems, ['AI_API_KEY: required for remote inference'])
+  const invalid = envProblems({ ...base, AI_API_BASE_URL: 'ftp://example.test', AI_MODEL: 'provider/model', AI_API_KEY: 'secret-fixture' })
+  assert.equal(invalid.length, 1)
+  assert.ok(invalid[0]?.startsWith('AI_API_BASE_URL:'))
+  assert.ok(!invalid[0]?.includes('secret-fixture'))
+})
+
 test('a minimal dev env is fine; blanks count as unset', () => {
   assert.deepEqual(envProblems({ ...base, NODE_ENV: 'development', SMTP_HOST: '', GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '' }), [])
 })

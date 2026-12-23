@@ -190,6 +190,7 @@ export async function writeGrantSubmission(input: z.infer<typeof saveGrantDraftS
     const updated = await tx.grantApplication.update({ where: { id }, data: {
       status: 'SUBMITTED', submittedAt: now, projectVersionId: versionId, reviewBatchId,
     } })
+    await tx.grantAiReview.create({ data: { applicationId: id, submittedAt: now, nextAttemptAt: now } })
     if (grant.projectVersionId && grant.projectVersionId !== versionId) await activity(tx, grant, actorId, 'replaced')
     await activity(tx, updated, actorId, 'submitted')
     const funding = milestones.flatMap(({ projectMilestoneId, requestedAmountCents }) =>
@@ -210,6 +211,7 @@ export function writeGrantVersionUpdate(id: string, actorId: string) {
     const updated = await tx.grantApplication.update({ where: { id }, data: {
       submittedAt: now, projectVersionId: versionId,
     } })
+    await tx.grantAiReview.create({ data: { applicationId: id, submittedAt: now, nextAttemptAt: now } })
     await activity(tx, grant, actorId, 'replaced')
     await activity(tx, updated, actorId, 'submitted')
     audits.push(audit(actorId, 'update_version', id, { projectVersionId: versionId, replacedVersionId: grant.projectVersionId, sealed }))
