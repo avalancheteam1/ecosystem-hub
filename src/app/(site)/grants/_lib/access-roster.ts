@@ -12,7 +12,7 @@ type CommitteeRole = keyof typeof grantCommitteeRoleLabels
 export function committeeSeatError(roles: readonly CommitteeRole[], next: CommitteeRole) {
   if (next !== 'MEMBER' && roles.includes(next)) return 'That committee seat is already filled.'
   if (next !== 'ALTERNATE' && roles.filter((role) => role !== 'ALTERNATE').length >= GRANT_VOTING_SEATS) {
-    return 'All voting seats are filled.'
+    return 'All regular seats are filled.'
   }
   return null
 }

@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useState } from 'react'
 import { ConfirmButton } from '@/components/confirm-button'
 import { SectionCard } from '@/components/section-card'
@@ -14,6 +15,7 @@ export type CommitteeSeat = 'Member' | 'Chair' | 'Alternate'
 export type GrantsAccessPerson = {
   id: string
   name: string
+  email: string
   selectable?: boolean
   directReviewer?: boolean
   reviewerRoles?: string[]
@@ -50,14 +52,14 @@ export function GrantsAccessSelection({ people, votingSeats, changeAccess }: {
         <TabsTrigger value="committee" className="min-h-11 after:bg-brand">Committee roster</TabsTrigger>
       </TabsList>
       <TabsContent value="reviewers">
-        <SectionCard title="Grants reviewers" description="Applications → Shortlist. A reviewer can shortlist an eligible application without a vote."
+        <SectionCard title="Grants reviewers" description="Applications → Shortlist. A reviewer can shortlist an eligible application."
           actions={<StatusPill>{reviewers.length} {reviewers.length === 1 ? 'reviewer' : 'reviewers'}</StatusPill>} className="p-4 sm:p-6">
           <AccessPanel kind="reviewer" people={reviewers} options={people.filter((person) => person.selectable !== false && !person.directReviewer && !person.reviewerRoles?.length)} changeAccess={changeAccess} />
         </SectionCard>
       </TabsContent>
       <TabsContent value="committee">
-        <SectionCard title="Committee roster" description="Shortlist → Winners. Eligible committee members vote on assigned proposals. A proposal moves to Winners when it reaches the approval threshold."
-          actions={<StatusPill>{filled} / {votingSeats} voting seats</StatusPill>} className="p-4 sm:p-6">
+        <SectionCard title="Committee roster" description="Records who sits on the grants committee. A seat does not give reviewer access or change how applications are decided."
+          actions={<StatusPill>{filled} / {votingSeats} regular seats</StatusPill>} className="p-4 sm:p-6">
           <AccessPanel kind="committee" people={members} options={people.filter((person) => person.selectable !== false && !person.seat)} seats={availableSeats} changeAccess={changeAccess} />
         </SectionCard>
       </TabsContent>
@@ -93,7 +95,7 @@ function AccessPanel({ kind, people, options, seats, changeAccess }: {
           <label htmlFor={`${kind}-person`} className="mb-1 block text-sm">Hub user</label>
           <NativeSelect id={`${kind}-person`} value={selected?.id ?? ''} disabled={pending || options.length === 0} onChange={(event) => setUserId(event.target.value)}>
             <option value="">{options.length > 0 ? 'Select a Hub user' : 'No eligible users in search results'}</option>
-            {options.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+            {options.map((person) => <option key={person.id} value={person.id}>{person.name} ({person.email})</option>)}
           </NativeSelect>
         </div>
         {committee && seats && seats.length > 0 && (
@@ -114,6 +116,7 @@ function AccessPanel({ kind, people, options, seats, changeAccess }: {
             <li key={person.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-3">
               <div>
                 <p className="break-words font-medium text-fg-heading">{person.name}</p>
+                <p className="text-sm text-fg-muted wrap-anywhere">{person.email}</p>
                 <div className="mt-1 flex flex-wrap gap-1">
                   {committee && <StatusPill>{person.seat}</StatusPill>}
                   {!committee && person.directReviewer && <StatusPill>Direct access</StatusPill>}
@@ -124,7 +127,7 @@ function AccessPanel({ kind, people, options, seats, changeAccess }: {
               </div>
               <div className="flex flex-col items-end gap-2 sm:flex-row">
                 {!committee && inherited.length > 0 && person.accessHref && (
-                  <Button asChild variant="outline"><a href={person.accessHref}>Manage role access</a></Button>
+                  <Button asChild variant="outline"><Link href={person.accessHref}>Manage role access</Link></Button>
                 )}
                 {(committee || person.directReviewer) && (
                   <ConfirmButton size="default" disabled={pending}

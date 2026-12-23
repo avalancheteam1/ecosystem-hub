@@ -20,7 +20,7 @@ Create a separate local database whose name ends in `_test` and set `GRANTS_TEST
 
 ```sh
 DATABASE_URL="$GRANTS_TEST_DATABASE_URL" pnpm exec prisma migrate deploy
-pnpm test tests/grants-store.test.ts
+pnpm test tests/grants-store.test.ts tests/grants-access.test.ts
 ```
 
 The default test suite can run without PostgreSQL. Run the integration suite explicitly against an isolated test database. Adding a dedicated CI check needs maintainer alignment.

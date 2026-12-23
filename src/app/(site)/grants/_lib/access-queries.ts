@@ -7,6 +7,7 @@ const review = 'grants.review'
 const personSelect = {
   id: true,
   name: true,
+  email: true,
   roles: { where: { role: { permissions: { has: review } } }, select: { role: { select: { label: true } } } },
   permissions: { where: { permission: review }, select: { id: true } },
   grantCommitteeSeat: { select: { role: true } },
@@ -32,6 +33,7 @@ export async function listGrantsAccess(q?: string) {
   const people = [...new Map([...assigned, ...found].map((user) => [user.id, user])).values()].map((user) => ({
     id: user.id,
     name: user.name,
+    email: user.email,
     selectable: foundIds.has(user.id),
     directReviewer: user.permissions.length > 0,
     reviewerRoles: user.roles.map(({ role }) => role.label),

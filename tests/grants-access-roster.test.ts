@@ -4,7 +4,7 @@ import { committeeSeatError } from '@/app/(site)/grants/_lib/access-roster'
 describe('committeeSeatError', () => {
   it('counts chairs and members toward capacity while reserving a separate alternate', () => {
     const votingSeats = ['CHAIR', 'MEMBER', 'MEMBER', 'MEMBER'] as const
-    expect(committeeSeatError(votingSeats, 'MEMBER')).toBe('All voting seats are filled.')
+    expect(committeeSeatError(votingSeats, 'MEMBER')).toBe('All regular seats are filled.')
     expect(committeeSeatError(votingSeats, 'ALTERNATE')).toBeNull()
     expect(committeeSeatError(['CHAIR', 'MEMBER', 'MEMBER', 'ALTERNATE'], 'MEMBER')).toBeNull()
   })

@@ -64,7 +64,7 @@ describe.skipIf(!url)('Grants access PostgreSQL', () => {
       expect(await setAccess({ kind: 'committee', userId: members[index]!, seat: seat === 'Chair' ? 'Chair' : 'Member' })).toMatchObject({ ok: true })
     }
     const results = await Promise.all(members.slice(3, 5).map((userId) => setAccess({ kind: 'committee', userId, seat: 'Member' })))
-    expect(results).toEqual(expect.arrayContaining([{ ok: true, data: null }, { ok: false, error: 'All voting seats are filled.' }]))
+    expect(results).toEqual(expect.arrayContaining([{ ok: true, data: null }, { ok: false, error: 'All regular seats are filled.' }]))
     expect(await setAccess({ kind: 'committee', userId: members[5]!, seat: 'Alternate' })).toMatchObject({ ok: true })
     expect(await prisma.grantCommitteeSeat.count({ where: { role: { not: 'ALTERNATE' } } })).toBe(4)
     expect(await prisma.auditLog.count({ where: { actorId: actor, action: 'grants.committee.appoint' } })).toBe(5)
