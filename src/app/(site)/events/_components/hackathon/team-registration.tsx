@@ -1,17 +1,19 @@
+import { InviteForm } from '@/app/(app)/projects/_components/invite-form'
 import { StatusPill } from '@/components/status-pill'
 import { teamRegistrationLabel } from '../../_lib/hackathons/submissions'
 
-/** The team of the selected project and each member's registration for this hackathon. */
+/** The team of a project and each member's registration for this hackathon. `inviteProjectId` (owner only) adds the invite form. */
 export function TeamRegistration({
-  team, registrations, pendingInvites,
+  team, registrations, pendingInvites, inviteProjectId,
 }: {
   team: { userId: string; name: string }[]
   registrations: ReadonlyMap<string, string>
   pendingInvites: { id: string; email: string }[]
+  inviteProjectId?: string
 }) {
   return (
-    <section aria-labelledby="team-registration-heading">
-      <h3 id="team-registration-heading" className="text-sm text-fg-heading">Team registration</h3>
+    <section aria-label="Team registration">
+      <h3 className="text-sm text-fg-heading">Team registration</h3>
       <ul className="mt-3 space-y-2 text-sm text-fg-body">
         {team.map((member) => {
           const status = registrations.get(member.userId)
@@ -29,6 +31,12 @@ export function TeamRegistration({
           </li>
         ))}
       </ul>
+      {inviteProjectId && (
+        <div className="mt-4 border-t border-line pt-4">
+          <p className="mb-2 text-xs text-fg-muted">Invite a teammate - they accept by email and register for the hackathon themselves.</p>
+          <InviteForm projectId={inviteProjectId} />
+        </div>
+      )}
     </section>
   )
 }

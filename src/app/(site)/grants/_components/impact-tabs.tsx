@@ -19,6 +19,7 @@ export function ImpactTabs({ initialDay, panels }: {
         </button>
       ))}
     </nav>
-    {panels[day]}
+    {/* Every panel stays mounted, so switching days keeps an unsent update. */}
+    {IMPACT_CHECKPOINTS.map(({ day: option }) => <div key={option} hidden={day !== option}>{panels[option]}</div>)}
   </>
 }

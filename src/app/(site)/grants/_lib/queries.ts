@@ -160,6 +160,7 @@ export async function listReviewGrants({ page = 1, ...scope }: ReviewScope & { p
   const select = {
     ...listSelect, applicantId: true, shortlistedAt: true,
     reviewBatch: { select: { id: true, name: true } },
+    impactMeasures: { where: { submissions: { some: { review: { is: null } } } }, take: 1, select: { id: true } },
     project: { select: { ...listSelect.project.select, members: { where: { userId: scope.reviewerId }, select: { userId: true } } } },
   } satisfies Prisma.GrantApplicationSelect
   const { rows, total } = await prisma.$transaction(async (tx) => {
@@ -179,6 +180,7 @@ export async function listReviewGrants({ page = 1, ...scope }: ReviewScope & { p
   return { rows: rows.map((row) => ({
     ...grantRow(row),
     batch: grantReviewBatch(row.reviewBatch),
+    checkInWaiting: row.status === 'APPROVED' && row.impactMeasures.length > 0,
     shortlisted: currentGrantShortlist(row) !== null && canActOnGrant(row.applicantId, scope.reviewerId, row.project.members.length > 0),
   })), total }
 }
@@ -214,7 +216,7 @@ export async function getNextReviewGrant({ id, submittedAt, reviewBatch, ...scop
 }
 
 export async function getGrantReviewCounts() {
-  const [applications, evidence] = await Promise.all([
+  const [applications, evidence, checkIns] = await Promise.all([
     prisma.grantApplication.count({ where: { status: 'SUBMITTED' } }),
     // Same rule as grantMilestoneState: approved, milestone done, not verified, latest delivery link not answered yet.
     prisma.$queryRaw<[{ count: number }]>`
@@ -225,8 +227,9 @@ export async function getGrantReviewCounts() {
       WHERE gm."fundingRequested" IS DISTINCT FROM false
       AND NOT EXISTS (SELECT 1 FROM grant_deliveries d WHERE d."milestoneId" = gm.id AND (d.status = 'VERIFIED' OR d."evidenceId" = e.id))
     `,
+    prisma.grantImpactSubmission.count({ where: { review: { is: null }, measure: { application: { status: 'APPROVED' } } } }),
   ])
-  return { applications, evidence: evidence[0].count }
+  return { applications, evidence: evidence[0].count, checkIns }
 }
 
 export async function canReviewGrantProject(

@@ -4,8 +4,7 @@ import { canEditProject, MAX_MILESTONES, milestoneDeliveryError, milestoneDoneAt
 import { ActionError, ForbiddenError } from '@/lib/action-error'
 import { recordAudits } from '@/lib/audit'
 import { canReviewGrantProject } from './queries'
-import { canSubmitImpact, impactDueAt } from './impact'
-import { grantImpactAnchor } from './impact-queries'
+import { canSubmitImpact } from './impact'
 import { prisma } from '@/lib/db'
 import { PROJECT_PROGRAMS, recordProjectActivity, type ProjectActivityEvent } from '@/lib/project-activity'
 import { recordMilestoneDelivery } from '@/lib/project-milestones'
@@ -378,10 +377,7 @@ export function writeGrantImpactSubmission(input: z.infer<typeof grantImpactSubm
       where: { applicationId: id, confirmedAt: { not: null } }, orderBy: { revision: 'desc' },
     })
     if (!measure || measure.id !== measureId) throw new ActionError(STALE)
-    const acceptedAt = await grantImpactAnchor(tx, id)
     const now = new Date()
-    if (!acceptedAt || now < impactDueAt(acceptedAt, day)) throw new ActionError('This check-in is not open yet')
-    if (fromDate < acceptedAt.toISOString().slice(0, 10)) throw new ActionError('The dates covered must start on or after final milestone verification')
     if (throughDate > now.toISOString().slice(0, 10)) throw new ActionError('The dates covered cannot be in the future')
     const previous = await latestImpactSubmission(tx, id, day)
     if ((previous?.id ?? null) !== previousId || !canSubmitImpact(previous ? previous.review?.outcome ?? null : undefined)) throw new ActionError(STALE)

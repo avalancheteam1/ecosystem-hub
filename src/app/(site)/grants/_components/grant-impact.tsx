@@ -53,8 +53,8 @@ export async function GrantImpactCase({ grantId, scope, staff = false, canWrite 
     const responses = submissions.filter((response) => response.day === checkpoint.day)
     return { ...checkpoint, due, responses, latest: responses[0], open: !!due && now >= due }
   })
-  const initialDay = checkpoints.find((item) => item.open && item.latest?.review?.outcome !== 'VERIFIED')?.day
-    ?? checkpoints.find((item) => !item.open)?.day
+  const initialDay = (staff ? checkpoints.find((item) => item.latest && !item.latest.review) : undefined)?.day
+    ?? checkpoints.find((item) => item.latest?.review?.outcome !== 'VERIFIED')?.day
     ?? 180
 
   return <div className="space-y-5">
@@ -80,7 +80,7 @@ export async function GrantImpactCase({ grantId, scope, staff = false, canWrite 
         )}
       </SectionCard>
     )}
-    <SectionCard title="How’s your project going?" description="Three short check-ins after your final funded milestone is verified.">
+    <SectionCard title="How’s your project going?" description="Three short check-ins on how the project is going. The dates are a guide, so an earlier or later update is fine.">
       {!measure ? <p className="text-sm text-fg-muted">The check-ins will appear once team1 confirms the agreed measure.</p> : <>
         <MeasureSummary measure={measure} />
         {staff && checkpoints.every(({ latest }) => latest?.review?.outcome === 'VERIFIED') &&
@@ -96,7 +96,7 @@ export async function GrantImpactCase({ grantId, scope, staff = false, canWrite 
     const response = checkpoint.latest
     const outcome = response?.review?.outcome
     const status = outcome === 'VERIFIED' ? 'Reviewed' : outcome === 'CLARIFICATION' ? 'Needs clarification' : response ? 'Submitted' : checkpoint.open ? 'Awaiting update' : 'Upcoming'
-    const allowSubmission = !staff && canWrite && measure && checkpoint.open &&
+    const allowSubmission = !staff && canWrite && measure &&
       canSubmitImpact(response ? outcome ?? null : undefined)
     return <article className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -105,14 +105,14 @@ export async function GrantImpactCase({ grantId, scope, staff = false, canWrite 
       </div>
       <p className="text-sm text-fg-muted">{checkpoint.prompt}</p>
       <p className="text-sm text-fg-muted">{checkpoint.due
-        ? <>Check-in date · <time dateTime={checkpoint.due.toISOString()}>{formatUtc(checkpoint.due)}</time></>
-        : 'Scheduled when the final funded milestone is verified.'}</p>
+        ? <>Suggested date · <time dateTime={checkpoint.due.toISOString()}>{formatUtc(checkpoint.due)}</time></>
+        : 'The suggested date is set once the final funded milestone is verified.'}</p>
       {response && <ImpactResponse submission={response} />}
       {checkpoint.responses.length > 1 && <details className="rounded-lg border border-line p-3">
         <summary className="min-h-11 cursor-pointer py-2 text-sm">Earlier updates</summary>
         <div className="space-y-3">{checkpoint.responses.slice(1).map((item) => <ImpactResponse key={item.id} submission={item} />)}</div>
       </details>}
-      {allowSubmission && acceptedAt && <ImpactSubmissionForm grantId={grantId} measure={measure} day={checkpoint.day} previousId={response?.id ?? null} firstReportDate={acceptedAt.toISOString().slice(0, 10)} />}
+      {allowSubmission && <ImpactSubmissionForm grantId={grantId} measure={measure} day={checkpoint.day} previousId={response?.id ?? null} />}
       {staff && canWrite && response && !response.review && <ImpactReviewForm grantId={grantId} submissionId={response.id} />}
     </article>
   }

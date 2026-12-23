@@ -42,7 +42,7 @@ function NewProjectDialog({ onCreated, primary, countries, defaultCountry, optio
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-5xl" onInteractOutside={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>New project</DialogTitle>
-          <DialogDescription>Create it here - it’s selected for this submission when you save. Invite teammates from the project page.</DialogDescription>
+          <DialogDescription>Create it here - it’s selected for this submission when you save. Then invite your teammates under Team registration.</DialogDescription>
         </DialogHeader>
         <ProjectForm
           optionalProjectFields={optionalProjectFields}

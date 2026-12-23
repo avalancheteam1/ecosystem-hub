@@ -27,6 +27,10 @@ export function pickOpenStage(stages: (StageWindow & { id: string; advancedOnly:
   return open.findLast((i) => i === 0 || !stages[i]!.advancedOnly || advancedStageIds.has(stages[i - 1]!.id)) ?? open[0] ?? -1
 }
 
+/** A new team can still enter: a stage is open or upcoming and is the first one or open to all (not advanced-only). */
+export const acceptsNewTeams = (stages: (StageWindow & { advancedOnly: boolean })[], now: Date) =>
+  stages.some((s, i) => (i === 0 || !s.advancedOnly) && ['open', 'upcoming'].includes(stageState(s, now)))
+
 /** Stages from which one of my submissions was advanced. */
 export function advancedStageIds(mine: { entries: { stageId: string; advancedAt: Date | null }[] }[]): Set<string> {
   return new Set(mine.flatMap((m) => m.entries.filter((e) => e.advancedAt).map((e) => e.stageId)))

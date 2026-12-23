@@ -1,6 +1,6 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { advancedStageIds, buildAnswersSchema, canJoin, canManageHackathon, judgingOpen, needsOrganizerTerms, pickOpenStage, placeTitle, prizePlaces, publishChecklist, registrationStatus, reopensJudging, stageState, validateStages, windowChangeWarnings, type FieldDef } from '@/app/(site)/events/_lib/hackathons/rules'
+import { acceptsNewTeams, advancedStageIds, buildAnswersSchema, canJoin, canManageHackathon, judgingOpen, needsOrganizerTerms, pickOpenStage, placeTitle, prizePlaces, publishChecklist, registrationStatus, reopensJudging, stageState, validateStages, windowChangeWarnings, type FieldDef } from '@/app/(site)/events/_lib/hackathons/rules'
 
 const d = (s: string) => new Date(s)
 const stage = (o: Partial<{ opensAt: Date; closesAt: Date; judgingClosedAt: Date | null; name: string; order: number }> = {}) => ({
@@ -24,6 +24,18 @@ test('pickOpenStage: latest open stage I qualify for, else the first open one', 
   assert.equal(pickOpenStage([s1, s2], d('2026-11-15T00:00Z'), new Set()), 1) // only s2 open - not qualified, still shown
   assert.equal(pickOpenStage([s1, s2], d('2026-12-01T00:00Z'), new Set()), -1)
   assert.equal(pickOpenStage([s1, { ...s2, advancedOnly: false }], at, new Set()), 1) // open to all: everyone qualifies
+})
+
+test('acceptsNewTeams: an open or upcoming stage that is the first one or open to all', () => {
+  const s1 = { ...stage(), advancedOnly: false }
+  const s2 = { ...stage({ name: 'Finals', order: 1, opensAt: d('2026-11-15T00:00Z'), closesAt: d('2026-11-20T00:00Z') }), advancedOnly: true }
+  assert.equal(acceptsNewTeams([s1, s2], d('2026-10-01T00:00Z')), true) // first stage upcoming
+  assert.equal(acceptsNewTeams([s1, s2], d('2026-11-05T00:00Z')), true) // first stage open
+  assert.equal(acceptsNewTeams([s1, s2], d('2026-11-12T00:00Z')), false) // only advanced-only finals left
+  assert.equal(acceptsNewTeams([s1, s2], d('2026-11-16T00:00Z')), false) // finals open, but advanced-only
+  assert.equal(acceptsNewTeams([s1, { ...s2, advancedOnly: false }], d('2026-11-16T00:00Z')), true) // finals open to all
+  assert.equal(acceptsNewTeams([{ ...s1, advancedOnly: true }], d('2026-11-05T00:00Z')), true) // the first stage takes everyone
+  assert.equal(acceptsNewTeams([s1, s2], d('2026-12-01T00:00Z')), false)
 })
 
 test('validateStages: windows must be valid; overlapping a previous stage is fine', () => {

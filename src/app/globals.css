@@ -169,6 +169,8 @@
     scrollbar-gutter: stable;
     /* the sticky 64px header must not cover what navigation scrolls into view */
     scroll-padding-top: 4rem;
+    /* in-page links (#ai) glide; the reduced-motion block below turns it off */
+    scroll-behavior: smooth;
   }
   /* …so Radix's scroll lock (dialogs, menus) must not add its own scrollbar compensation on top */
   html body[data-scroll-locked] {

@@ -21,6 +21,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...events.map((e) => ({ url: `${siteUrl}/events/${e.slug}`, lastModified: e.updatedAt })),
     { url: `${siteUrl}/education`, changeFrequency: 'monthly', priority: 0.8 },
     { url: `${siteUrl}/ecosystem`, changeFrequency: 'monthly', priority: 0.8 },
+    { url: `${siteUrl}/start`, changeFrequency: 'monthly', priority: 0.8 },
     ...ACADEMIES.flatMap((a) => [
       { url: `${siteUrl}${academyHref(a)}`, changeFrequency: 'monthly' as const, priority: 0.8 },
       ...a.courses.map((c) => ({ url: `${siteUrl}${courseHref(a, c)}`, changeFrequency: 'monthly' as const })),

@@ -135,7 +135,18 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
       fromDate: '2020-03-01', throughDate: '2020-03-30', evidenceUrl: 'https://example.test/usage', note: 'No repeat use yet.',
     }
     await expect(store.writeGrantImpactSubmission(update, reader)).rejects.toThrow('Application not found')
-    await expect(store.writeGrantImpactSubmission(update, owner)).rejects.toThrow('not open yet')
+    await expect(store.writeGrantImpactSubmission({ ...update, throughDate: '2999-01-01' }, owner)).rejects.toThrow('in the future')
+    const { checkIns } = await queries.getGrantReviewCounts()
+    const winner = async () => (await queries.listReviewGrants({ reviewerId: reviewer, stage: 'winners', q: owner })).rows.find((row) => row.id === id)
+    expect(await winner()).toMatchObject({ checkInWaiting: false })
+    // The days are only suggestions: an update is fine before the milestones are verified.
+    await store.writeGrantImpactSubmission({ ...update, day: 90 }, owner)
+    expect((await queries.getGrantReviewCounts()).checkIns).toBe(checkIns + 1)
+    expect(await winner()).toMatchObject({ checkInWaiting: true })
+    const [early] = (await getGrantImpact(id, true)).submissions
+    await store.writeGrantImpactReview({ id, submissionId: early.id, outcome: 'VERIFIED', message: '', nextAction: '' }, reviewer)
+    expect((await queries.getGrantReviewCounts()).checkIns).toBe(checkIns)
+    expect(await winner()).toMatchObject({ checkInWaiting: false })
     const [first, last] = await grantMilestones(id)
     for (const [milestone, verifiedOn] of [[first, '2020-02-01'], [last, '2020-03-01']] as const) {
       const evidence = await addEvidence(milestone.id)
@@ -144,8 +155,6 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
       if (milestone.id === first.id) expect((await getGrantImpact(id, false)).acceptedAt).toBeNull()
     }
     expect((await getGrantImpact(id, false)).acceptedAt).toEqual(new Date('2020-03-01'))
-    await expect(store.writeGrantImpactSubmission({ ...update, fromDate: '2020-02-29' }, owner))
-      .rejects.toThrow('The dates covered must start on or after final milestone verification')
     const attempts = await Promise.allSettled([store.writeGrantImpactSubmission(update, owner), store.writeGrantImpactSubmission(update, owner)])
     expect(attempts.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected'])
     const [firstResponse] = (await getGrantImpact(id, true)).submissions
@@ -702,6 +711,7 @@ describe.skipIf(!url)('Grants PostgreSQL', () => {
     expect(await queries.getGrantReviewCounts()).toEqual({
       applications: initial.applications + 1,
       evidence: initial.evidence + 1,
+      checkIns: initial.checkIns,
     })
   })
 
