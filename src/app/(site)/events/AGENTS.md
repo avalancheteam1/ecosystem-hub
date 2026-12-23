@@ -26,7 +26,7 @@ Rules for this area. The root `AGENTS.md` applies too.
 - Organisers can waive single built-in submission requirements under Registration (`Hackathon.optionalProjectFields`; demo video is optional by default). This changes neither what saving a project requires nor how custom questions work.
 
 ### Registration and teams
-- Registration (`/events/[slug]/join`; rules `canJoin`, `registrationStatus`): `requireApproval` off = instantly `active`; on = `pending` until an organiser approves at `/manage/hackathons/[id]/registration` (approval mailed; rejection final).
+- Registration (`/events/[slug]/join`; rules `canJoin`, `registrationStatus`): `requireApproval` off = instantly `active`; on = `pending` until an organiser approves at `/manage/hackathons/[id]/registration` (approval mailed if switched on, `docs/emails.md`; rejection final).
 - `?invite=<Hackathon.inviteToken>` auto-approves: it skips approval only, not window, cap or terms. The token never leaves organiser pages (`omit` in `getPublicHackathon`).
 - Team registration is scoped to the current hackathon and joined project members. Show open email invites only to the project owner and mark registration as unconfirmed; never match a pending invite to a participant by email.
 - **Forming a team** also happens in the hackathon flow. After registering (also while waiting for approval), the event page's hero shows one quiet line under the next step (`getMyTeamToForm`):
@@ -49,7 +49,7 @@ Rules for this area. The root `AGENTS.md` applies too.
 - After close, judges are assigned per the stage's "who reviews" (only set on the stage):
   - **all judges**: live, every eligible judge gets every entry on read (`ensureAllJudgesAssigned` in `queries.ts`, no job, no mail).
   - **random**: the organiser previews, then applies the draw on the Judging tab (no mail).
-- Judges score blind and only after the window closes; COI is never assigned and is blocked. The organiser closes judging (scores revealed) → ranking → advance teams (mailed) → next stage … → awards per prize → publish results.
+- Judges score blind and only after the window closes; COI is never assigned and is blocked. The organiser closes judging (scores revealed) → ranking → advance teams (mailed if switched on, `docs/emails.md`) → next stage … → awards per prize → publish results.
 - The next stage takes only advanced teams unless its `advancedOnly` is off: then any team, which picks its tracks there.
 - An award on a submission that is no longer active (disqualified, withdrawn) isn't a result: it stays on the Results tab only to be cleared, and the public view, CSV export and "publish results" ignore it.
 - **Sponsor prizes** are single-winner `HackathonPrize` rows of kind `sponsor`, separate from track and overall placement prizes. Teams opt in to at most 20 per submission, independent of track choice. Only opted-in teams can receive one, and an awarded team can't opt out unless the award is cleared. A prize with opt-ins can't be deleted.

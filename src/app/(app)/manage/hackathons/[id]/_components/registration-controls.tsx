@@ -52,11 +52,13 @@ export function ApprovalSettings({ hackathonId, requireApproval, inviteUrl }: { 
   )
 }
 
+const approved = (what: string, emailed: boolean) => emailed ? what : `${what} - no email sent`
+
 export function ReviewButtons({ hackathonId, participantId, status }: { hackathonId: string; participantId: string; status: string }) {
   const { pending, run } = useActionToast()
   return (
     <div className="flex gap-2">
-      <Button size="sm" disabled={pending} onClick={() => run((emailsConfirmed) => reviewRegistration({ hackathonId, participantIds: [participantId], approve: true, emailsConfirmed }), 'Approved')}>Approve</Button>
+      <Button size="sm" disabled={pending} onClick={() => run((emailsConfirmed) => reviewRegistration({ hackathonId, participantIds: [participantId], approve: true, emailsConfirmed }), ({ emailed }) => approved('Approved', emailed))}>Approve</Button>
       {status === 'pending' && <ConfirmButton disabled={pending} message="Reject this registration? They can't re-register (unless you send them the invite link)." onConfirm={() => run(() => reviewRegistration({ hackathonId, participantIds: [participantId], approve: false }), 'Rejected')}>Reject</ConfirmButton>}
     </div>
   )
@@ -88,7 +90,7 @@ export function RegistrationTable({ hackathonId, reviewable, ...table }: { hacka
       {...table}
       selection={reviewable ? {
         actions: (ids, clear) => (
-          <Button size="sm" disabled={pending} onClick={() => run((emailsConfirmed) => reviewRegistration({ hackathonId, participantIds: ids, approve: true, emailsConfirmed }), `Approved ${ids.length}`, clear)}>
+          <Button size="sm" disabled={pending} onClick={() => run((emailsConfirmed) => reviewRegistration({ hackathonId, participantIds: ids, approve: true, emailsConfirmed }), ({ emailed }) => approved(`Approved ${ids.length}`, emailed), clear)}>
             Approve {ids.length}
           </Button>
         ),

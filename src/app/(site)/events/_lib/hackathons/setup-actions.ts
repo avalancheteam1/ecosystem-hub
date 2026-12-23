@@ -475,7 +475,7 @@ export const reviewRegistration = action(
       )))
     }
     revalidate(h)
-    return { count: ps.length }
+    return { count: ps.length, emailed }
   },
 )
 
