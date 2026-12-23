@@ -38,16 +38,34 @@ export const emailsConfirmed = z.string().max(64).optional()
  * until `confirmed` is the token for exactly these recipients, so a list that changed meanwhile is asked again.
  */
 export async function willEmail(kind: EmailKind, recipients: string[], confirmed: string | undefined): Promise<boolean> {
-  const to = recipients.toSorted() // one entry per email: someone on two advanced teams gets two
-  if (!to.length) return false
-  const mode = await currentMode(kind)
-  if (mode !== 'confirm') return mode === 'active'
-  const token = createHash('sha256').update(JSON.stringify([kind, to])).digest('hex')
-  if (confirmed !== token) throw new EmailConfirmationError({ label: emailDef(kind).label, recipients: to, token })
-  return true
+  return (await willEmails({ [kind]: recipients }, confirmed)).has(kind)
 }
 
-/** `confirmed: true` only after `willEmail`; without it an email in `confirm` mode is not sent. */
+/**
+ * `willEmail` for an action that sends several kinds: asks once, for all that need it, with one token. Never call
+ * `willEmail` twice instead: each call only knows its own token, so the person would be asked forever.
+ * Returns the kinds to send with their mode; pass `confirmed: mode === 'confirm'` to `sendMail`.
+ */
+export async function willEmails(emails: Partial<Record<EmailKind, string[]>>, confirmed: string | undefined): Promise<Map<EmailKind, EmailMode>> {
+  const sending = new Map<EmailKind, EmailMode>()
+  const ask: { kind: EmailKind; to: string[] }[] = []
+  for (const [kind, recipients] of Object.entries(emails) as [EmailKind, string[]][]) {
+    if (!recipients.length) continue
+    const mode = await currentMode(kind)
+    if (mode === 'off') continue
+    sending.set(kind, mode)
+    if (mode === 'confirm') ask.push({ kind, to: recipients.toSorted() }) // one entry per email: someone on two advanced teams gets two
+  }
+  if (!ask.length) return sending
+  const token = createHash('sha256').update(JSON.stringify(ask)).digest('hex')
+  if (confirmed !== token) {
+    const [first, ...more] = ask.map(({ kind, to }) => ({ label: emailDef(kind).label, recipients: to }))
+    throw new EmailConfirmationError({ ...first!, ...(more.length && { more }), token })
+  }
+  return sending
+}
+
+/** `confirmed: true` only after `willEmail` or `willEmails`; without it an email in `confirm` mode is not sent. */
 export async function sendMail<K extends EmailKind>(kind: K, to: string, data: EmailData<K>, { confirmed = false }: { confirmed?: boolean } = {}): Promise<void> {
   const trace = { kind, toHash: hashIdentifier(to) }
   try {
