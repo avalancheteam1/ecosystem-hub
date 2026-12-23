@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { action, ActionError } from '@/lib/action'
 import { recordAudit } from '@/lib/audit'
-import { cleanAliases, normalizeOrgName } from '@/lib/campus'
+import { cleanAliases, normalizeOrgName, ORG_TYPES } from '@/lib/campus'
 import { prisma } from '@/lib/db'
 import { planClubMerge } from './merge-rules'
 import { mergeOrgSchema, orgAliasesSchema, orgFlagSchema, renameOrgSchema } from './schemas'
@@ -11,7 +11,7 @@ import { mergeOrgSchema, orgAliasesSchema, orgFlagSchema, renameOrgSchema } from
 const select = { id: true, type: true, name: true, aliases: true, country: true, parentId: true, rorId: true, verified: true, hidden: true } as const
 
 async function findOrg(id: string) {
-  const org = await prisma.organization.findUnique({ where: { id }, select })
+  const org = await prisma.organization.findUnique({ where: { id, type: { in: [...ORG_TYPES] } }, select })
   if (!org) throw new ActionError('Organization not found')
   return org
 }
@@ -87,7 +87,7 @@ export const mergeOrg = action({ schema: mergeOrgSchema, permission: 'campus.man
     }
     const members = await tx.universityMembership.updateMany({ where: { universityId: sourceId }, data: { universityId: targetId } })
     const clubMembers = await tx.universityMembership.updateMany({ where: { clubId: sourceId }, data: { clubId: targetId } })
-    await tx.organization.updateMany({ where: { parentId: sourceId }, data: { parentId: targetId } })
+    await tx.organization.updateMany({ where: { parentId: sourceId, type: 'blockchain_club' }, data: { parentId: targetId } })
     await tx.organization.delete({ where: { id: sourceId } })
     // Whoever searches for the old name still finds it.
     await tx.organization.update({ where: { id: targetId }, data: cleanAliases(target.name, [...target.aliases, source.name, ...source.aliases]) })

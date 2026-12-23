@@ -3,9 +3,7 @@ import { notFound } from 'next/navigation'
 import { getManagedHackathon, getRegistrations, listManagedDrafts, listSubmissions } from '@/app/(site)/events/_lib/hackathons/queries'
 import { sponsorPrizeLabel } from '@/app/(site)/events/_lib/hackathons/sponsor-prizes'
 import { managedSubmissionStatusLabel } from '@/app/(site)/events/_lib/hackathons/submission-presentation'
-import type { SubmittedMember } from '@/app/(site)/events/_lib/hackathons/submission-team'
 import { unregisteredMembers } from '@/app/(site)/events/_lib/hackathons/submissions'
-import { canEditProject } from '@/app/(app)/projects/_lib/rules'
 import { DataTable, type DataTableRow } from '@/components/data-table'
 import { FilterChip } from '@/components/filter-chip'
 import { Pager } from '@/components/layout/pager'
@@ -39,9 +37,7 @@ export default async function SubmissionsPage({ params, searchParams }: {
   const draftsOnly = textParam(sp.drafts) === '1'
   const [subs, drafts] = await Promise.all([draftsOnly ? [] : listSubmissions(h.id, q, filters), filters.track || filters.sponsor ? [] : listManagedDrafts(h.id, q)])
   // A team may submit with members who aren't registered (or not approved) - flag them here.
-  const teams = new Map(subs.map((s) => [s.id, (s.entries.at(-1)?.teamSnapshot as SubmittedMember[] | undefined)
-    ?? s.project.members.filter((m) => canEditProject(m.role)).map((m) => ({ userId: m.userId, name: m.user.name }))]))
-  const registrations = await getRegistrations(h.id, [...teams.values()].flatMap((team) => team.map((m) => m.userId)))
+  const registrations = await getRegistrations(h.id, subs.flatMap((s) => s.roster.map((m) => m.userId)))
   const trackName = (id: string) => h.tracks.find((t) => t.id === id)?.name
   const columns = [
     { key: 'project', label: 'Project', sortable: true, hideable: false },
@@ -60,7 +56,7 @@ export default async function SubmissionsPage({ params, searchParams }: {
   }
   const exportParams = new URLSearchParams(Object.entries({ ...filters, q }).filter((e): e is [string, string] => !!e[1]))
   const rows: DataTableRow[] = subs.map((s) => {
-    const roster = teams.get(s.id) ?? []
+    const roster = s.roster
     const team = roster.map((m) => m.name).join(', ')
     const unregistered = unregisteredMembers({ team: roster, registrations })
     // Stage of the version the team submitted last (what judges see), not the live draft.

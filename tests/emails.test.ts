@@ -8,7 +8,7 @@ test('bulk emails ask first, codes can’t be switched off', () => {
   const modes = Object.fromEntries(kinds.map((kind) => [kind, emailMode(kind, undefined)]))
   assert.deepEqual(modes, {
     'code:sign-in': 'active', 'code:email-verification': 'active', 'code:change-email': 'active', 'email-changed': 'active',
-    'project-invite': 'active', 'organiser-invite': 'active', 'judge-invite': 'active',
+    'project-invite': 'active', 'organization-invite': 'off', 'organiser-invite': 'active', 'judge-invite': 'active',
     'registration-approved': 'confirm', 'stage-advanced': 'confirm',
     'grant-approved': 'off', 'grant-rejected': 'off',
   })

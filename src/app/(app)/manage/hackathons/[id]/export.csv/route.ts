@@ -45,8 +45,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       sub.status,
       sub.trackIds.map((t) => h.tracks.find((x) => x.id === t)?.name).join('; '),
       sub.sponsorPrizeIds.map((id) => sponsorNames.get(id)).filter(Boolean).join('; '),
-      sub.project.members.map((m) => m.user.name).join('; '),
-      sub.project.members.map((m) => m.user.email).join('; '),
+      sub.roster.map((m) => m.name).join('; '),
+      sub.roster.map((m) => m.email).join('; '),
       ...stageCols,
       awards,
     ]
