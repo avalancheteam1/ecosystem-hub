@@ -14,6 +14,7 @@
 12. Staff manage named, non-overlapping UTC review windows with `grants.manage` (the last intake day is included). The first submission selects a matching batch in its transaction. Outside a configured window or with no reliable historical match, the case stays Unassigned. Later submissions and project version updates keep the original assignment. Managers with independent case review access can move submitted applications. Moving keeps a held decision, but a case with one can't be moved to Unassigned, where nothing would release it. Window changes never reshuffle assignments. Batch data stays staff-only.
 13. Grants access is super-admin-only. Reviewer access uses `grants.review` through existing roles or direct grants. Committee roster membership is independent and must not grant reviewer access. Record and audit each change to either assignment.
 14. Impact check-ins are for approved grants. Independent staff record an agreed measure and may revise it with a reason; submissions keep their original measure version. Staff drafts and next actions stay private. The applicant must remain on the project to submit. Days 30, 90 and 180 after the last funded milestone is verified are suggested dates, not limits: a check-in can be submitted at any time and cover any past period. Record responses and reviews in the grant case. They do not change milestone or financial state.
+15. Releasing a batch (`_lib/release.ts`, `/admin/grants/batches`) needs `grants.manage` and a closed intake, not `grants.review`: without it a manager sees counts only, no project names (addresses only in the email confirmation, if that mode is on). The manager confirms exact decision ids. The transaction locks the applications, compares the ids with the held set and releases all of them or none, so anything that changes or discards a held decision must hold the application's lock. Emails are prepared for exactly these results before the transaction and sent after it. Cases of the manager's own projects are left out of names, counts and release; the page says only that another manager releases them, never whether one is decided. A batch can be released again for later decisions.
 
 ## PostgreSQL integration tests
 
@@ -21,7 +22,7 @@ Create a separate local database whose name ends in `_test` and set `GRANTS_TEST
 
 ```sh
 DATABASE_URL="$GRANTS_TEST_DATABASE_URL" pnpm exec prisma migrate deploy
-pnpm test tests/grants-store.test.ts tests/grants-access.test.ts
+pnpm test tests/grants-store.test.ts tests/grants-access.test.ts tests/grants-release.test.ts
 ```
 
 The default test suite can run without PostgreSQL. Run the integration suite explicitly against an isolated test database. Adding a dedicated CI check needs maintainer alignment.

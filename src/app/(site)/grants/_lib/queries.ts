@@ -139,7 +139,8 @@ const undecided = { decisions: { none: { state: 'HELD' } } } satisfies Prisma.Gr
 
 type ReviewScope = { reviewerId: string; stage?: GrantReviewStage; status?: GrantStatus; q?: string; batch?: string }
 
-function independentReviewerWhere(reviewerId: string): Prisma.GrantApplicationWhereInput {
+/** Cases this person can act on: not their own application, not of a project they belong to. */
+export function independentReviewerWhere(reviewerId: string): Prisma.GrantApplicationWhereInput {
   return { applicantId: { not: reviewerId }, project: { members: { none: { userId: reviewerId } } } }
 }
 

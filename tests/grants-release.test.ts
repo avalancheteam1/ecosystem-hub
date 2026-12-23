@@ -25,6 +25,7 @@ const CHANGED = { ok: false, error: 'The results changed since you opened this p
 let prisma: PrismaClient
 let release: typeof import('@/app/(site)/grants/_lib/release')
 let releaseBatch: typeof import('@/app/(site)/grants/_lib/release-actions').releaseGrantBatch
+const answers = { demoUrl: '', demoInstructions: '', expectedOutcome: '', traction: '', requestedAmount: '', fundingUse: '', fit: '', xContact: '', telegram: '', extraUrl: '' }
 let batchId: string
 let cases = 0
 
@@ -34,7 +35,7 @@ async function submittedCase({ applicantId = owner, member }: { applicantId?: st
   const id = `${prefix}-${++cases}`
   await prisma.project.create({ data: { id, ownerId: owner, slug: id, members: { create: [{ userId: owner, role: 'owner' }, ...(member ? [{ userId: member, role: 'reader' }] : [])] } } })
   await prisma.projectVersion.create({ data: { id, projectId: id, number: 1, name: `Project ${id}`, shortDescription: 'Sample', fullDescription: 'A sample project' } })
-  await prisma.grantApplication.create({ data: { id, applicantId, projectId: id, projectVersionId: id, status: 'SUBMITTED', answers: {}, submittedAt: new Date('2026-01-10'), shortlistedAt: new Date('2026-01-11'), reviewBatchId: batchId } })
+  await prisma.grantApplication.create({ data: { id, applicantId, projectId: id, projectVersionId: id, status: 'SUBMITTED', answers, submittedAt: new Date('2026-01-10'), shortlistedAt: new Date('2026-01-11'), reviewBatchId: batchId } })
   return id
 }
 
@@ -188,6 +189,24 @@ describe.skipIf(!url)('Grant batch release PostgreSQL', () => {
     expect(await activity(id)).toHaveLength(1)
     expect(await audits(id)).toHaveLength(1)
     expect(mail.send).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the applicant nothing before the release and the result after it', async () => {
+    const [store, queries] = await Promise.all([import('@/app/(site)/grants/_lib/store'), import('@/app/(site)/grants/_lib/queries')])
+    const [id, withdrawn] = [await submittedCase(), await submittedCase()]
+    const before = await queries.getApplicantGrant(owner, id)
+    for (const caseId of [id, withdrawn]) {
+      await store.writeGrantDecision({ id: caseId, submittedAt: '2026-01-10T00:00:00.000Z', outcome: 'APPROVED', note: 'Well done', internalNote: '' }, otherManager)
+    }
+    expect(await queries.getApplicantGrant(owner, id)).toEqual(before)
+    expect(await activity(id)).toEqual([])
+
+    await store.writeGrantWithdrawal(withdrawn, owner)
+    const { results } = (await release.listGrantReleases(manager))(batchId)
+    expect(results.map(({ applicationId }) => applicationId)).toEqual([id])
+    expect(await releaseBatch({ batchId, decisionIds: results.map(({ decisionId }) => decisionId) })).toEqual({ ok: true, data: { released: 1, emailed: 1 } })
+    expect(await queries.getApplicantGrant(owner, id)).toMatchObject({ status: 'APPROVED', decisions: [{ outcome: 'APPROVED', note: 'Well done' }] })
+    expect(await queries.getApplicantGrant(owner, withdrawn)).toMatchObject({ status: 'WITHDRAWN', decisions: [] })
   })
 
   it.each(['withdraws', 'sends a new version'])('releases and emails nothing when an applicant %s during the release', async (change) => {

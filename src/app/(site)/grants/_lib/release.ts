@@ -5,19 +5,16 @@ import { recordAudits } from '@/lib/audit'
 import { prisma } from '@/lib/db'
 import { PROJECT_PROGRAMS, recordProjectActivity } from '@/lib/project-activity'
 import { grantIntakeClosed, sameGrantDecisions } from './batch-release-rules'
+import { independentReviewerWhere } from './queries'
 
 type Db = Prisma.TransactionClient
 type ReleaseInput = { batchId: string; decisionIds: string[] }
-
-/** Cases the manager may release and count: not their own application, not of a project they belong to. */
-const independentWhere = (managerId: string) =>
-  ({ applicantId: { not: managerId }, project: { members: { none: { userId: managerId } } } }) satisfies Prisma.GrantApplicationWhereInput
 
 async function heldResults(db: Db, managerId: string, batchId?: string) {
   const rows = await db.grantDecision.findMany({
     where: {
       state: 'HELD', outcome: { in: ['APPROVED', 'REJECTED'] },
-      application: { status: 'SUBMITTED', reviewBatchId: batchId ?? { not: null }, ...independentWhere(managerId) },
+      application: { status: 'SUBMITTED', reviewBatchId: batchId ?? { not: null }, ...independentReviewerWhere(managerId) },
     },
     orderBy: [{ application: { submittedAt: 'desc' } }, { id: 'desc' }],
     select: {
@@ -43,8 +40,8 @@ export async function listGrantReleases(managerId: string) {
   const open = { status: { in: ['SUBMITTED', 'CHANGES_REQUESTED'] }, reviewBatchId: { not: null } } satisfies Prisma.GrantApplicationWhereInput
   const [held, independent, recused] = await prisma.$transaction(async (tx) => [
     await heldResults(tx, managerId),
-    await tx.grantApplication.groupBy({ by: ['reviewBatchId'], where: { ...open, ...independentWhere(managerId) }, _count: true }),
-    await tx.grantApplication.groupBy({ by: ['reviewBatchId'], where: { ...open, NOT: independentWhere(managerId) }, _count: true }),
+    await tx.grantApplication.groupBy({ by: ['reviewBatchId'], where: { ...open, ...independentReviewerWhere(managerId) }, _count: true }),
+    await tx.grantApplication.groupBy({ by: ['reviewBatchId'], where: { ...open, NOT: independentReviewerWhere(managerId) }, _count: true }),
   ] as const, { isolationLevel: 'RepeatableRead' })
   return (batchId: string) => {
     const results = held.filter((result) => result.batchId === batchId)
