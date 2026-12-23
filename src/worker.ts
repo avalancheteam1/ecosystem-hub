@@ -3,7 +3,7 @@ import { logger } from '@/lib/logger'
  * Background worker - a plain Node entrypoint, deliberately outside Next.js.
  *
  * Deployed as a second Railway service from the same Docker image (start
- * command `node /worker/worker.mjs`, see railway.worker.toml). pg-boss uses the
+ * command `node /worker/worker.mjs`, set in the Railway dashboard). pg-boss uses the
  * app's Postgres: it creates and migrates its own `pgboss` schema on start
  * (Prisma never sees it), schedules each registered job by its cron, and
  * guarantees single execution even with multiple worker replicas.
