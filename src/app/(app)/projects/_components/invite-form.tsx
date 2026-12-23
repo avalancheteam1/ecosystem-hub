@@ -29,7 +29,7 @@ export function InviteForm({ projectId, withRole }: { projectId: string; withRol
   const { pending, run } = useActionToast()
   const invite = () => {
     if (pending || !email.trim()) return
-    run(() => inviteMember({ projectId, email, role }), `Invite sent to ${email}`, () => setEmail(''))
+    run((emailsConfirmed) => inviteMember({ projectId, email, role, emailsConfirmed }), ({ emailed }) => emailed ? `Invite sent to ${email}` : `Invited ${email} - no email sent, they can accept on their dashboard`, () => setEmail(''))
   }
   return (
     <div role="group" aria-label="Invite a teammate" className="flex flex-wrap gap-2">

@@ -1,0 +1,17 @@
+// Email modes (registry: src/lib/emails.ts, read by src/lib/mailer.ts). No row = the registry's default, else off.
+
+enum EmailMode {
+  active
+  confirm
+  off
+}
+
+model EmailSetting {
+  /// A key of EMAILS
+  kind        String    @id
+  mode        EmailMode
+  updatedById String?
+  updatedAt   DateTime  @updatedAt
+
+  @@map("email_settings")
+}

@@ -38,7 +38,7 @@ function nextStep(event: Event, h: PublicHackathon, signedIn: boolean, mine: Min
     if (h.stages.some((s) => stageState(s, now) === 'upcoming')) return { label: teamBelow ? 'You’re in. Form your team - submissions open with the next stage.' : 'You’re in. Submissions open with the next stage.' }
     return { label: h.hasPublishedResults ? 'The hackathon is over - see the winners below.' : 'Submissions are closed. Results are coming.' }
   }
-  if (h.registration === 'pending') return { label: `Registration received - the organisers will review it. We’ll email you once you’re in.${teamBelow ? ' Meanwhile, form your team.' : ''}` }
+  if (h.registration === 'pending') return { label: `Registration received - the organisers will review it. Check back here to see when you’re in.${teamBelow ? ' Meanwhile, form your team.' : ''}` }
   if (h.registration === 'rejected') return { label: 'Your registration wasn’t accepted.' }
   if (h.registrationClosesAt && now >= h.registrationClosesAt) return { label: 'Registration is closed.' }
   if (h.maxParticipants != null && h._count.participants >= h.maxParticipants) return { label: 'This hackathon is full.' }
