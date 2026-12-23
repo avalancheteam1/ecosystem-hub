@@ -10,6 +10,7 @@ test('bulk emails ask first, codes can’t be switched off', () => {
     'code:sign-in': 'active', 'code:email-verification': 'active', 'code:change-email': 'active', 'email-changed': 'active',
     'project-invite': 'active', 'organiser-invite': 'active', 'judge-invite': 'active',
     'registration-approved': 'confirm', 'stage-advanced': 'confirm',
+    'grant-approved': 'off', 'grant-rejected': 'off',
   })
   assert.equal(emailMode('code:sign-in', 'off'), 'active')
   assert.equal(emailMode('project-invite', 'off'), 'off')
@@ -25,4 +26,10 @@ test('every email renders its preview, with user text escaped', () => {
   }
   const { html } = EMAILS['stage-advanced'].render({ project: '<script>x</script>', stage: 'S', event: 'E', url: 'https://x.io' })
   assert.ok(!html.includes('<script>'))
+  for (const kind of ['grant-approved', 'grant-rejected'] as const) {
+    const url = 'https://x.io/grants/applications/1'
+    const mail = EMAILS[kind].render({ project: '<script>x</script>', url })
+    assert.ok(!mail.html.includes('<script>') && mail.html.includes('&lt;script&gt;'), kind)
+    assert.ok(mail.html.includes(url) && mail.text.includes(url), kind)
+  }
 })

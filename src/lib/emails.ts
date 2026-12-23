@@ -59,6 +59,22 @@ const roleInvite = (def: { label: string; trigger: string; recipients: string; w
   }),
 })
 
+type GrantResult = { project: string; url: string }
+const grantResult = (def: { label: string; trigger: string; subject: (project: string) => string; before: string; after: string }) => define<GrantResult>({
+  group: 'Grants', label: def.label, trigger: def.trigger, recipients: 'The applicant',
+  sample: { project: 'Example Project', url: 'https://hub.team1.network/grants/applications/example' },
+  render: ({ project, url }) => ({
+    subject: def.subject(project),
+    text: `${def.before} "${project}" ${def.after}\n\nThe details are in your application:\n${url}`,
+    html: brandedShell({
+      preheader: def.subject(project),
+      body: cell(`${p(`${def.before} <strong>${esc(project)}</strong> ${def.after}`)}
+        ${p('The details are in your application.')}
+        ${button(url, 'Open your application')}`),
+    }),
+  }),
+})
+
 export const EMAILS = {
   'code:sign-in': code({ label: 'Sign-in code', trigger: 'Someone signs in with their email', what: 'sign-in code' }),
   // Neutral on purpose: anyone can request one for a registered address (captcha + cooldown apply).
@@ -118,6 +134,16 @@ export const EMAILS = {
         body: cell(`${p(`Congrats - <strong>${esc(project)}</strong> advanced to <strong>${esc(stage)}</strong> in ${esc(event)}.`)}${button(url, 'See what’s next')}`),
       }),
     }),
+  }),
+  'grant-approved': grantResult({
+    label: 'Grant approved', trigger: 'Staff release a batch with approved applications, or approve one that is in no batch',
+    subject: (project) => `Your Mini Grant application for ${project} was approved`,
+    before: 'Congrats - your Mini Grant application for', after: 'was approved.',
+  }),
+  'grant-rejected': grantResult({
+    label: 'Grant not approved', trigger: 'Staff release a batch with applications that were not approved, or decline one that is in no batch',
+    subject: (project) => `Your Mini Grant application for ${project}`,
+    before: 'Thank you for applying for a Mini Grant with', after: 'and for the work you put into it. We reviewed your application and it was not approved this time.',
   }),
 }
 

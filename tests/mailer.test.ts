@@ -10,7 +10,7 @@ vi.mock('@/lib/db', () => ({ prisma: db }))
 
 import { EmailConfirmationError } from '@/lib/action-error'
 import { logger } from '@/lib/logger'
-import { sendMail, willEmail } from '@/lib/mailer'
+import { sendMail, willEmail, willEmails } from '@/lib/mailer'
 
 const mail = ['code:sign-in', 'a@x.io', { otp: '123456' }] as const
 const advanced = { project: 'P', stage: 'S', event: 'E', url: 'https://x.io' }
@@ -95,4 +95,19 @@ test('willEmail asks for exactly these recipients, one entry per email', async (
   assert.equal(await ask(['a@x.io']), false)
   live('active')
   assert.equal(await ask(['a@x.io']), true)
+})
+
+test('willEmails asks once for all kinds, and its token fits only these kinds and lists', async () => {
+  live('confirm')
+  const ask = (emails: Parameters<typeof willEmails>[0], token?: string) => willEmails(emails, token).catch((err) => err as EmailConfirmationError)
+  const emails = { 'registration-approved': ['b@x.io', 'a@x.io'], 'stage-advanced': ['c@x.io'], 'judge-invite': [] }
+  const asked = await ask(emails)
+  assert.ok(asked instanceof EmailConfirmationError)
+  const { token, ...shown } = asked.confirmation
+  assert.deepEqual(shown, { label: 'Registration approved', recipients: ['a@x.io', 'b@x.io'], more: [{ label: 'Team advanced', recipients: ['c@x.io'] }] })
+  assert.deepEqual(await ask(emails, token), { kinds: new Set(['registration-approved', 'stage-advanced']), confirmed: true })
+  assert.ok(await ask({ ...emails, 'stage-advanced': ['a@x.io'], 'registration-approved': ['b@x.io', 'c@x.io'] }, token) instanceof EmailConfirmationError)
+  assert.ok(await ask({ 'registration-approved': emails['registration-approved'] }, token) instanceof EmailConfirmationError)
+  const single = await willEmail('stage-advanced', ['c@x.io'], undefined).catch((err) => err as EmailConfirmationError)
+  assert.ok(single instanceof EmailConfirmationError && !('more' in single.confirmation))
 })

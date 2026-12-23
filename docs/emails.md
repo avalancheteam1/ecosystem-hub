@@ -17,4 +17,19 @@ Every email the hub sends is an entry in `EMAILS` (`src/lib/emails.ts`): text, t
 3. Send only `if (emailed)`, to exactly those recipients: `sendMail(kind, to, data, { confirmed: true })`, in `after()` with `.catch(() => {})`.
 4. In the UI, pass the token through: `run((emailsConfirmed) => myAction({ ..., emailsConfirmed }), ...)`. `useActionToast` shows the dialog. Return `emailed` if the toast mentions the email.
 
+### Several kinds from one action
+`willEmail` knows one kind and one token, so calling it twice would ask forever. Call `willEmails` once instead, also before the first write:
+
+```ts
+const { kinds, confirmed } = await willEmails({ 'grant-approved': approvedEmails, 'grant-rejected': rejectedEmails }, emailsConfirmed)
+// after the writes, per email:
+if (kinds.has(kind)) after(() => sendMail(kind, to, data, { confirmed }).catch(() => {}))
+```
+
+- If at least one kind is in Confirmation mode, one dialog lists every email that will go out with its recipients, Active kinds included. Cancelling stops the whole action, so nothing is sent. If only Active kinds go out, nobody is asked.
+- The token covers exactly the listed kinds and recipients: if that list changes before the OK, the person is asked again.
+- `confirmed` is true only if the person saw and confirmed exactly these emails. `kinds` holds the kinds that go out. Off kinds and empty lists are neither listed nor sent.
+
+Example: `prepareGrantResultEmails` (`src/app/(site)/grants/_lib/result-emails.ts`).
+
 A background job has nobody to ask: in Confirmation mode its emails are not sent.
