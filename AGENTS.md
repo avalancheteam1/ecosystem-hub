@@ -17,7 +17,7 @@ Use `pnpm` (never npm or yarn).
 - `docker compose up -d` - local Postgres on port 5432. `pnpm dev` - web on :3000. `pnpm worker` - background jobs. `pnpm dev:all` - both.
 - `pnpm db:migrate --name <change>` - create and apply a migration.
 - Local sign-in without SMTP: request an email code, it is printed in the `pnpm dev` console. Put your email in `SUPER_ADMIN_EMAILS` to get admin.
-- Shared agent skills live in `.agents/skills/` (`.claude/skills` links to it); personal ones stay out of the repo. `team1-hub-review` reviews a branch or PR against [REVIEW.md](REVIEW.md).
+- Shared agent skills live in `.agents/skills/` (`.claude/skills` links to it); personal ones stay out of the repo. `team1-hub-review` reviews a branch or PR against [REVIEW.md](REVIEW.md); on your own branch, "review and fix" repeats review and fix up to 3 times.
 
 ## Code structure
 An **area** (events, projects, grants, ...) lives next to its routes in Next.js private folders; there is no "module" layer:
@@ -42,7 +42,7 @@ prisma/schema/<area>.prisma    the area's models
 - **Every admin page or layout calls a guard** from `src/lib/guards.ts`: `requireUser()`, `requirePermission(p)` or `requireSuperAdmin()`. Lacking power answers 404, so admin surfaces are never revealed. `src/proxy.ts` only checks that a cookie exists; it is not authorization.
 - **Errors for the user**: throw `ActionError('message')`, without personal data, because the message is logged. Anything else is logged and masked. Error text that leaves the system (`sendSystemAlert`) goes through `safeErrorMessage`.
 - **Denials**: a denied or suspicious request calls `securityEvent(type, ...)` (`src/lib/security-events.ts`, types and thresholds in `security-rules.ts`). Someone else's object (hackathon, project, upload) throws `ForbiddenError`, not `ActionError`.
-- **Audit**: every state-changing action calls `recordAudit({ actorId, action: 'thing.verb', entityType, entityId, before, after })`. Never put API keys, hashes or tokens in it.
+- **Audit**: every state-changing action calls `recordAudit({ actorId, action: 'thing.verb', entityType, entityId, before, after })`. Never put API keys, hashes or tokens in it. The log is complete and the same for every super admin: no separate audit tables, no filtering per viewer.
 - **Logging**: `logger` from `src/lib/logger.ts`, never `console` on the server (the dev email code is the one exception). Errors as `logger.error({ err }, 'what failed')`, never inside the message. `warn` = expected and handled.
   - `error` and `fatal` lines reach monitoring (GlitchTip, via the Sentry SDK) by themselves, so don't add `captureError` next to them. If you need the event id, call `captureError` first and log its id as `ref`.
   - Never log secrets or personal data. Plain emails and IPs go only into `securityEvent`'s `email` / `ip` fields, which are hashed in logs.
@@ -61,7 +61,8 @@ The single source of truth is `src/lib/permissions.ts`. Read `docs/authorization
 
 ## Database
 - **Never `prisma db push`**, always `pnpm db:migrate`. The history is one linear sequence shared by everyone: if `main` gained a migration while your branch had one, rebase, delete your migration folder and re-run `pnpm db:migrate --name ...` so yours comes last.
-- Railway applies migrations on every web deploy while the previous version still serves: add columns nullable or with defaults, drop in a later release.
+- Railway applies migrations on every web deploy while the previous version still serves: add columns nullable or with defaults, drop in a later release. Application logic doesn't need to defend against the previous version during a rollout, unless data loss or a security boundary is at stake.
+- **No business logic in the database** (triggers, plpgsql): it is invisible to Prisma and the tests. Write it in the area's `_lib`, inside the transaction.
 - One Postgres schema (`public`), organised by the multi-file Prisma schema. Table names are `@@map` snake_case.
 - **`User` stays small**: identity, sign-in and the hub-wide profile. Data only one area uses goes into that area's own table, 1:1 with the user (`userId String @id`, e.g. `CampusProfile`) or per object. This keeps area PRs out of `auth.prisma` and area data out of `getCurrentUser()`.
 - Better Auth models in `auth.prisma` keep Better Auth's field names.
