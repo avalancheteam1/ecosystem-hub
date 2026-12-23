@@ -4,8 +4,9 @@ import { ArrowRight } from 'lucide-react'
 import { notFound } from 'next/navigation'
 import { MoveGrantBatchButton } from '@/app/(site)/grants/_components/review-batch-actions'
 import { listGrantReviewBatches } from '@/app/(site)/grants/_lib/review-batches'
-import { GrantDecisionButtons } from '@/app/(site)/grants/_components/case-actions'
+import { GrantDecisionButtons, TakeBackGrantDecisionButton } from '@/app/(site)/grants/_components/case-actions'
 import { GrantCaseDetails, GrantDecisionHistory } from '@/app/(site)/grants/_components/grant-case'
+import { GrantImpactCase } from '@/app/(site)/grants/_components/grant-impact'
 import { GrantStatusPill } from '@/app/(site)/grants/_components/grant-status'
 import { canReviewGrantProject, getNextReviewGrant, getReviewGrant } from '@/app/(site)/grants/_lib/queries'
 import { grantReviewBatchOption, grantReviewFrom, grantReviewParams, grantReviewStageLabels } from '@/app/(site)/grants/_lib/review'
@@ -31,7 +32,7 @@ export default async function StaffGrantPage({ params, searchParams }: {
 }) {
   const reviewer = await requirePermission('grants.review')
   const [{ id }, { from }] = await Promise.all([params, searchParams])
-  const grant = await getReviewGrant(id)
+  const grant = await getReviewGrant(id, reviewer.id)
   if (!grant) notFound()
   const canAct = await canReviewGrantProject(prisma, grant, reviewer.id)
   const canMove = canAct && can(reviewer, 'grants.manage')
@@ -39,27 +40,31 @@ export default async function StaffGrantPage({ params, searchParams }: {
   const backQuery = grantReviewFrom(from)
   const fromQuery = new URLSearchParams(backQuery)
   const context = grantReviewParams(Object.fromEntries(fromQuery))
-  const winnersQuery = new URLSearchParams(fromQuery)
-  winnersQuery.set('stage', 'winners')
-  winnersQuery.delete('status')
-  winnersQuery.delete('page')
   const latestDecision = grant.decisions[0]
-  const next = canAct && grant.submittedAt && latestDecision?.outcome === grant.status
+  const held = canAct ? grant.decisions.find(({ state }) => state === 'HELD') : undefined
+  const next = canAct && grant.submittedAt && (held || latestDecision?.outcome === grant.status)
     ? await getNextReviewGrant({ id, submittedAt: grant.submittedAt, reviewBatch: grant.reviewBatch, reviewerId: reviewer.id, ...context })
     : null
   const nextHref = next && `/admin/grants/applications/${next.id}${backQuery ? `?from=${encodeURIComponent(backQuery)}` : ''}`
-  const reviewAt = canAct && canReviewGrant(grant.status) ? grant.submittedAt : null
+  const reviewAt = canAct && !held && canReviewGrant(grant.status) ? grant.submittedAt : null
 
   return (
     <>
       <BackLink href={'/admin/grants' + backQuery}>{context.stage === 'applications' ? 'Grant applications' : grantReviewStageLabels[context.stage]}</BackLink>
       <PageHeader title={grant.projectName} description={`Mini Grant application from ${grant.applicantName}`}>
-        {grant.status === 'CHANGES_REQUESTED' ? <StatusPill tone="warning">Awaiting applicant reply</StatusPill> : <GrantStatusPill status={grant.status} />}
-        {canAct && grant.shortlistedAt && <Badge variant="secondary">Shortlisted</Badge>}
+        {grant.status === 'CHANGES_REQUESTED' ? <StatusPill tone="warning">Awaiting applicant reply</StatusPill> : <GrantStatusPill status={grant.status} held={held?.outcome} />}
+        {canAct && !held && grant.shortlistedAt && <Badge variant="secondary">Shortlisted</Badge>}
       </PageHeader>
       <div className="mb-5 space-y-3 empty:hidden">
         {grant.submittedAt && <p className="text-sm text-fg-muted">Submitted <time dateTime={grant.submittedAt.toISOString()}>{formatUtc(grant.submittedAt)}</time></p>}
-        {reviewAt && <GrantDecisionButtons id={grant.id} submittedAt={reviewAt.toISOString()} shortlistedAt={grant.shortlistedAt?.toISOString() ?? null} winnersHref={`/admin/grants?${winnersQuery}`} />}
+        {reviewAt && <GrantDecisionButtons id={grant.id} submittedAt={reviewAt.toISOString()} shortlistedAt={grant.shortlistedAt?.toISOString() ?? null} batch={grant.reviewBatch?.name ?? null} />}
+        {reviewAt && !grant.reviewBatch && <p className="text-sm text-fg-muted">To approve or decline this application, {canMove ? 'move it to a review batch below' : 'ask a batch manager to move it to a review batch'}. Results go out when a batch is released.</p>}
+        {held && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 p-3">
+            <p className="text-sm text-fg-body">Decision: {grantStatusLabels[held.outcome]}. The applicant still sees “In review” and gets the result when batch “{grant.reviewBatch?.name}” is released.</p>
+            <TakeBackGrantDecisionButton id={grant.id} decisionId={held.id} />
+          </div>
+        )}
         {nextHref && <Button asChild><Link href={nextHref}>Next application to review <ArrowRight aria-hidden /></Link></Button>}
         {!canAct && <p className="text-fg-muted">{grant.applicantId === reviewer.id ? 'You cannot review your own application.' : 'You cannot review a grant for a project you belong to.'}</p>}
       </div>
@@ -90,7 +95,7 @@ export default async function StaffGrantPage({ params, searchParams }: {
                     <Link href={`/admin/grants/applications/${earlier.id}`} className="text-fg-heading underline-offset-4 hover:underline">
                       {earlier.submittedAt ? `Submitted ${formatUtc(earlier.submittedAt)}` : 'Not submitted'}
                     </Link>
-                    <GrantStatusPill status={earlier.status} />
+                    <GrantStatusPill status={earlier.status} held={earlier.held} />
                   </div>
                   {earlier.latestDecision && (
                     <p className="mt-2 line-clamp-3 whitespace-pre-wrap break-words text-fg-muted">
@@ -109,6 +114,7 @@ export default async function StaffGrantPage({ params, searchParams }: {
             <ProjectVersionView version={grant.submittedProject} />
           </SectionCard>
         )}
+        {grant.status === 'APPROVED' && <GrantImpactCase grantId={grant.id} scope={grant.answers.fundingUse} staff canWrite={canAct} />}
         <GrantCaseDetails grant={grant} staff canAct={canAct} deliveryReviewers={canAct ? grant.deliveryReviewers : undefined} deliveryNotes={canAct ? grant.deliveryNotes : undefined} />
       </div>
     </>

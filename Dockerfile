@@ -52,9 +52,12 @@ RUN pnpm run build
 # Both copies: .next/static and the one copy:standalone made (the runner copies from both).
 RUN find .next/static .next/standalone/.next/static -name '*.map' -delete
 
-# /worker: the worker's runtime deps + the prisma CLI and migrations, which the
-# web service's preDeployCommand uses for `prisma migrate deploy`. Cached as
+# /worker: the worker's runtime deps + the prisma CLI and migrations. Cached as
 # long as the resolved versions and schema are unchanged.
+# The web service's pre-deploy command (Railway dashboard) migrates from here:
+#   sh -c "cd /worker && ./node_modules/.bin/prisma migrate deploy"
+# It runs before the new version goes live; a failure aborts the deploy. Web only,
+# not the worker service.
 FROM base AS worker-deps
 WORKDIR /worker
 COPY prisma/ prisma/
@@ -75,13 +78,15 @@ COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
 
 # Background worker (pg-boss): same image, second Railway service, start command
-# `node /worker/worker.mjs` (railway.worker.toml).
+# `node /worker/worker.mjs` (Railway dashboard). No healthcheck: it serves no HTTP.
 COPY --from=worker-deps /worker /worker
 COPY --from=build /app/dist/worker/worker.mjs /worker/worker.mjs
 
 RUN mkdir -p .next/cache && chown node:node .next/cache
 USER node
 
+# Web healthcheck path (Railway dashboard): /api/health. Liveness only, deliberately
+# no DB touch (a DB blip must not abort a deploy).
 EXPOSE 3000
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0

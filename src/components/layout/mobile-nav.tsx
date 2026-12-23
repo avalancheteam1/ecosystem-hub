@@ -8,10 +8,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 export function MobileNav({ signedIn, grantsOn = false }: { signedIn: boolean; grantsOn?: boolean }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex size-11 items-center justify-center rounded-lg text-fg-muted hover:text-fg-heading md:hidden" aria-label="Open menu">
+      <DropdownMenuTrigger className="flex size-11 items-center justify-center rounded-lg text-fg-muted hover:text-fg-heading lg:hidden" aria-label="Open menu">
         <Menu className="size-5" aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
+        <DropdownMenuItem asChild><Link href="/start">Start building</Link></DropdownMenuItem>
         <DropdownMenuItem asChild><Link href="/events">Events</Link></DropdownMenuItem>
         <DropdownMenuItem asChild><Link href="/education">Education</Link></DropdownMenuItem>
         <DropdownMenuItem asChild><Link href="/ecosystem">Ecosystem</Link></DropdownMenuItem>

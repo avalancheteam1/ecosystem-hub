@@ -3,6 +3,7 @@ import * as grants from '@/app/(site)/grants/_lib/queries'
 
 const db = vi.hoisted(() => ({
   grantApplication: { findFirst: vi.fn(), findMany: vi.fn(async () => []), count: vi.fn() },
+  grantImpactSubmission: { count: vi.fn(async () => 3) },
   $queryRaw: vi.fn(),
   projectVersion: { findUnique: vi.fn() },
 }))
@@ -48,7 +49,7 @@ describe('staff Grants case read boundary', () => {
     seedReviewCase('sealed-1')
     db.grantApplication.findFirst.mockResolvedValue({
       ...application,
-      decisions: [{ id: 'decision-1', outcome: 'REJECTED', note: 'Not approved', createdAt: new Date(0), reviewer: { name: 'Example reviewer' } }],
+      decisions: [{ id: 'decision-1', outcome: 'REJECTED', note: 'Not approved', createdAt: new Date(0), state: 'RELEASED', releasedAt: null, reviewer: { name: 'Example reviewer' } }],
     })
     expect(await grants.getReviewGrant(application.id)).toMatchObject({ decisionReviewers: { 'decision-1': 'Example reviewer' } })
   })
@@ -58,6 +59,6 @@ describe('staff Grants case read boundary', () => {
     db.grantApplication.count.mockImplementation(async ({ where }) => applications.filter((status) => status === where.status).length)
     // Waiting evidence is counted in SQL (covered by the PostgreSQL tests).
     db.$queryRaw.mockResolvedValue([{ count: 1 }])
-    expect(await grants.getGrantReviewCounts()).toEqual({ applications: 2, evidence: 1 })
+    expect(await grants.getGrantReviewCounts()).toEqual({ applications: 2, evidence: 1, checkIns: 3 })
   })
 })

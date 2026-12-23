@@ -1,8 +1,7 @@
 // team1 branded email template (originally copied from team1/common/email/team1-email.ts, now owned here).
 //
-// Usage (nodemailer):
-//   const html = brandedShell({ preheader: 'Your code', body: `<tr><td class="m-px" style="${CELL}"><p style="${PARA}">Hey,</p></td></tr>` })
-//   transporter.sendMail({ to, subject, html, attachments: [logoAttachment()] })
+// Only for the `render` of an entry in `EMAILS` (src/lib/emails.ts); sending goes through `sendMail` (docs/emails.md):
+//   html: brandedShell({ preheader: 'Your code', body: `<tr><td class="m-px" style="${CELL}"><p style="${PARA}">Hey,</p></td></tr>` })
 import path from 'node:path'
 
 export const BRAND = '#e6212f'

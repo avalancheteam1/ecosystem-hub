@@ -14,9 +14,10 @@ test('teamActivityView: team members by name, staff anonymous, replaced by no on
   assert.equal(teamActivityView(row({ event: 'replaced' }), names).by, null)
 })
 
-test('teamActivityView: draft sharing and milestone delivery name the team member', () => {
+test('teamActivityView: draft sharing and grant submissions name the team member', () => {
   assert.equal(teamActivityView(row({ program: 'hackathon', event: 'draft_shared' }), names).by, 'Ada')
   assert.equal(teamActivityView(row({ program: 'grants', event: 'milestone_submitted' }), names).by, 'Ada')
+  assert.equal(teamActivityView(row({ program: 'grants', event: 'impact_submitted' }), names).by, 'Ada')
 })
 
 test('teamActivityView: revoking a hackathon draft names the team member', () => {

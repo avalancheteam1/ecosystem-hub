@@ -5,14 +5,15 @@ import { action } from '@/lib/action'
 import { ForbiddenError } from '@/lib/action-error'
 import { can } from '@/lib/permissions'
 import { requireFlag } from '@/lib/flag-store'
-import { decideGrantSchema, grantReviewBatchSchema, moveGrantBatchSchema, grantIdSchema, grantProjectMilestoneSchema, grantShortlistSchema, reviewDeliverySchema, saveGrantDraftSchema } from './schemas'
-import { writeGrantBatchMove, writeGrantReviewBatch, writeGrantDecision, writeGrantProjectMilestone, writeGrantDeliveryReview, writeGrantDraft, writeGrantShortlist, writeGrantSubmission, writeGrantVersionUpdate, writeGrantWithdrawal } from './store'
+import { decideGrantSchema, grantReviewBatchSchema, moveGrantBatchSchema, grantIdSchema, grantProjectMilestoneSchema, grantShortlistSchema, reviewDeliverySchema, saveGrantDraftSchema, takeBackGrantDecisionSchema, grantImpactMeasureSchema, grantImpactReviewSchema, grantImpactSubmissionSchema } from './schemas'
+import { writeGrantBatchMove, writeGrantReviewBatch, writeGrantDecision, writeGrantDecisionTakeBack, writeGrantProjectMilestone, writeGrantDeliveryReview, writeGrantDraft, writeGrantShortlist, writeGrantSubmission, writeGrantVersionUpdate, writeGrantWithdrawal, writeGrantImpactMeasure, writeGrantImpactReview, writeGrantImpactSubmission } from './store'
 
 function refresh(result: { id: string }) {
   revalidatePath('/grants/applications')
   revalidatePath(`/grants/applications/${result.id}`)
   revalidatePath('/admin/grants')
   revalidatePath(`/admin/grants/applications/${result.id}`)
+  revalidatePath('/admin/grants/batches')
   return result
 }
 
@@ -23,9 +24,7 @@ export const saveGrantDraft = action({ schema: saveGrantDraftSchema, permission:
 
 export const submitGrant = action({ schema: saveGrantDraftSchema, permission: 'user' }, async (input, user) => {
   await requireFlag('grants')
-  const result = await writeGrantSubmission(input, user.id)
-  revalidatePath('/admin/grants/batches')
-  return refresh(result)
+  return refresh(await writeGrantSubmission(input, user.id))
 })
 
 export const saveGrantProjectMilestone = action({ schema: grantProjectMilestoneSchema, permission: 'user' }, async (input, user) => {
@@ -48,6 +47,11 @@ export const withdrawGrant = action({ schema: grantIdSchema, permission: 'user' 
 export const decideGrant = action({ schema: decideGrantSchema, permission: 'grants.review' }, async (input, user) => {
   await requireFlag('grants')
   return refresh(await writeGrantDecision(input, user.id))
+})
+
+export const takeBackGrantDecision = action({ schema: takeBackGrantDecisionSchema, permission: 'grants.review' }, async (input, user) => {
+  await requireFlag('grants')
+  return refresh(await writeGrantDecisionTakeBack(input, user.id))
 })
 
 export const setGrantShortlist = action({ schema: grantShortlistSchema, permission: 'grants.review' }, async (input, user) => {
@@ -80,4 +84,19 @@ export const moveGrantReviewBatch = action({ schema: moveGrantBatchSchema, permi
   revalidatePath('/admin/grants/batches')
   revalidatePath(`/admin/grants/applications/${result.id}`)
   return result
+})
+
+export const saveGrantImpactMeasure = action({ schema: grantImpactMeasureSchema, permission: 'grants.review' }, async (input, user) => {
+  await requireFlag('grants')
+  return refresh(await writeGrantImpactMeasure(input, user.id))
+})
+
+export const submitGrantImpact = action({ schema: grantImpactSubmissionSchema, permission: 'user' }, async (input, user) => {
+  await requireFlag('grants')
+  return refresh(await writeGrantImpactSubmission(input, user.id))
+})
+
+export const reviewGrantImpact = action({ schema: grantImpactReviewSchema, permission: 'grants.review' }, async (input, user) => {
+  await requireFlag('grants')
+  return refresh(await writeGrantImpactReview(input, user.id))
 })

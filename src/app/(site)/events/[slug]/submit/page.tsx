@@ -13,8 +13,8 @@ import { advancedStageIds, pickOpenStage } from '../../_lib/hackathons/rules'
 import { registrationStatusLabel } from '../../_lib/hackathons/submission-presentation'
 import { canChooseTracks, teamIssues } from '../../_lib/hackathons/submissions'
 import { getPublicEvent } from '../../_lib/queries'
+import { TeamRegistration } from '../../_components/hackathon/team-registration'
 import { SubmitForm } from './submit-form'
-import { TeamRegistration } from './team-registration'
 
 export const metadata: Metadata = { title: 'Submit', robots: { index: false } }
 
@@ -64,6 +64,8 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
     projectId && !submission ? prisma.hackathonSharedDraft.findUnique({ where: { hackathonId_projectId: { hackathonId: h.id, projectId } }, select: { projectId: true } }) : null,
   ])
   // Told up front, with names - not as an error after the whole form is filled in.
+  const isOwner = !!team?.team.some((m) => m.userId === user.id && m.role === 'owner')
+  const teamRegistration = team && <TeamRegistration {...team} pendingInvites={pendingInvites} inviteProjectId={isOwner ? projectId : undefined} />
   const issues = team ? teamIssues({ ...team, teamSizeMin: h.teamSizeMin, teamSizeMax: h.teamSizeMax }) : { blockers: [], warnings: [] }
   return (
     <div className="container-page py-14">
@@ -90,7 +92,7 @@ export default async function SubmitPage({ params, searchParams }: { params: Pro
           tracks={h.tracks}
           sponsorPrizes={h.prizes.filter((p) => p.kind === 'sponsor').map(({ id, title, sponsor, amount, description, eligibilityHint }) => ({ id, title, sponsor, amount, description, eligibilityHint }))}
           initialSponsorPrizeIds={mine?.sponsorPrizeIds ?? []}
-          teamRegistration={team && <TeamRegistration {...team} pendingInvites={pendingInvites} />}
+          teamRegistration={teamRegistration}
           blockers={issues.blockers}
           warnings={issues.warnings}
           chooseTracks={canChooseTracks(idx === 0, mine?.trackIds)}

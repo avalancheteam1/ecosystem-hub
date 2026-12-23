@@ -7,7 +7,7 @@ import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { captcha, emailOTP, twoFactor } from 'better-auth/plugins'
 import { passkey } from '@better-auth/passkey'
 import { prisma } from '@/lib/db'
-import { brandedShell, CELL, esc, PARA } from '@/lib/email-template'
+import { isEmailKind } from '@/lib/emails'
 import { sendMail } from '@/lib/mailer'
 import { bindInvitesForUser } from '@/app/(site)/events/_lib/hackathons/bind'
 import { attributeReferral } from '@/app/(app)/referrals/_lib/attribute'
@@ -41,14 +41,6 @@ export const enabledSocialProviders = Object.keys(socialProviders) as ('google' 
 export const turnstileSiteKey = process.env.TURNSTILE_SECRET_KEY ? process.env.TURNSTILE_SITE_KEY || undefined : undefined
 const SEND_OTP_PATH = '/email-otp/send-verification-otp'
 const REQUEST_EMAIL_CHANGE_PATH = '/email-otp/request-email-change'
-
-// Subject/intro of an emailed code, by Better Auth's OTP type.
-const OTP_PURPOSE = {
-  'sign-in': { label: 'sign-in code', why: '' },
-  // Neutral on purpose: anyone can request one for a registered address (captcha + cooldown apply).
-  'email-verification': { label: 'confirmation code', why: '' },
-  'change-email': { label: 'code for your new email', why: 'Confirm this address as the new email of your account. ' },
-} as const
 
 export const auth = betterAuth({
   appName: 'team1 Ecosystem Hub',
@@ -203,21 +195,8 @@ export const auth = betterAuth({
         // Better Auth runs this as a background task and always answers success
         // (no account enumeration), so a mail failure is only visible in the
         // server log as "[Better Auth]: Failed to run background task".
-        const what = OTP_PURPOSE[type as keyof typeof OTP_PURPOSE] ?? OTP_PURPOSE['sign-in']
-        await sendMail({
-          kind: `code:${type}`,
-          to: email,
-          subject: `${otp} is your team1 Ecosystem Hub ${what.label}`,
-          text: `Your team1 Ecosystem Hub ${what.label} is ${otp}.\n\n${what.why}It expires in 5 minutes. If you didn't request it, ignore this email and don't share the code.`,
-          html: brandedShell({
-            preheader: `Your team1 Ecosystem Hub ${what.label} is ${otp}`,
-            body: `<tr><td class="m-px" style="${CELL}">
-              <p style="${PARA}">${what.why}Your team1 Ecosystem Hub ${what.label}:</p>
-              <p style="margin:24px 0;text-align:center;font-size:32px;font-weight:600;letter-spacing:0.3em;color:#18181b;font-family:monospace">${esc(otp)}</p>
-              <p style="${PARA}">It expires in 5 minutes. If you didn&rsquo;t request it, you can safely ignore this email - and don&rsquo;t share the code.</p>
-            </td></tr>`,
-          }),
-        })
+        const kind = `code:${type}`
+        await sendMail(isEmailKind(kind) ? kind : 'code:sign-in', email, { otp })
       },
     }),
     // Optional second factors. Passwordless: enabling/removing needs a session that already

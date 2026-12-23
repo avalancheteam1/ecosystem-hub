@@ -20,7 +20,7 @@ export const metadata = { title: 'Registration' }
 
 const PAGE_SIZE = 50
 const STATUSES = [
-  { key: 'pending', label: 'To review', hint: 'Approved builders get an email.' },
+  { key: 'pending', label: 'To review', hint: 'Approved builders are in right away.' },
   { key: 'active', label: 'Registered', hint: 'Builders who are in. Use their details only to run this hackathon.' },
   { key: 'rejected', label: 'Rejected', hint: "Rejected builders can't re-register, but you can still approve them here." },
   { key: 'withdrawn', label: 'Withdrawn', hint: 'Builders who left the hackathon.' },

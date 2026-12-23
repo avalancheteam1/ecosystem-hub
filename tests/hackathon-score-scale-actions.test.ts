@@ -15,7 +15,7 @@ vi.mock('@/lib/db', () => ({ prisma: { judgeAssignment: { findUnique: mocks.assi
 vi.mock('@/lib/session', () => ({ getCurrentUser: mocks.user }))
 vi.mock('@/lib/audit', () => ({ recordAudit: mocks.audit }))
 vi.mock('@/lib/security-events', () => ({ securityEvent: vi.fn() }))
-vi.mock('@/lib/mailer', () => ({ sendMail: vi.fn() }))
+vi.mock('@/lib/mailer', async () => ({ sendMail: vi.fn(), emailsConfirmed: (await import('zod')).z.string().optional() }))
 vi.mock('@/app/(site)/events/_lib/hackathons/manage', () => ({ assertManage: mocks.manage }))
 
 import { saveReview } from '@/app/(site)/events/_lib/hackathons/judging-actions'

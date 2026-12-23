@@ -73,7 +73,7 @@ export default async function JoinPage({ params, searchParams }: { params: Promi
   ]
   const steps = [
     ['Register', 'Answer a few questions and you’re on the list.'],
-    ...(needsApproval ? [['Get approved', 'The organisers review every registration - we’ll email you once you’re in.']] : []),
+    ...(needsApproval ? [['Get approved', 'The organisers review every registration - the event page shows when you’re in.']] : []),
     ['Form your team', 'Teams form around projects - create one or get invited to a teammate’s.'],
     ['Submit', firstStage ? `Submit your project to ${firstStage.name} by ${formatShortDate(firstStage.closesAt, h.timezone)}.` : 'Submit your project when the first stage opens.'],
   ]

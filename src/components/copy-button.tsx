@@ -6,11 +6,13 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 
 /** Copy-to-clipboard with the copied flash (icon → check for 2s). Toasts only on failure. */
-export function CopyButton({ value, label = 'Copy', size = 'icon-sm', variant = 'ghost', className }: {
+export function CopyButton({ value, label = 'Copy', size = 'icon-sm', variant = 'ghost', className, children }: {
   value: string
   /** aria-label + tooltip. */
   label?: string
-  size?: 'icon' | 'icon-sm'
+  size?: 'icon' | 'icon-sm' | 'default'
+  /** Visible text next to the icon (use size="default"); `label` stays the accessible name. */
+  children?: React.ReactNode
   variant?: 'ghost' | 'outline'
   className?: string
 }) {
@@ -30,6 +32,7 @@ export function CopyButton({ value, label = 'Copy', size = 'icon-sm', variant = 
   return (
     <Button type="button" variant={variant} size={size} onClick={copy} aria-label={label} title={label} className={className}>
       {copied ? <Check className="text-success" aria-hidden /> : <Copy aria-hidden />}
+      {children}
       <span className="sr-only" aria-live="polite">{copied ? 'Copied' : ''}</span>
     </Button>
   )

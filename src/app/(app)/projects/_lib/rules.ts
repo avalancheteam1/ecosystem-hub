@@ -133,3 +133,6 @@ export function projectNudge(p: { daysSinceUpdate: number; maturity: string | nu
 /** Active projects first, archived (stage) last - most recently updated first within each. */
 export const byActivity = (a: { maturity: string | null; updatedAt: Date }, b: { maturity: string | null; updatedAt: Date }) =>
   Number(a.maturity === 'archived') - Number(b.maturity === 'archived') || b.updatedAt.getTime() - a.updatedAt.getTime()
+
+/** The hackathon event a project editor returns to (`/events/<slug>` or its submit page), whose project requirements apply. */
+export const hackathonSlugFromReturn = (next: string | null) => next?.match(/^\/events\/([^/?#]+)(?:\/submit)?(?:[?#]|$)/)?.[1] ?? null

@@ -7,10 +7,11 @@ export const grantsOverview: OverviewSource[] = [{
   group: 'Grants',
   show: (user) => can(user, 'grants.review'),
   load: async () => {
-    const { applications, evidence } = await getGrantReviewCounts()
+    const { applications, evidence, checkIns } = await getGrantReviewCounts()
     return { todos: [
       { label: 'Grant applications awaiting review', count: applications, href: '/admin/grants?status=SUBMITTED' },
       { label: 'Grant milestone deliveries awaiting review', count: evidence, href: '/admin/grants?stage=winners' },
+      { label: 'Grant check-ins awaiting review', count: checkIns, href: '/admin/grants?stage=winners' },
     ] }
   },
 }]

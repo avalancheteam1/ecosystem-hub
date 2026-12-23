@@ -47,7 +47,7 @@ Required for the PR title, recommended for the commits on your branch (not enfor
 - **Data:** no N+1 queries, only the fields you need, no personal data you don't need.
 - **Docs:** AGENTS.md updated if you added an area, a rule or a convention.
 - **Your diff:** you read it top to bottom yourself.
-- **Agent review:** run the `team1-hub-review` skill (`.agents/skills/`, read by Codex, Cursor, OpenCode, Antigravity and Claude Code; the rules are in [REVIEW.md](REVIEW.md)) and fix what it finds. The same review runs on your PR and posts its report as a comment: on open for branches of this repo, for forks once a maintainer adds the `ai-review` label.
+- **Agent review:** run the `team1-hub-review` skill (`.agents/skills/`, read by Codex, Cursor, OpenCode, Antigravity and Claude Code; the rules are in [REVIEW.md](REVIEW.md)) and fix what it finds; "review and fix" does both in a loop on your own branch. The same review runs on your PR and posts its report as a comment: on open for branches of this repo, for forks once a maintainer adds the `ai-review` label.
 
 ## Dependencies
 

@@ -2,7 +2,6 @@ import 'server-only'
 import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
 import { recordAudit } from '@/lib/audit'
 import { prisma } from '@/lib/db'
-import { brandedShell, CELL, esc, PARA } from '@/lib/email-template'
 import { sendMail } from '@/lib/mailer'
 import { refreshPortalProfile } from '@/lib/member-portal'
 import { getRequestIp } from '@/lib/request-ip'
@@ -120,19 +119,7 @@ export async function secondFactorAfter(ctx: Ctx): Promise<void> {
 async function afterEmailChange(userId: string, oldEmail: string | undefined, newEmail: string) {
   await recordAudit({ actorId: userId, action: 'user.email.change', entityType: 'User', entityId: userId, before: { email: oldEmail }, after: { email: newEmail } })
   if (oldEmail) {
-    await sendMail({
-      kind: 'email-changed',
-      to: oldEmail,
-      subject: 'Your team1 Ecosystem Hub email was changed',
-      text: `The email of your team1 Ecosystem Hub account was changed to ${newEmail}.\n\nIf this wasn't you, reply to this email right away.`,
-      html: brandedShell({
-        preheader: 'The email of your team1 Ecosystem Hub account was changed',
-        body: `<tr><td class="m-px" style="${CELL}">
-          <p style="${PARA}">The email of your team1 Ecosystem Hub account was changed to <strong>${esc(newEmail)}</strong>.</p>
-          <p style="${PARA}">If this wasn&rsquo;t you, reply to this email right away.</p>
-        </td></tr>`,
-      }),
-    }).catch(() => {}) // logged by sendMail
+    await sendMail('email-changed', oldEmail, { newEmail }).catch(() => {}) // logged by sendMail
   }
   await refreshPortalProfile(userId)
 }
