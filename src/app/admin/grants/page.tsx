@@ -1,11 +1,12 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Check, ChevronDown } from 'lucide-react'
+import { GrantBulkReviewTable } from '@/app/(site)/grants/_components/grant-bulk-review-table'
 import { GrantStatusPill } from '@/app/(site)/grants/_components/grant-status'
+import { rejectGrants } from '@/app/(site)/grants/_lib/actions'
 import { getGrantReviewStageCounts, GRANT_REVIEW_PAGE_SIZE, listReviewGrants } from '@/app/(site)/grants/_lib/queries'
 import { GRANT_REVIEW_STAGES, GRANT_REVIEW_STATUSES, UNASSIGNED_GRANT_BATCH, UNASSIGNED_GRANT_BATCH_OPTION, grantReviewBatchOption, grantReviewParams, grantReviewStageLabels, type ReviewParams } from '@/app/(site)/grants/_lib/review'
 import { grantStatusLabels } from '@/app/(site)/grants/_lib/rules'
-import { DataTable } from '@/components/data-table'
 import { FilterChip } from '@/components/filter-chip'
 import { PageHeader } from '@/components/layout/page-header'
 import { Pager } from '@/components/layout/pager'
@@ -119,7 +120,10 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
           </DropdownMenu>
         </div>
       </div>
-      <DataTable
+      <GrantBulkReviewTable
+        key={JSON.stringify(params)}
+        rejectAction={rejectGrants}
+        batchLabel={batch && batchLabel}
         id="admin-grants"
         total={total}
         noun={['application', 'applications']}
@@ -135,6 +139,8 @@ export default async function StaffGrantList({ searchParams }: { searchParams: P
         rows={rows.map((grant) => ({
           id: grant.id,
           label: grant.projectName,
+          bulkReview: grant.canReject && grant.submittedAt
+            ? { submittedAt: grant.submittedAt.toISOString(), href: withFrom(`/admin/grants/applications/${grant.id}`, params), projectName: grant.projectName } : undefined,
           cells: {
             project: <Link href={withFrom(`/admin/grants/applications/${grant.id}`, params)} className="text-fg-heading hover:underline">{grant.projectName}</Link>,
             batch: <span className="inline-block max-w-56 truncate align-middle" title={grant.batch.label}>{grant.batch.label}</span>,

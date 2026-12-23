@@ -2,10 +2,10 @@
 
 import { revalidatePath } from 'next/cache'
 import { action } from '@/lib/action'
-import { ForbiddenError } from '@/lib/action-error'
+import { ActionError, ForbiddenError } from '@/lib/action-error'
 import { can } from '@/lib/permissions'
 import { requireFlag } from '@/lib/flag-store'
-import { decideGrantSchema, grantReviewBatchSchema, moveGrantBatchSchema, grantIdSchema, grantProjectMilestoneSchema, grantShortlistSchema, reviewDeliverySchema, saveGrantDraftSchema, takeBackGrantDecisionSchema, grantImpactMeasureSchema, grantImpactReviewSchema, grantImpactSubmissionSchema } from './schemas'
+import { decideGrantSchema, grantReviewBatchSchema, moveGrantBatchSchema, grantIdSchema, rejectGrantsSchema, grantProjectMilestoneSchema, grantShortlistSchema, reviewDeliverySchema, saveGrantDraftSchema, takeBackGrantDecisionSchema, grantImpactMeasureSchema, grantImpactReviewSchema, grantImpactSubmissionSchema } from './schemas'
 import { writeGrantBatchMove, writeGrantReviewBatch, writeGrantDecision, writeGrantDecisionTakeBack, writeGrantProjectMilestone, writeGrantDeliveryReview, writeGrantDraft, writeGrantShortlist, writeGrantSubmission, writeGrantVersionUpdate, writeGrantWithdrawal, writeGrantImpactMeasure, writeGrantImpactReview, writeGrantImpactSubmission } from './store'
 
 function refresh(result: { id: string }) {
@@ -47,6 +47,24 @@ export const withdrawGrant = action({ schema: grantIdSchema, permission: 'user' 
 export const decideGrant = action({ schema: decideGrantSchema, permission: 'grants.review' }, async (input, user) => {
   await requireFlag('grants')
   return refresh(await writeGrantDecision(input, user.id))
+})
+
+/** Each case is decided on its own, like `decideGrant`. One that can't be is skipped with the reason, so a retry never decides twice. */
+export const rejectGrants = action({ schema: rejectGrantsSchema, permission: 'grants.review' }, async ({ cases, note }, user) => {
+  await requireFlag('grants')
+  // Before the writes: if one fails unexpectedly, those before it still have to show.
+  for (const { id } of cases) refresh({ id })
+  const results: ({ id: string; status: 'recorded' } | { id: string; status: 'skipped'; reason: string })[] = []
+  for (const { id, submittedAt } of cases) {
+    try {
+      await writeGrantDecision({ id, submittedAt, outcome: 'REJECTED', note }, user.id)
+      results.push({ id, status: 'recorded' })
+    } catch (err) {
+      if (!(err instanceof ActionError) || err instanceof ForbiddenError) throw err
+      results.push({ id, status: 'skipped', reason: err.message })
+    }
+  }
+  return results
 })
 
 export const takeBackGrantDecision = action({ schema: takeBackGrantDecisionSchema, permission: 'grants.review' }, async (input, user) => {

@@ -106,6 +106,8 @@ const note = requiredText(2000)
 const internalNote = draftText(2000).optional()
 
 export const decideGrantSchema = grantIdSchema.extend({ submittedAt, outcome: z.enum(GRANT_OUTCOMES), note, internalNote })
+/** One note for all; `submittedAt` as in `decideGrantSchema`. */
+export const rejectGrantsSchema = z.object({ cases: z.array(grantIdSchema.extend({ submittedAt })).min(1).max(100), note })
 /** `decisionId`: the held decision the reviewer saw. */
 export const takeBackGrantDecisionSchema = grantIdSchema.extend({ decisionId: id })
 export const grantShortlistSchema = grantIdSchema.extend({ submittedAt, expectedShortlistedAt: z.iso.datetime().nullable(), shortlisted: z.boolean() })
