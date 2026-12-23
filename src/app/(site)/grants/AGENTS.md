@@ -12,6 +12,7 @@
 10. The staff queue has Applications (every submitted case), Shortlist (marked cases still in review or awaiting a reply) and Winners (approved cases). Only a shortlisted case in review can be approved. The shortlist belongs to the application and survives clarification and updates to the pinned submission. Clear it on removal, withdrawal, approval or rejection. Require existing permission, recusal and freshness checks for changes, audit them without updating applicant-facing timestamps or creating project activity, and hide the shortlist on Grants screens from applicants and recused reviewers.
 11. Test pure rules and exercise the real write transactions in isolated PostgreSQL. Do not mount area UI in unit tests.
 12. Staff manage named, non-overlapping UTC review windows with `grants.manage` (the last intake day is included). The first submission selects a matching batch in its transaction. Outside a configured window or with no reliable historical match, the case stays Unassigned. Later submissions and project version updates keep the original assignment. Managers with independent case review access can move submitted applications. Window changes never reshuffle assignments. Batch data stays staff-only.
+13. Grants access is super-admin-only. Reviewer access uses `grants.review` through existing roles or direct grants. Committee roster membership is independent and must not grant reviewer access. Record and audit each change to either assignment.
 
 ## PostgreSQL integration tests
 
@@ -19,7 +20,7 @@ Create a separate local database whose name ends in `_test` and set `GRANTS_TEST
 
 ```sh
 DATABASE_URL="$GRANTS_TEST_DATABASE_URL" pnpm exec prisma migrate deploy
-pnpm test tests/grants-store.test.ts
+pnpm test tests/grants-store.test.ts tests/grants-access.test.ts
 ```
 
 The default test suite can run without PostgreSQL. Run the integration suite explicitly against an isolated test database. Adding a dedicated CI check needs maintainer alignment.
