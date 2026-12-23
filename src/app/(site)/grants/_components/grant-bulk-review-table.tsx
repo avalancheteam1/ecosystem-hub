@@ -94,7 +94,7 @@ export function GrantBulkReviewTable({ rows, batchLabel, rejectAction, ...table 
         <DataTable
           {...table}
           rows={rows.map((row) => ({ ...row, selectable: eligible.has(row.id) }))}
-          selection={{ actions: (ids, clear) => (
+          selection={eligible.size === 0 ? undefined : { actions: (ids, clear) => (
             <DialogTrigger asChild>
               <Button ref={reviewTrigger} type="button" variant="outline" onClick={() => openReview(ids, clear)}>Review rejection</Button>
             </DialogTrigger>

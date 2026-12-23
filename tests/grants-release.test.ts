@@ -24,6 +24,7 @@ const users = [owner, manager, otherManager]
 const CHANGED = { ok: false, error: 'The results changed since you opened this page. Reload and check them again.' }
 let prisma: PrismaClient
 let release: typeof import('@/app/(site)/grants/_lib/release')
+let rejectGrants: typeof import('@/app/(site)/grants/_lib/actions').rejectGrants
 let releaseBatch: typeof import('@/app/(site)/grants/_lib/release-actions').releaseGrantBatch
 const answers = { demoUrl: '', demoInstructions: '', expectedOutcome: '', traction: '', requestedAmount: '', fundingUse: '', fit: '', xContact: '', telegram: '', extraUrl: '' }
 let batchId: string
@@ -71,6 +72,7 @@ describe.skipIf(!url)('Grant batch release PostgreSQL', () => {
     vi.stubEnv('DATABASE_URL', url)
     ;({ prisma } = await import('@/lib/db'))
     release = await import('@/app/(site)/grants/_lib/release')
+    ;({ rejectGrants } = await import('@/app/(site)/grants/_lib/actions'))
     ;({ releaseGrantBatch: releaseBatch } = await import('@/app/(site)/grants/_lib/release-actions'))
     await prisma.user.createMany({ data: users.map((id) => ({ id, name: id, email: `${id}@example.test` })) })
   })
@@ -225,5 +227,42 @@ describe.skipIf(!url)('Grant batch release PostgreSQL', () => {
     expect(await state(other)).toEqual(untouched)
     expect(await activity(other)).toEqual([])
     expect(mail.send).not.toHaveBeenCalled()
+  })
+
+  it('rejects several cases with one note, holds them, and skips the rest with a reason', async () => {
+    const { listReviewGrants } = await import('@/app/(site)/grants/_lib/queries')
+    const [first, second, changed, unassigned, decided] = [await submittedCase(), await submittedCase(), await submittedCase(), await submittedCase(), await submittedCase()]
+    await prisma.grantApplication.update({ where: { id: unassigned }, data: { reviewBatchId: null } })
+    await hold(decided)
+    signIn(manager, ['grants.review'])
+    const { rows } = await listReviewGrants({ reviewerId: manager, q: prefix })
+    expect(rows.filter(({ canReject }) => canReject).map(({ id }) => id).toSorted()).toEqual([first, second, changed].toSorted())
+
+    const submittedAt = new Date('2026-01-10').toISOString()
+    const input = { note: 'Not a fit', cases: [first, second, changed, unassigned, decided].map((id) => ({ id, submittedAt: id === changed ? new Date('2026-01-09').toISOString() : submittedAt })) }
+    expect(await rejectGrants(input)).toEqual({ ok: true, data: [
+      { id: first, status: 'recorded' }, { id: second, status: 'recorded' },
+      { id: changed, status: 'skipped', reason: expect.stringContaining('changed since') },
+      { id: unassigned, status: 'skipped', reason: expect.stringContaining('review batch first') },
+      { id: decided, status: 'skipped', reason: expect.stringContaining('already has a decision') },
+    ] })
+    for (const id of [first, second]) expect(await state(id)).toEqual(untouched)
+    expect(await prisma.grantDecision.findFirst({ where: { applicationId: first } })).toMatchObject({ outcome: 'REJECTED', note: 'Not a fit', reviewerId: manager })
+    expect(await prisma.auditLog.count({ where: { entityId: { in: [first, second] }, action: 'grants.decide' } })).toBe(2)
+    expect(mail.prepareGrantResultEmails).not.toHaveBeenCalled()
+
+    // A retry after a lost response decides nothing twice.
+    expect((await rejectGrants(input)) as unknown).toMatchObject({ ok: true, data: input.cases.map(({ id }) => ({ id, status: 'skipped' })) })
+    expect(await prisma.grantDecision.count({ where: { applicationId: { in: [first, second] } } })).toBe(2)
+  })
+
+  it('refuses a bulk rejection without the permission or with a case of an own project', async () => {
+    const own = await submittedCase({ member: manager })
+    const input = { note: 'No', cases: [{ id: own, submittedAt: new Date('2026-01-10').toISOString() }] }
+    signIn(manager, ['grants.manage'])
+    expect(await rejectGrants(input)).toEqual({ ok: false, error: 'Forbidden' })
+    signIn(manager, ['grants.review'])
+    expect(await rejectGrants(input)).toMatchObject({ ok: false, error: expect.stringContaining('project you belong to') })
+    expect(await prisma.grantDecision.count({ where: { applicationId: own } })).toBe(0)
   })
 })

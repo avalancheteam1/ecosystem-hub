@@ -195,6 +195,7 @@ export async function listReviewGrants({ page = 1, ...scope }: ReviewScope & { p
     return {
       ...grantRow(row), held,
       batch: grantReviewBatch(row.reviewBatch),
+      canReject: canAct && !held && row.status === 'SUBMITTED' && row.reviewBatch !== null,
       checkInWaiting: row.status === 'APPROVED' && row.impactMeasures.length > 0,
       shortlisted: canAct && !held && currentGrantShortlist(row) !== null,
     }
