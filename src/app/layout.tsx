@@ -5,6 +5,7 @@ import { headers } from 'next/headers'
 import Script from 'next/script'
 import { StaleDeployReload } from '@/components/layout/stale-deploy-reload'
 import { ThemeProvider } from '@/components/layout/theme-provider'
+import { EmailConfirmDialog } from '@/components/email-confirm-dialog'
 import { Toaster } from '@/components/ui/sonner'
 import { OPEN_GRAPH } from '@/lib/metadata'
 import './globals.css'
@@ -32,11 +33,12 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const nonce = (await headers()).get('x-nonce') ?? undefined
   return (
-    <html lang="en" className={`${kanit.variable} ${mono.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${kanit.variable} ${mono.variable}`} data-scroll-behavior="smooth" suppressHydrationWarning>
       <body className="min-h-dvh antialiased">
         <ThemeProvider nonce={nonce}>
           {children}
           <Toaster position="bottom-right" />
+          <EmailConfirmDialog />
           <StaleDeployReload />
         </ThemeProvider>
         {plausibleDomain && (

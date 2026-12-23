@@ -1,7 +1,7 @@
 import { logger } from '@/lib/logger'
 import type { z } from 'zod'
 import { headers } from 'next/headers'
-import { ActionError, ForbiddenError } from '@/lib/action-error'
+import { ActionError, EmailConfirmationError, ForbiddenError, type EmailConfirmation } from '@/lib/action-error'
 import { captureError } from '@/lib/monitoring'
 import { getRequestIp } from '@/lib/request-ip'
 import { securityEvent } from '@/lib/security-events'
@@ -17,7 +17,7 @@ import { getCurrentUser, type CurrentUser } from '@/lib/session'
 //
 // `permission`: a registry key, 'superAdmin', or 'user' (any signed-in user).
 
-export type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string }
+export type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string; confirmEmails?: EmailConfirmation }
 
 export { ActionError, ForbiddenError }
 
@@ -69,7 +69,7 @@ export function action<S extends z.ZodType, T>(
       if (err instanceof ActionError) {
         // What the user was told (ours, not their input), so the log shows where people get stuck.
         done(err instanceof ForbiddenError ? 'forbidden' : 'rejected', { reason: scrubText(err.message).slice(0, 200) })
-        return { ok: false, error: err.message }
+        return { ok: false, error: err.message, ...(err instanceof EmailConfirmationError && { confirmEmails: err.confirmation }) }
       }
       // A short GlitchTip event id, so a user's report can be matched to the event and to this log line.
       const ref = captureError(err, { userId: user.id })?.slice(0, 8)

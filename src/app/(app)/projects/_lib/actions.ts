@@ -8,8 +8,7 @@ import { action, ActionError, ForbiddenError } from '@/lib/action'
 import { recordAudit } from '@/lib/audit'
 import { hasOpenGrant, isMilestoneHeld, recordMilestoneDelivery } from '@/lib/project-milestones'
 import { prisma } from '@/lib/db'
-import { brandedShell, button, CELL, esc, PARA, SMALL } from '@/lib/email-template'
-import { sendMail } from '@/lib/mailer'
+import { emailsConfirmed, sendMail, willEmail } from '@/lib/mailer'
 import { rateLimit } from '@/lib/rate-limit'
 import { shortId, slugify, withSuffix } from '@/lib/slug'
 import { isOwnUpload } from '@/lib/storage'
@@ -196,8 +195,8 @@ export const deleteMilestone = action({ schema: z.object({ id: z.string().min(1)
 })
 
 export const inviteMember = action(
-  { schema: z.object({ projectId: z.string().min(1), email: z.string().trim().toLowerCase().max(320).email('Enter a valid email'), role: z.enum(ASSIGNABLE_ROLES) }), permission: 'user' },
-  async ({ projectId, email, role }, user) => {
+  { schema: z.object({ projectId: z.string().min(1), email: z.string().trim().toLowerCase().max(320).email('Enter a valid email'), role: z.enum(ASSIGNABLE_ROLES), emailsConfirmed }), permission: 'user' },
+  async ({ projectId, email, role, emailsConfirmed }, user) => {
     await requireOwner(projectId, user.id)
     const project = await prisma.project.findUnique({ where: { id: projectId }, include: { currentVersion: { select: { name: true } } } })
     if (!project || project.archivedAt) throw new ActionError('Project not found')
@@ -205,6 +204,7 @@ export const inviteMember = action(
     if (already) throw new ActionError('That person is already on the team') // never re-invite (no downgrades)
     const open = await prisma.projectInvite.count({ where: { projectId, email: { not: email }, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } } })
     if (open >= MAX_OPEN_INVITES) throw new ActionError(`A project can have at most ${MAX_OPEN_INVITES} open invites - revoke some first`)
+    const emailed = await willEmail('project-invite', [email], emailsConfirmed)
     if (!rateLimit(`project-invite:${user.id}`, { limit: INVITES_PER_HOUR, windowMs: 3_600_000 }).ok) throw new ActionError('Too many invites sent - try again in an hour')
     const token = crypto.randomBytes(32).toString('base64url')
     const [, invite] = await prisma.$transaction([
@@ -213,25 +213,10 @@ export const inviteMember = action(
     ])
     const name = project.currentVersion?.name ?? 'a project'
     // After the response: errors are only logged, the owner doesn't wait on SMTP.
-    after(() => sendMail({
-      kind: 'project-invite',
-      to: email,
-      subject: `${user.name} invited you to ${name} on the team1 Ecosystem Hub`,
-      text: `${user.name} invited you to join the team of "${name}" on the team1 Ecosystem Hub.\n\nAccept the invite (sign in with ${email}):\n${siteUrl()}/projects/invite/${token}\n\nThe link expires in ${INVITE_DAYS} days.`,
-      html: brandedShell({
-        preheader: `${user.name} invited you to ${name}`,
-        body: `<tr><td class="m-px" style="${CELL}">
-          <p style="${PARA}">Hey,</p>
-          <p style="${PARA}">${esc(user.name)} invited you to join the team of <strong>${esc(name)}</strong> on the team1 Ecosystem Hub.</p>
-          <p style="${PARA}">Sign in with ${esc(email)} to accept. The link expires in ${INVITE_DAYS} days.</p>
-          ${button(`${siteUrl()}/projects/invite/${token}`, 'Accept invite')}
-          <p style="${SMALL}">Or copy this link:<br/>${esc(`${siteUrl()}/projects/invite/${token}`)}</p>
-        </td></tr>`,
-      }),
-    }).catch(() => {})) // logged by sendMail
+    if (emailed) after(() => sendMail('project-invite', email, { inviter: user.name, project: name, to: email, url: `${siteUrl()}/projects/invite/${token}`, days: INVITE_DAYS }, { confirmed: true }).catch(() => {})) // logged by sendMail
     await recordAudit({ actorId: user.id, action: 'project.invite.create', entityType: 'Project', entityId: projectId, after: { inviteId: invite.id, role } })
     revalidatePath(`/projects/${project.slug}`)
-    return null
+    return { emailed }
   },
 )
 

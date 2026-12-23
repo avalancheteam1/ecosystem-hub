@@ -129,7 +129,7 @@ export function RankingTable({ hackathonId, stageId, rows, canAdvance, criteria,
           const remove = ids.filter((x) => advancedIds.includes(x))
           return (
             <>
-              <Button size="sm" disabled={pending || !add.length} onClick={() => run(() => setAdvanced({ hackathonId, stageId, entryIds: add, advanced: true }), `${add.length} advanced - teams notified`, clear)}>
+              <Button size="sm" disabled={pending || !add.length} onClick={() => run((emailsConfirmed) => setAdvanced({ hackathonId, stageId, entryIds: add, advanced: true, emailsConfirmed }), ({ emailed }) => `${add.length} advanced - ${emailed ? 'teams notified' : 'no emails sent'}`, clear)}>
                 Advance to next stage{add.length ? ` (${add.length})` : ''}
               </Button>
               <Button size="sm" variant="outline" disabled={pending || !remove.length} onClick={() => run(() => setAdvanced({ hackathonId, stageId, entryIds: remove, advanced: false }), `${remove.length} removed from the next stage`, clear)}>

@@ -92,7 +92,7 @@ export function OverviewForm({ hackathonId, initial }: { hackathonId: string; in
       <div className="space-y-3">
         <LinkListInput id="links" label="Build with - links" value={links} onChange={setLinks} />
         <p className="text-xs text-fg-faint">Starter kits, docs, APIs. Just type into the empty row, or paste markdown links / several lines at once. Drag to reorder.</p>
-        <label className="flex items-center gap-3 text-sm"><Checkbox checked={hubLinks} onCheckedChange={(c) => setHubLinks(c === true)} /> Show the Avalanche Builder Hub links ({BUILDER_HUB_LINKS.map((l) => l.label).join(', ')}) in their own box</label>
+        <label className="flex items-center gap-3 text-sm"><Checkbox checked={hubLinks} onCheckedChange={(c) => setHubLinks(c === true)} /> Show the Avalanche Builder Hub links ({BUILDER_HUB_LINKS.map((l) => l.label).join(', ')}) in their own box, and the Builder kit link to /start</label>
       </div>
       <div><Button type="submit" disabled={pending}>Save overview</Button></div>
     </form>

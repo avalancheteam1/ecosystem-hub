@@ -1,157 +1,117 @@
 # team1 Ecosystem Hub
 
-`hub.team1.network` - the home for builders in the team1 / Avalanche ecosystem: hackathons & workshops, builder signup and community, public bounties, education (courses, workshops), builder projects (reused to apply for grants and hackathons), an evaluation/scoring backend and a university program. Large parts of [builders-hub](https://github.com/ava-labs/builders-hub) (notably hackathons) will move here.
+`hub.team1.network` - the home for builders in the team1 / Avalanche ecosystem: hackathons, workshops, bounties, education, builder projects, grants and a university program. It holds real participants' personal data. Large parts of [builders-hub](https://github.com/ava-labs/builders-hub) (notably hackathons) will move here.
 
-Several developers work here in parallel, mostly each on one area. The structure below exists so an area's PR touches its own folders - keep it that way.
+Several developers work here in parallel, mostly each on one area. The structure below keeps an area's PR inside its own folders.
 
 ## Stack
-- Next.js 16 (App Router) · React 19 · TypeScript strict · Tailwind v4 · shadcn/ui · Prisma 7 + PostgreSQL · Zod 4 · pg-boss 12 · vitest · Node 24
-- Auth: **Better Auth** - Google, GitHub, email OTP. No passwords. Optional second factor: passkeys + authenticator app (see "Second factor").
-- Deploy: **Railway**, two services from one Docker image (web + worker).
+- Next.js 16 (App Router), Prisma 7 + PostgreSQL, Zod 4, Tailwind v4, shadcn/ui, pg-boss 12.
+- Better Auth with Google, GitHub and email codes. No passwords; optional second factor (passkeys, authenticator app).
+- Railway runs two services from one Docker image: web and worker.
 
-## Commands - always `pnpm` (never npm/yarn)
-- `docker compose up -d` - local Postgres on **port 5432** (`.env.example` matches)
-- `pnpm dev` - dev server on :3000 · `pnpm worker` - pg-boss worker (watch mode) · `pnpm dev:all` - both
-- `pnpm db:migrate --name <change>` - create + apply a migration · `pnpm db:studio` · `pnpm db:reset`
-- `pnpm typecheck` · `pnpm lint` · `pnpm test` (vitest, `tests/*.test.ts`, DB-less) · `pnpm build` · `pnpm build:worker`
-- Tests run in Node. DOM tests (`// @vitest-environment jsdom` at the top, e.g. `tests/search-select.test.ts`) are the exception: only for regressions in shared components (`src/components`); areas test their pure rules in `_lib`.
-- Verify every change with `pnpm typecheck && pnpm lint && pnpm test`; extend the matching test file when touching pure libs.
-- Shared agent skills live in `.agents/skills/` (`.claude/skills` is a symlink to it) - `team1-hub-review` reviews a branch or PR against [REVIEW.md](REVIEW.md) (what a review checks; also used by the PR review workflow and `/code-review`). Personal skills go in your home folder, not the repo.
+## Commands
+Use `pnpm` (never npm or yarn).
+- `pnpm typecheck && pnpm lint && pnpm test` - verify every change. CI also fails on lint warnings.
+- `pnpm test tests/<name>.test.ts` - a single test file. Tests need no database; extend the matching file when you touch pure logic.
+- DOM tests (`// @vitest-environment jsdom`, e.g. `tests/search-select.test.ts`) are only for regressions in shared components; areas test their pure rules in `_lib`.
+- `docker compose up -d` - local Postgres on port 5432. `pnpm dev` - web on :3000. `pnpm worker` - background jobs. `pnpm dev:all` - both.
+- `pnpm db:migrate --name <change>` - create and apply a migration.
 - Local sign-in without SMTP: request an email code, it is printed in the `pnpm dev` console. Put your email in `SUPER_ADMIN_EMAILS` to get admin.
+- Shared agent skills live in `.agents/skills/` (`.claude/skills` links to it); personal ones stay out of the repo. `team1-hub-review` reviews a branch or PR against [REVIEW.md](REVIEW.md); on your own branch, "review and fix" repeats review and fix up to 3 times.
 
-## Code structure - route-first areas
-There is no "module" layer. An **area** (hackathons, bounties, education, …) lives next to its routes in Next.js **private folders** (`_name` = never routed):
+## Code structure
+An **area** (events, projects, grants, ...) lives next to its routes in Next.js private folders; there is no "module" layer:
 
 ```
-src/app/(site)/<area>/                 public pages of the area
-  page.tsx, [id]/page.tsx
-  _components/                         the area's UI
-  _lib/permissions.ts                  the area's permission keys
-  _lib/actions.ts                      server actions ('use server') - writes
-  _lib/queries.ts                      reads for Server Components
-  _lib/schemas.ts                      zod schemas
-  _lib/jobs/                           background jobs (optional)
-  _lib/nav.ts                          admin nav entries (optional)
-src/app/admin/<area>/                  admin pages; import logic from @/app/(site)/<area>/_lib/…
-src/app/(app)/…                        signed-in builder pages (dashboard, …)
-prisma/schema/<area>.prisma            the area's models (multi-file schema)
+src/app/(site)/<area>/         public pages (signed-in builder areas: src/app/(app)/<area>/)
+  _components/                 the area's UI
+  _lib/                        permissions, actions (writes), queries (reads), schemas, rules, nav, overview, jobs/
+src/app/admin/<area>/          admin pages; import logic from the area's _lib
+prisma/schema/<area>.prisma    the area's models
 ```
-- **Shared core** - `src/lib/*` (auth, session, permissions, guards, action, audit, db, mailer, api-keys, jobs, logger, monitoring, security-events) and `src/components/{ui,layout}`. Areas import from the core; the core never imports from an area except through the three registries below.
-- **Reads** = Server Components calling `queries.ts`. **Writes** = Server Actions in `actions.ts`, always wrapped in `action()`. `src/app/api/` is only for Better Auth (`api/auth`), `api/health`, the external `api/v1` and future webhooks - don't add internal JSON endpoints for the UI.
-- Never import another area's internals (`_components`, `_lib/queries`, …). If two areas need the same thing, move it to the core in its own PR. Exception: top-level pages that bring areas together (`/`, `/ecosystem`, `/dashboard`) may show an area's public building blocks (its card component, its public list query).
+- **Shared core** = `src/lib/` and `src/components/`. Areas import from the core; the core imports from an area only through the registries (`PERMISSIONS`, `JOBS`; for admin pages `ADMIN_NAV`, `ADMIN_OVERVIEW`).
+- **Reads** are Server Components calling `queries.ts`. **Writes** are Server Actions in `actions.ts`. `src/app/api/` is only for Better Auth, health, the external `/api/v1` and future webhooks - no internal JSON endpoints for the UI.
+- **Never import another area's internals** (`_components`, `_lib/queries`, ...). If two areas need the same thing, move it to the core in its own PR. Exceptions:
+  - Pages that bring areas together (`/`, `/ecosystem`, `/dashboard`, `/llms.txt`) may show an area's public building blocks (its card component, its public list query).
+  - Program pages (hackathons, tooling, grants) may use `ProjectForm` and `InviteForm` from the projects area.
+- **Adding an area**: follow the checklist in `docs/new-area.md` (permissions, nav, overview, flag, jobs, sitemap, tests).
 
-### Adding an area - checklist
-1. Routes + private folders as above. Admin pages under `src/app/admin/<area>/`.
-2. Models in `prisma/schema/<area>.prisma` (`@@map` snake_case table names), then `pnpm db:migrate --name <area>-init`.
-3. Permission keys in `src/app/(site)/<area>/_lib/permissions.ts`, spread into `PERMISSIONS` in `src/lib/permissions.ts` (one line). See "Authorization".
-4. Admin nav entries in `_lib/nav.ts`, spread into a group of `ADMIN_NAV` in `src/app/admin/_lib/nav.ts` (one line; groups: Programs, Campus, People, System - an area with several entries may get its own group). Each entry's `show` must mirror its page guard.
-   Numbers and open to-dos for `/admin` (Overview) in `_lib/overview.ts` (`OverviewSource[]`: `group`, `show` = the permission of the page they link to, `load` = counts only, no personal data), spread into `ADMIN_OVERVIEW` in `src/app/admin/_lib/overview.ts`.
-5. Launching later? Add a feature flag (see "Feature flags").
-6. Jobs (if any) in `_lib/jobs/`, added to `JOBS` in `src/lib/jobs/index.ts` (one line).
-7. Public pages into `src/app/sitemap.ts`.
-8. Tests for the area's pure rules in `tests/<area>*.test.ts`.
-9. The area's rules in `<area>/AGENTS.md` + a `CLAUDE.md` containing only `@AGENTS.md`, linked from "Areas" below.
+## Security rules
+- **A `'use server'` file exports only `action(...)`-wrapped functions**, because every export becomes a public endpoint. A helper that trusts its arguments (e.g. `assertManage`) lives in a plain `import 'server-only'` module.
+- **Every server action goes through `action({ schema, permission }, handler)`** (`src/lib/action.ts`); a page guard does not protect it. `permission` is a registry key, `'superAdmin'`, or `'user'` (any signed-in user - then check access to the object yourself). Validate all other input with Zod at the route.
+- **Every admin page or layout calls a guard** from `src/lib/guards.ts`: `requireUser()`, `requirePermission(p)` or `requireSuperAdmin()`. Lacking power answers 404, so admin surfaces are never revealed. `src/proxy.ts` only checks that a cookie exists; it is not authorization.
+- **Errors for the user**: throw `ActionError('message')`, without personal data, because the message is logged. Anything else is logged and masked. Error text that leaves the system (`sendSystemAlert`) goes through `safeErrorMessage`.
+- **Denials**: a denied or suspicious request calls `securityEvent(type, ...)` (`src/lib/security-events.ts`, types and thresholds in `security-rules.ts`). Someone else's object (hackathon, project, upload) throws `ForbiddenError`, not `ActionError`.
+- **Audit**: every state-changing action calls `recordAudit({ actorId, action: 'thing.verb', entityType, entityId, before, after })`. Never put API keys, hashes or tokens in it. The log is complete and the same for every super admin: no separate audit tables, no filtering per viewer.
+- **Logging**: `logger` from `src/lib/logger.ts`, never `console` on the server (the dev email code is the one exception). Errors as `logger.error({ err }, 'what failed')`, never inside the message. `warn` = expected and handled.
+  - `error` and `fatal` lines reach monitoring (GlitchTip, via the Sentry SDK) by themselves, so don't add `captureError` next to them. If you need the event id, call `captureError` first and log its id as `ref`.
+  - Never log secrets or personal data. Plain emails and IPs go only into `securityEvent`'s `email` / `ip` fields, which are hashed in logs.
+- **`/api/v1/*` routes** start with `requireApiKey(req, scope)` and answer via `v1Json` / `v1Error` (`src/lib/api-keys.ts`; no-store, no CORS). They take hashed identifiers (sha256 of the trimmed, lowercased email), never plain emails. `API_SCOPES` keys are persisted: only add.
+- **Account linking**: never add `trustedProviders` to Better Auth; it would link unverified emails.
+- **Redirects after sign-in** go through `safeNext()`, to prevent open redirects.
+- **Inline scripts** carry the CSP nonce (`(await headers()).get('x-nonce')`).
+- **Rate limits**: `src/lib/rate-limit.ts` is in memory and per process, so it is never the only protection.
 
-## Security rules (non-negotiable)
-- **A `'use server'` file may export ONLY `action(...)`-wrapped functions.** Every export of such a file becomes a public endpoint; a helper that trusts its arguments (e.g. `assertManage(id, user)`) must live in a plain server module (`import 'server-only'`).
-- **Every server action goes through `action({ schema, permission }, handler)`** (`src/lib/action.ts`). Server actions are public POST endpoints - a page guard does not protect the action. `permission` is a registry key, `'superAdmin'`, or `'user'` (any signed-in user). Throw `ActionError('message')` for user-facing errors; anything else is logged and masked.
-- **Better Auth account linking:** same-email accounts link only when the provider reports the email verified - never add `trustedProviders` (it links unverified emails).
-- **Logging:** `logger` (`src/lib/logger.ts`, pino), never `console` on the server (dev email code is the one exception). Errors as `logger.error({ err }, 'what failed')`, never inside the message. Every `error` / `fatal` line goes to Monitoring (Sentry) by itself - don't add `captureError` next to it (need the event id? call `captureError` first and log its id as `ref`). `warn` = expected and handled.
-- `action()` logs one `action.call` line per call, including the `ActionError` message - so write `ActionError` messages without personal data. Error text that leaves the system (`sendSystemAlert`) goes through `safeErrorMessage`.
-- **Denials:** a denied or suspicious request calls `securityEvent(type, …)` (`src/lib/security-events.ts`, types + thresholds in `security-rules.ts`). Per-object denials (someone else's hackathon, project, upload) throw `ForbiddenError`, not `ActionError`. Plain emails / IPs go only into `securityEvent`'s `email` / `ip` (hashed in logs), nowhere else.
-- **Every admin page/layout calls a guard** (`src/lib/guards.ts`): `requireUser()`, `requirePermission(p)`, `requireSuperAdmin()`. Unauthenticated → `/sign-in?next=…`; lacking power → 404 (never reveal admin surfaces).
-- `src/proxy.ts` (Next 16's renamed middleware) only does the CSP nonce, a coarse cookie-presence wall for `/dashboard` and `/admin`, and the feature-flag 404 (see "Feature flags"). It is **not** authorization.
-- **Write an audit entry for every state-changing action**: `recordAudit({ actorId, action: 'thing.verb', entityType, entityId, before, after })` (`src/lib/audit.ts`) - diffs before/after, never throws. Never put secrets (API keys, hashes, tokens) in it.
-- Validate all input with Zod (inside `action()` / at the route). Never log secrets or PII.
-- `/api/v1/*` routes start with `requireApiKey(req, scope)` (`src/lib/api-keys.ts`) and answer via `v1Json` / `v1Error` (`{ success, data | error }`, no-store, no CORS). They take hashed identifiers (sha256 of lower(trim(email))), never plain emails. Keys are hashed, scoped by `API_SCOPES` (`src/lib/api-scopes.ts`, only ever add) and managed by super admins at `/admin/api-keys`.
-- Post-sign-in redirects go through `safeNext()` (`src/lib/safe-next.ts`) - no open redirects.
-- New inline scripts must carry the CSP nonce (`(await headers()).get('x-nonce')`), like `ThemeProvider` and the Plausible script in `src/app/layout.tsx`.
-- Abuse protection: sending an email code is guarded by Cloudflare Turnstile (Better Auth `captcha`, on only when both `TURNSTILE_*` keys are set) + a per-email cooldown. `src/lib/rate-limit.ts` is in-memory and **per process** (resets on deploy, not shared between instances) - a first-line throttle on top of those, never the only protection. Revisit before running more than one web instance.
-
-## Authorization model - single source of truth: `src/lib/permissions.ts`
-- **Permissions are global string keys** (`hackathons.manage`, `users.view`, …) in the typed `PERMISSIONS` registry: `{ group, label, sensitive?, requires? }`. Keys are persisted - **only ever add, never rename or remove** without a data migration. Unknown keys found in the DB are ignored (never granted).
-- A user's effective permissions = ⋃ permissions of their **roles** (`Role` / `UserRole`) ∪ their **direct grants** (`UserPermission`). Roles are defined by super admins at `/admin/access`.
-- **Super admin** = `User.isSuperAdmin` **or** a *verified* email in `SUPER_ADMIN_EMAILS` (bootstrap / break-glass; `isSuperAdminUser` in `src/lib/access.ts`). Super admins hold every permission. Only super admins manage roles, grants, other super admins, the audit log, jobs and API keys - those are deliberately **not** grantable permissions (`'superAdmin'` in `action()`, `requireSuperAdmin()` on pages). A super admin can't remove their own flag.
-- **Second factor** (rules + rationale in `src/lib/second-factor.ts`, hooks in `src/lib/auth-security.ts`): the hub enforces it itself (`Session.secondFactorAt`). A session that hasn't proven its user's factor is **pending**: `getCurrentUser()` returns null and every Better Auth route except verify/sign-out answers 403 (fail closed). **Super admin powers need a proven factor** (`superAdminNeedsSecondFactor`), except under `pnpm dev` - never in a build. Passkeys must keep `userVerification: 'required'`.
-- Roles and grants are read **live from the DB on every request** in `getCurrentUser()` (`src/lib/session.ts`, React-`cache`d per request) - never cached in the session/cookie, so a revoke is immediate. Run checks against that user; don't re-query roles.
-- Checks (pure, isomorphic): `can(user, p)`, `holdsAny(user)` (the `/admin` gate), `isPermission(key)`.
-- **Per-object power is not a permission.** "Judge of hackathon X", "admin of university Y", "reviewer of this bounty" are data on that object (e.g. a `HackathonJudge` table) plus a pure predicate in the area's `_lib` - e.g. `canJudge(user, hackathon) = can(user, 'hackathons.manage') || isAssignedJudge(user, hackathon)`. There is deliberately no scoped-permission system.
-- **Adding a permission:** pick a key `<area>.<verb>` (reuse one if it's the same power), add it to the area's `permissions.ts` with a clear `label` (+ `sensitive` if it exposes personal data), guard pages with `requirePermission`, actions with `action({ permission })`, gate nav/buttons with `can()`. Registry integrity is tested in `tests/permissions.test.ts`.
+## Authorization model
+The single source of truth is `src/lib/permissions.ts`. Read `docs/authorization.md` before adding a permission or touching roles, super admins, sessions or the second factor.
+- Permissions are global string keys (`hackathons.manage`), persisted: **only add, never rename or remove** without a data migration. Check with `can(user, p)`.
+- **Per-object power is not a permission.** "Judge of hackathon X" is data on that object plus a pure predicate in the area's `_lib`, e.g. `canManageHackathon`. There is deliberately no scoped-permission system.
+- Roles, grants, super admins, the audit log, flags, jobs and API keys are super admin only and deliberately not grantable.
+- Roles and grants are read live on every request in `getCurrentUser()`, so a revoke is immediate. Check against that user.
 
 ## Database
-- One Postgres schema (`public`); organisation comes from the multi-file Prisma schema (`prisma/schema/*.prisma`).
-- **Project activity** (`ProjectActivity`, `src/lib/project-activity.ts`): the append-only log of what happened to a project in a program (hackathons, Developer Tooling, later grants) - shown per version on the project page, linked to where it happened (`activityHref` in `projects/_lib/rules.ts`), and as the History on reviewer pages. Every action that changes a submission, listing or application writes its rows with `recordProjectActivity(tx, …)` **inside the transaction of that change**. A new program adds its key to `PROJECT_PROGRAMS` (persisted, only add), its link to `activityHref`, and its rows in each of its actions. The state stays in the program's tables; never update or delete activity rows.
-- **`User` stays small:** it holds identity, sign-in and the hub-wide profile (name, country, roles, socials, consents). Data only one area uses goes into that area's own table, 1:1 with the user (`userId String @id`, e.g. `CampusProfile` in `campus.prisma`) or per object (e.g. `UniversityMembership`) - not new `User` columns. Keeps area PRs out of `auth.prisma`, and area data out of `getCurrentUser()` on every request.
-- **Never `prisma db push`** - always `pnpm db:migrate`. The migration history is one linear sequence shared by everyone: if `main` gained a migration while your branch had one, rebase, delete your migration folder, and re-run `pnpm db:migrate --name …` so yours comes last.
-- Railway applies migrations on every web deploy (`preDeployCommand` in `railway.toml`). Write migrations that are safe while the previous version is still serving (add columns nullable/with defaults; drop in a later release).
-- Better Auth models (`prisma/schema/auth.prisma`) keep Better Auth's field names - don't rename them.
-
-## Feature flags
-- Switch a whole feature on or off without a deploy: registry `FLAGS` in `src/lib/flags.ts` (`{ label, description, default, paths }`, pure), values in `FeatureFlag` (`prisma/schema/flags.prisma`, no row = default), toggled by super admins at `/admin/flags` (audited `flag.set`, `sendSystemAlert` without names). Keys are persisted - **only ever add**.
-- **Off = off for everyone** (super admins too). Every URL under the flag's `paths` (e.g. `['/tooling']`) answers 404, enforced centrally in `src/proxy.ts` - pages need no check of their own (a check in `layout.tsx` wouldn't work: it doesn't stop a page from rendering). Keep an area's public pages under one prefix; never put `/admin/...` in `paths` - admin pages stay behind their permission, so reviewers can prepare a launch.
-- Read with `isFlagOn(key)` (`src/lib/flag-store.ts`, cached in memory for 30s, cleared on toggle - no query per request, no flicker) for what the proxy can't see: links to the feature (nav, other pages like `/ecosystem`), the sitemap, and the area's **server actions**: start each with `await requireFlag(key)` (refuses with an `ActionError` while off; action IDs work from any URL - a hidden page doesn't protect them).
-- A flag is not a permission: who may do what stays in `permissions.ts`.
+- **Never `prisma db push`**, always `pnpm db:migrate`. The history is one linear sequence shared by everyone: if `main` gained a migration while your branch had one, rebase, delete your migration folder and re-run `pnpm db:migrate --name ...` so yours comes last.
+- Railway applies migrations on every web deploy while the previous version still serves: add columns nullable or with defaults, drop in a later release. Application logic doesn't need to defend against the previous version during a rollout, unless data loss or a security boundary is at stake.
+- **No business logic in the database** (triggers, plpgsql): it is invisible to Prisma and the tests. Write it in the area's `_lib`, inside the transaction.
+- One Postgres schema (`public`), organised by the multi-file Prisma schema. Table names are `@@map` snake_case.
+- **`User` stays small**: identity, sign-in and the hub-wide profile. Data only one area uses goes into that area's own table, 1:1 with the user (`userId String @id`, e.g. `CampusProfile`) or per object. This keeps area PRs out of `auth.prisma` and area data out of `getCurrentUser()`.
+- Better Auth models in `auth.prisma` keep Better Auth's field names.
+- **Project activity**: an action that changes a submission, listing or application calls `recordProjectActivity(tx, ...)` inside the same transaction. Rows are append-only (details in the projects area's `AGENTS.md`).
 
 ## Background jobs
-- Registry in `src/lib/jobs/index.ts` (`JOBS`, `Job { name, cron (UTC), run(data?) → summary }`). Executed by the pg-boss worker (`src/worker.ts`, plain Node - never runs inside Next, so job code must not import `server-only`).
-- Every execution is a `JobRun` row (`running/success/partial/failed`, summary JSON; a non-empty `summary.failed` array = partial). `executeJob` never throws.
-- "Run now" at `/admin/jobs` (super admin) enqueues via `enqueueJob` (`src/lib/jobs/boss.ts`, send-only client). Job names are queue names - never rename.
+- Jobs are registered in `JOBS` (`src/lib/jobs/index.ts`) and run in the worker, which is plain Node: job code must not import `server-only`.
+- `name` is the queue name: never rename. `cron` is UTC. A non-empty `failed` array in the returned summary marks the run as partial.
 
 ## Design
-- Brand source of truth: the team1 brand guide (skill: `team1-frontend-design`). Tokens live in `src/app/globals.css`.
-- **Dark is the default** (surfaces `surface-1` / `surface-2`). Ava Red (`brand-*`) is brand-only - errors use `destructive`, never red brand.
-- Grey text/borders come from the semantic tokens `text-fg-heading / fg-body / fg-muted / fg-faint` and `border-line` - they switch theme via `light-dark()`, no `dark:` needed. Don't write raw `zinc-*`/`gray-*`.
-- Font: Kanit (300 body / 500 headings). Radius: cards `rounded-xl` (12px), controls `rounded-lg` (8px). Cards hover: `hover:-translate-y-0.5 hover:border-brand hover:shadow-glow`. Touch targets ≥ 44px. `:focus-visible` ring and `prefers-reduced-motion` are global - don't remove.
-- Copy: always "team1" lowercase ("Team1" only at the start of a sentence, never "TEAM1" - also not via `uppercase`).
-- Logos/favicons are copied from the team1 brand assets - never redrawn. Use `<Logo />`.
-- Icons: `lucide-react` only - don't add another icon library.
-- **Reuse before building** - check these first, extend them rather than hand-rolling a variant:
-  - Forms: `Field` (label + control + hint), `FormDialog` (dialog wrapping one form; closes only on success), `ConfirmButton` (confirm first; red by default, `destructive={false}` for confirmed actions that aren't a loss, e.g. a handover), `NativeSelect` (`ui/native-select`), `ChipToggle` (multi-select chips), `AnswerFields` / `AnswerList` (organiser-defined questions), hook `useActionToast()` (run an action → toast → refresh; resolves `true` on success).
-  - Tables: `DataTable` for every table (sort, hide/resize columns; `sort` prop for server-side sort on paginated lists; `selection` for row checkboxes, rows name themselves via `label`; a count line from `noun`, paginated lists pass `total` across all pages or it counts only the page) - no raw `ui/table`.
-  - Layout: `PageHeader`, `SectionCard`, `BackLink`, `LinkCard`, `EmptyState`, `SearchForm`, `Pager` (`total` + `pageSize` for "Page X of Y", `empty` for a way back from a page past the end), `Logo`, `SiteHeader`, `SiteFooter`. Admin pages render inside the admin shell (`src/app/admin/layout.tsx`: site header on top, then the page container with a sticky grouped sidebar, drawer below `lg`) - no own header.
-  - List to detail: link rows with `withFrom(href, listParams)` and build the detail's `BackLink` with `fromParam(searchParams.from)` (`src/lib/params.ts`, query string only) so going back keeps filter, search, page and sort.
-  - List toolbar: `SearchForm` (`?q=`, searches as you type, debounced) and `FilterChip` (URL filters as links) in one wrapping row: `<div className="mb-4 flex flex-wrap items-center gap-3">` + `SearchForm className="mb-0 flex-1 basis-56"`.
-  - Dates: `DateTimeInput`, `TimeZoneSelect`.
-  - Display: `StatusPill` (tones), `StageStateBadge`, `EventCover` (Luma covers, square), `Markdown`, `ProjectVersionView`.
-  - shadcn primitives in `src/components/ui/*`. Add more with `pnpm dlx shadcn@latest add <name>` - **never `-o`** (it overwrites the tuned components) - and fix the `cn` import to `@/lib/utils` if the CLI writes `from "cn"`.
-
-## Images (uploads)
-- Cloudflare R2 via the S3 API (`src/lib/storage/`, ported from the member portal); dev without a bucket uses `public/uploads/` (`local` provider). Env `STORAGE_*` (`.env.example`).
-- Every image kind is registered in `src/lib/image-kinds.ts` (aspect, max px, max bytes, category). Upload with `<ImageUploadField kind ownerId>` (pick → crop → `uploadImage` action → URL); the server re-validates magic bytes + exact aspect (`validateImageBuffer`).
-- Keys are `category/ownerId/<uuid>.ext`. **Saving a form must check the URL is an own upload** (`isOwnUpload(url, category, ownerId)`) - never accept hotlinked image URLs. Adding a kind: register it, add its owner check in `upload-actions.ts` `authorizeOwner`, check ownership where it's saved.
-- Orphans (cancelled forms) stay in the bucket - harmless, unguessable.
-
-## Integrations
-- **The member portal is read-only for the hub.** The hub only reads from it (GETs, plus lookup POSTs that carry a hash in the body) and never creates, changes or deletes data there. The portal owns members, chapters and events; the hub keeps read-only copies (`PortalProfile`, portal-sourced `Event`s). Never request a portal API key scope that allows writes.
-- **Member portal** (`members.team1.network`): `POST /api/v1/members/check` (scope `members:check`, body `{ emailHash }`) answers "is this a team1 member" - the intended way to give members extra features. Later also SSO via `genericOAuth`.
-- **Cascade** and others call this hub's `/api/v1` with keys from `/admin/api-keys`. The hub reads Cascade's public stats for `/ecosystem` (`src/lib/cascade.ts`) - read-only, like the member portal.
-- **Luma**: public data only (see Events). Don't add Luma API keys or luma-sync dependencies.
-
-## Areas
-Each area keeps its rules in an `AGENTS.md` next to its code (Claude Code loads it via the area's `CLAUDE.md` when you work there). Read it first when you touch the area from elsewhere (`/manage`, `/judge`, admin pages, another area's flow):
-- **Events + hackathons** - `src/app/(site)/events/AGENTS.md` (hackathon logic in `_lib/hackathons/`, organiser console `/manage`, judges `/judge`, admin `/admin/events`)
-- **Projects** - `src/app/(app)/projects/AGENTS.md` (roles, draft/sealed versions - also what a hackathon team and submission are)
-- **Referrals & groups** - `src/app/(app)/referrals/AGENTS.md` (`/groups/[slug]`, `/admin/groups`)
-- **Education** - `src/app/(site)/education/AGENTS.md`
-- **Campus** - `src/app/(app)/campus/AGENTS.md` (universities + blockchain clubs, student profile data, `/admin/campus`)
-- **Tooling** - `src/app/(site)/tooling/AGENTS.md` (builders submit live Developer Tooling projects, `tooling.review` approves sealed versions, `/admin/tooling`)
-- **Profile** - `src/app/(app)/profile/AGENTS.md` (profile fields, `hasCompleteBasicProfile`, `/profile/security`)
-- **Grants** - `src/app/(site)/grants/AGENTS.md` (continuous Mini Grants intake, reviewer decisions, milestone verification)
+- Tokens live in `src/app/globals.css`; the team1 brand guide is the source of truth. **Dark is the default.**
+- Greys come from `text-fg-*`, `border-line` and `surface-*`, which switch theme by themselves: no raw `zinc-*` / `gray-*`, no `dark:`.
+- Ava Red (`brand-*`) is brand only; errors use `destructive`.
+- Touch targets are at least 44px. Keep the global `:focus-visible` ring and `prefers-reduced-motion` rules.
+- Copy is English only, no i18n library. Always "team1" lowercase ("Team1" only at the start of a sentence, never "TEAM1", also not via `uppercase`).
+- Icons: `lucide-react` only. Logos are never redrawn; use `<Logo />`.
+- **Reuse before building**: check `src/components/` and the list in `docs/ui.md` before writing any form, dialog, table, list toolbar, date input or card.
+- Every table is a `DataTable`, not raw `ui/table`. Add shadcn primitives with `pnpm dlx shadcn@latest add <name>`, never `-o`: it overwrites the tuned components.
 
 ## Conventions
-- **Local working files:** put temporary files, personal notes, generated plans, specs and review reports in `.local/` (gitignored). Configure tools to write there where supported. Reserve `docs/` for maintained, shared documentation.
-- **Dates are always stored in UTC.** Entering a date: `<DateTimeInput timeZone>` (wall-clock time in that zone) + `toUtcIso(wall, tz)` on save, initialise with `utcToZoned(date, tz)`; pick zones with `<TimeZoneSelect>` (UTC + all IANA zones). Helpers in `src/lib/timezones.ts` (Intl only, DST-safe, tested). Never use the browser's zone for stored times. A hackathon has one `timezone` (default: the Luma event's) for all its inputs and public deadlines. Display: `formatEventRange` / `formatShortDate` with the zone; admin tables print UTC.
-- Server action results are `{ ok: true, data } | { ok: false, error }` - show `error` with `toast.error`.
-- **Env vars:** a new one goes into `.env.example` and the zod schema in `src/lib/env.ts` (checked at boot, warns only, problems shown to super admins in `/admin`).
-- Copy is English only - no i18n library.
-- Privacy policy: one policy for all team1 sites, linked as `https://go.team1.network/privacy-policy` (source in the team1-network repo).
-- Analytics: self-hosted Plausible (`NEXT_PUBLIC_PLAUSIBLE_DOMAIN`), no cookies, no banner.
+- **Local working files**: temporary files, notes, generated plans, specs and review reports go in `.local/` (gitignored). `docs/` is for maintained, shared documentation.
+- **Dates** are stored in UTC, never in the browser's zone. Enter them with `<DateTimeInput timeZone>` and `toUtcIso(wall, tz)`, initialise with `utcToZoned(date, tz)`, display with `formatEventRange` / `formatShortDate` and the zone. Admin tables print UTC. A hackathon has one `timezone` for all its inputs and public deadlines.
+- Server action results are `{ ok: true, data } | { ok: false, error }`; run them with `useActionToast()` or show `error` with `toast.error`.
+- **Env vars**: a new one goes into `.env.example` and the zod schema in `src/lib/env.ts`.
+- Privacy policy: one for all team1 sites, `https://go.team1.network/privacy-policy`. Analytics: self-hosted Plausible, no cookies, so no banner.
+
+## Areas
+Read the area's `AGENTS.md` first, also when you touch the area from elsewhere (`/manage`, `/judge`, admin pages, another area's flow):
+- **Events + hackathons** (`/manage`, `/judge`, `/admin/events`): `src/app/(site)/events/AGENTS.md`
+- **Projects** (roles, draft and sealed versions, hackathon teams, project activity): `src/app/(app)/projects/AGENTS.md`
+- **Referrals + groups** (`/groups/[slug]`, `/admin/groups`): `src/app/(app)/referrals/AGENTS.md`
+- **Education**: `src/app/(site)/education/AGENTS.md`
+- **Campus** (universities, clubs, student data, `/admin/campus`): `src/app/(app)/campus/AGENTS.md`
+- **Tooling** (`/admin/tooling`): `src/app/(site)/tooling/AGENTS.md`
+- **Profile** (`hasCompleteBasicProfile`, `/profile/security`): `src/app/(app)/profile/AGENTS.md`
+- **Grants** (Mini Grants, milestones, `/admin/grants`): `src/app/(site)/grants/AGENTS.md`
+- **Start building** (`/start`, `/start.md`, `/llms.txt`): `src/app/(site)/start/AGENTS.md`
+
+Across areas:
+- Hiding or launching a feature, or adding an action, link or sitemap entry to a flagged one (grants, tooling): `docs/feature-flags.md`
+- Sending an email (every one is registered and can be switched off at `/admin/emails`): `docs/emails.md`
+- Image uploads, or saving an image URL: `docs/uploads.md`
+- Calling the member portal, Cascade or Luma: `docs/integrations.md`. The hub only ever reads from them.
 
 ## How to work
-- **Think first.** State assumptions; if a request is ambiguous or something is unclear, ask instead of picking silently. Say so when a simpler approach exists.
+- **Decide small things yourself.** Pick the sensible option for anything small and reversible, and list those decisions at the end. Ask first about database schema, auth, privacy, money, new dependencies and anything that cannot be undone. Say so when a simpler approach exists.
 - **Simplicity.** Minimum code that solves the problem: no features, abstractions, configurability or error handling for cases that weren't asked for or can't happen.
-- **Surgical changes.** Every changed line traces to the request. Match the existing style; don't improve adjacent code, comments or formatting. Remove what your change made unused; mention unrelated dead code, don't delete it.
-- **Verify.** Turn the task into a check (a bug fix starts with a failing test) and loop until it passes.
+- **Surgical changes.** Every changed line traces to the request. Match the existing style. Remove what your change made unused; list other problems you notice at the end and leave them alone.
+- **Verify.** Turn the task into a check (a bug fix starts with a failing test) and loop until it passes. Test what you changed, then run the full check once at the end and report its result.
 - No em dashes (U+2014): use a hyphen, comma, colon or parentheses. No filler or pleasantries.
 - No git commands or commits unless explicitly asked. The user handles git.
 

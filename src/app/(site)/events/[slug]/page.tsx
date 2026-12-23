@@ -11,7 +11,8 @@ import { getCurrentUser } from '@/lib/session'
 import { ShareDialog } from '@/components/share-dialog'
 import { EventManageLinks } from '../_components/event-manage-links'
 import { HackathonView } from '../_components/hackathon/hackathon-view'
-import { getMySubmissions, getPublicHackathon, listMySharedDrafts } from '../_lib/hackathons/queries'
+import { getMySubmissions, getPublicHackathon, listMySharedDrafts, getMyTeamToForm } from '../_lib/hackathons/queries'
+import { acceptsNewTeams } from '../_lib/hackathons/rules'
 import { blocksPublish } from '../_lib/portal'
 import { getPublicEvent } from '../_lib/queries'
 
@@ -47,12 +48,16 @@ export default async function EventPage({ params }: Props) {
     />
   )
   if (hackathon) {
+    // Pending registrants too: only the submitter must be registered, so a teammate may already have submitted.
     const [mine, sharedDrafts] = await Promise.all([
-      user && hackathon.joined ? getMySubmissions(hackathon.id, user.id) : [],
+      user && (hackathon.joined || hackathon.registration === 'pending') ? getMySubmissions(hackathon.id, user.id) : [],
       user ? listMySharedDrafts(hackathon.id, user.id) : [],
     ])
+    // Registered (or waiting for approval: inviting doesn't need it), a stage a new team can still enter, and a team still to form (one submission per person unless more are allowed).
+    const formingTeam = user && (hackathon.joined || hackathon.registration === 'pending') && acceptsNewTeams(hackathon.stages, new Date()) && (hackathon.allowMultipleSubmissions || !mine.length)
+    const myTeam = formingTeam ? await getMyTeamToForm(hackathon.id, user.id, [...mine.map((m) => m.projectId), ...sharedDrafts.map((d) => d.projectId)]) : null
     return (
-      <HackathonView event={event} h={hackathon} signedIn={!!user} mine={mine} sharedDrafts={sharedDrafts} share={share} manage={<EventManageLinks eventId={event.id} user={user} />} />
+      <HackathonView event={event} h={hackathon} signedIn={!!user} mine={mine} sharedDrafts={sharedDrafts} myTeam={myTeam} share={share} manage={<EventManageLinks eventId={event.id} user={user} />} />
     )
   }
   const ended = (event.endAt ?? event.startAt) < new Date()

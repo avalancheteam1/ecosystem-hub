@@ -15,6 +15,8 @@ type Person = { id: string; email: string; userId: string | null; user: { name: 
 type Judge = Person & { trackIds: string[] }
 type Track = { id: string; name: string }
 
+const invited = (email: string, emailed: boolean) => emailed ? `Invited ${email}` : `Added ${email} - no email sent, let them know yourself`
+
 function PersonRow({ p, children }: { p: Person; children?: React.ReactNode }) {
   return (
     <li className="flex items-center gap-3 py-3">
@@ -39,7 +41,7 @@ export function OrganizerList({ hackathonId, organizers }: { hackathonId: string
           </PersonRow>
         ))}
       </ul>
-      <form className="mt-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); run(() => inviteOrganizer({ hackathonId, email }), `Invited ${email}`, () => setEmail('')) }}>
+      <form className="mt-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); run((emailsConfirmed) => inviteOrganizer({ hackathonId, email, emailsConfirmed }), ({ emailed }) => invited(email, emailed), () => setEmail('')) }}>
         <Input type="email" required placeholder="organiser@email.com" aria-label="Organiser email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-11" />
         <Button type="submit" disabled={pending}>Invite</Button>
       </form>
@@ -69,11 +71,11 @@ function JudgeDialog({ hackathonId, tracks, judge, trigger }: { hackathonId: str
     <FormDialog
       trigger={trigger}
       title={judge ? `Tracks for ${judge.user?.name ?? judge.email}` : 'Invite a judge'}
-      description={judge ? undefined : 'They get an email and see their review queue at /judge after signing in with this address.'}
-      submitLabel={judge ? 'Save' : 'Send invite'}
+      description={judge ? undefined : 'They see their review queue at /judge after signing in with this address.'}
+      submitLabel={judge ? 'Save' : 'Invite judge'}
       pending={pending}
       onOpenChange={(o) => o && (setEmail(''), setTrackIds(judge?.trackIds ?? []))}
-      onSubmit={() => run(() => saveJudge({ hackathonId, judgeId: judge?.id, email: judge ? undefined : email, trackIds }), judge ? 'Judge updated' : `Invited ${email}`)}
+      onSubmit={() => run((emailsConfirmed) => saveJudge({ hackathonId, judgeId: judge?.id, email: judge ? undefined : email, trackIds, emailsConfirmed }), ({ emailed }) => judge ? 'Judge updated' : invited(email, emailed))}
     >
       {!judge && <Field id="judge-email" label="Email"><Input id="judge-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="h-11" /></Field>}
       <TrackPicker tracks={tracks} value={trackIds} onChange={setTrackIds} />

@@ -8,10 +8,12 @@
 6. Model application, decision and review status in tables (milestone state is derived, see 5). Only form answers belong in JSON, including the draft budget split. Submitted milestone amounts are stored in cents and the submission audit records each funded project milestone ID and amount. Do not retain full-state revisions or expose draft edits to reviewers. While changes are requested or an application is withdrawn, reviewers keep access to the decision history, but answer visibility resumes only after resubmission. A last-submitted-answer snapshot is out of scope for v1. A withdrawn application stays withdrawn while the applicant saves draft changes. Resubmission uses the same project and returns the case to review. While in review, the applicant can send the project's newer version (`writeGrantVersionUpdate`, like updating a hackathon submission): it seals and pins that version and moves `submittedAt`, so an open review form is refused as stale. Answers can't change while in review.
 7. On submission, seal the project version in the same transaction. Use project activity for every change to a submitted application, including withdrawal. Keep free text and contact details out of project activity and audit summaries.
 8. Audit every successful mutation with `recordAudits` after its transaction commits (`grantTransaction` in `_lib/store.ts`). Shortlist entries use the shared Audit log, visible to all super admins. Record IDs, outcomes and amounts instead of input text. Route errors use the normal application monitoring.
-9. Keep Grants logic in this area. Use shared components without changing unrelated projects or hackathon behavior. No votes, payout steps, or unapproved follow-up policies in this workflow.
+9. Keep Grants logic in this area. Use shared components without changing unrelated projects or hackathon behavior. No votes, payout steps, or follow-up policies beyond the impact check-ins in rule 14.
 10. The staff queue has Applications (every submitted case), Shortlist (marked cases still in review or awaiting a reply) and Winners (approved cases). Only a shortlisted case in review can be approved. The shortlist belongs to the application and survives clarification and updates to the pinned submission. Clear it on removal, withdrawal, approval or rejection. Require existing permission, recusal and freshness checks for changes, audit them without updating applicant-facing timestamps or creating project activity, and hide the shortlist on Grants screens from applicants and recused reviewers.
 11. Test pure rules and exercise the real write transactions in isolated PostgreSQL. Do not mount area UI in unit tests.
 12. Staff manage named, non-overlapping UTC review windows with `grants.manage` (the last intake day is included). The first submission selects a matching batch in its transaction. Outside a configured window or with no reliable historical match, the case stays Unassigned. Later submissions and project version updates keep the original assignment. Managers with independent case review access can move submitted applications. Window changes never reshuffle assignments. Batch data stays staff-only.
+13. Grants access is super-admin-only. Reviewer access uses `grants.review` through existing roles or direct grants. Committee roster membership is independent and must not grant reviewer access. Record and audit each change to either assignment.
+14. Impact check-ins are for approved grants. Independent staff record an agreed measure and may revise it with a reason; submissions keep their original measure version. Staff drafts and next actions stay private. The applicant must remain on the project to submit. Days 30, 90 and 180 after the last funded milestone is verified are suggested dates, not limits: a check-in can be submitted at any time and cover any past period. Record responses and reviews in the grant case. They do not change milestone or financial state.
 
 ## PostgreSQL integration tests
 
@@ -19,7 +21,7 @@ Create a separate local database whose name ends in `_test` and set `GRANTS_TEST
 
 ```sh
 DATABASE_URL="$GRANTS_TEST_DATABASE_URL" pnpm exec prisma migrate deploy
-pnpm test tests/grants-store.test.ts
+pnpm test tests/grants-store.test.ts tests/grants-access.test.ts
 ```
 
 The default test suite can run without PostgreSQL. Run the integration suite explicitly against an isolated test database. Adding a dedicated CI check needs maintainer alignment.
