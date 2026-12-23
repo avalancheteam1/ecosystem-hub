@@ -1,36 +1,23 @@
 'use client'
 
-import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ConfirmButton } from '@/components/confirm-button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { NativeSelect } from '@/components/ui/native-select'
 import { useActionToast } from '@/hooks/use-action-toast'
 import { initials } from '@/lib/utils'
-import { inviteMember, removeMember, revokeInvite, setMemberRole, transferOwnership } from '../_lib/actions'
-import { ASSIGNABLE_ROLES, PROJECT_ROLES, type ProjectRole } from '../_lib/rules'
+import { removeMember, revokeInvite, setMemberRole, transferOwnership } from '../_lib/actions'
+import { PROJECT_ROLES, type ProjectRole } from '../_lib/rules'
+import { InviteForm, RoleSelect } from './invite-form'
 
 type Member = { userId: string; role: string; user: { name: string; email: string; image: string | null } }
 type Invite = { id: string; email: string; role: string }
-type Assignable = (typeof ASSIGNABLE_ROLES)[number]
 
 const roleLabel = (r: string) => PROJECT_ROLES[r as ProjectRole]?.label ?? r
 
-function RoleSelect({ value, onChange, disabled, label }: { value: string; onChange: (r: Assignable) => void; disabled?: boolean; label: string }) {
-  return (
-    <NativeSelect aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as Assignable)} className="w-auto shrink-0">
-      {ASSIGNABLE_ROLES.map((r) => <option key={r} value={r}>{PROJECT_ROLES[r].label}</option>)}
-    </NativeSelect>
-  )
-}
-
 export function TeamPanel({ projectId, members, invites, meId }: { projectId: string; members: Member[]; invites: Invite[]; meId: string }) {
   const router = useRouter()
-  const [email, setEmail] = useState('')
-  const [role, setRole] = useState<Assignable>('writer')
   const { pending, run } = useActionToast()
   const iAmOwner = members.some((m) => m.userId === meId && m.role === 'owner')
 
@@ -76,11 +63,7 @@ export function TeamPanel({ projectId, members, invites, meId }: { projectId: st
         </ul>
       )}
       {iAmOwner && (
-        <form className="flex flex-wrap gap-2 border-t border-line pt-4" onSubmit={(e) => { e.preventDefault(); run(() => inviteMember({ projectId, email, role }), `Invite sent to ${email}`, () => setEmail('')) }}>
-          <Input type="email" required placeholder="teammate@email.com" aria-label="Teammate email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-11 basis-full" />
-          <RoleSelect label="Role" value={role} onChange={setRole} />
-          <Button type="submit" disabled={pending} className="h-11 flex-1">Invite</Button>
-        </form>
+        <div className="border-t border-line pt-4"><InviteForm projectId={projectId} withRole /></div>
       )}
       <p className="text-xs text-fg-faint">Readers can view the project. Writers can also edit it and submit it to hackathons. The owner also manages the team.</p>
     </div>
