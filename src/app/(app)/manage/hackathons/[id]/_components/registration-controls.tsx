@@ -56,7 +56,7 @@ export function ReviewButtons({ hackathonId, participantId, status }: { hackatho
   const { pending, run } = useActionToast()
   return (
     <div className="flex gap-2">
-      <Button size="sm" disabled={pending} onClick={() => run(() => reviewRegistration({ hackathonId, participantIds: [participantId], approve: true }), 'Approved')}>Approve</Button>
+      <Button size="sm" disabled={pending} onClick={() => run((emailsConfirmed) => reviewRegistration({ hackathonId, participantIds: [participantId], approve: true, emailsConfirmed }), 'Approved')}>Approve</Button>
       {status === 'pending' && <ConfirmButton disabled={pending} message="Reject this registration? They can't re-register (unless you send them the invite link)." onConfirm={() => run(() => reviewRegistration({ hackathonId, participantIds: [participantId], approve: false }), 'Rejected')}>Reject</ConfirmButton>}
     </div>
   )
@@ -88,7 +88,7 @@ export function RegistrationTable({ hackathonId, reviewable, ...table }: { hacka
       {...table}
       selection={reviewable ? {
         actions: (ids, clear) => (
-          <Button size="sm" disabled={pending} onClick={() => run(() => reviewRegistration({ hackathonId, participantIds: ids, approve: true }), `Approved ${ids.length}`, clear)}>
+          <Button size="sm" disabled={pending} onClick={() => run((emailsConfirmed) => reviewRegistration({ hackathonId, participantIds: ids, approve: true, emailsConfirmed }), `Approved ${ids.length}`, clear)}>
             Approve {ids.length}
           </Button>
         ),

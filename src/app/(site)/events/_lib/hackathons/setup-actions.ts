@@ -8,9 +8,8 @@ import { z } from 'zod'
 import { action, ActionError } from '@/lib/action'
 import { recordAudit, recordAudits } from '@/lib/audit'
 import { prisma } from '@/lib/db'
-import { brandedShell, button, CELL, esc, PARA } from '@/lib/email-template'
 import { IMAGE_KINDS } from '@/lib/image-kinds'
-import { sendMail } from '@/lib/mailer'
+import { emailsConfirmed, sendMail, willEmail } from '@/lib/mailer'
 import { linkListSchema } from '@/lib/link-schemas'
 import { isOwnUpload } from '@/lib/storage'
 import { isTimeZone } from '@/lib/timezones'
@@ -447,13 +446,14 @@ export const setInviteLink = action({ schema: z.object({ hackathonId: id, enable
 })
 
 export const reviewRegistration = action(
-  { schema: z.object({ hackathonId: id, participantIds: z.array(id).min(1).max(100), approve: z.boolean() }), permission: 'user' },
-  async ({ hackathonId, participantIds, approve }, user) => {
+  { schema: z.object({ hackathonId: id, participantIds: z.array(id).min(1).max(100), approve: z.boolean(), emailsConfirmed }), permission: 'user' },
+  async ({ hackathonId, participantIds, approve, emailsConfirmed }, user) => {
     const h = await assertManage(hackathonId, user)
     // Approve: pending or (undo) rejected. Reject: pending only - active builders may already be on a team.
     const from = approve ? ['pending', 'rejected'] : ['pending']
     const ps = await prisma.participant.findMany({ where: { id: { in: participantIds }, hackathonId, status: { in: from } }, include: { user: { select: { email: true } } } })
     if (!ps.length) throw new ActionError('Registration not found')
+    const emailed = approve && await willEmail('registration-approved', ps.map((p) => p.user.email), emailsConfirmed)
     const status = approve ? 'active' : 'rejected'
     // Capacity check + update in one serializable transaction: two organisers approving at once can't overfill.
     await prisma.$transaction(async (tx) => {
@@ -467,17 +467,11 @@ export const reviewRegistration = action(
       throw err
     })
     await recordAudits(ps.map((p) => ({ actorId: user.id, action: approve ? 'hackathon.registration.approve' : 'hackathon.registration.reject', entityType: 'Participant', entityId: p.id, before: { status: p.status }, after: { status } })))
-    if (approve) {
+    if (emailed) {
       const url = `${siteUrl()}/events/${h.event.slug}`
       // ponytail: up to 100 mails after the response, through the mailer's connection pool - a pg-boss job if delivery must survive a deploy
       after(() => Promise.allSettled(ps.map((p) =>
-        sendMail({
-          kind: 'registration-approved',
-          to: p.user.email,
-          subject: `You're in - ${h.event.name}`,
-          text: `Your registration for "${h.event.name}" was approved.\n\n${url}`,
-          html: brandedShell({ preheader: `Your registration for ${h.event.name} was approved`, body: `<tr><td class="m-px" style="${CELL}"><p style="${PARA}">Your registration for <strong>${esc(h.event.name)}</strong> was approved. Teams form around projects - create one or get invited to one, then submit.</p>${button(url, 'Go to the hackathon')}</td></tr>` }),
-        }).catch(() => {}), // logged by sendMail
+        sendMail('registration-approved', p.user.email, { event: h.event.name, url }, { confirmed: true }).catch(() => {}), // logged by sendMail
       )))
     }
     revalidate(h)
@@ -490,34 +484,21 @@ export const reviewRegistration = action(
 const email = z.string().trim().toLowerCase().email('Enter a valid email')
 
 /** Sent after the response - errors are only logged, so the organiser doesn't wait on SMTP. */
-function sendRoleInvite(to: string, role: 'organiser' | 'judge', h: { id: string; event: { name: string; slug: string } }, inviter: string) {
+function sendRoleInvite(to: string, role: 'organiser' | 'judge', h: { id: string; event: { name: string } }, inviter: string) {
   const url = role === 'judge' ? `${siteUrl()}/judge` : `${siteUrl()}/manage/hackathons/${h.id}`
-  const what = role === 'judge' ? 'judge' : 'help organise'
-  after(() => sendMail({
-    kind: `${role}-invite`,
-    to,
-    subject: `${inviter} invited you to ${what} ${h.event.name}`,
-    text: `${inviter} invited you to ${what} "${h.event.name}" on the team1 Ecosystem Hub.\n\nSign in with ${to} to get started:\n${url}`,
-    html: brandedShell({
-      preheader: `You're invited to ${what} ${h.event.name}`,
-      body: `<tr><td class="m-px" style="${CELL}">
-        <p style="${PARA}">${esc(inviter)} invited you to ${what} <strong>${esc(h.event.name)}</strong> on the team1 Ecosystem Hub.</p>
-        <p style="${PARA}">Sign in with <strong>${esc(to)}</strong> to get started.</p>
-        ${button(url, role === 'judge' ? 'Open judging' : 'Open the hackathon')}
-      </td></tr>`,
-    }),
-  }).catch(() => {})) // logged by sendMail
+  after(() => sendMail(`${role}-invite`, to, { inviter, event: h.event.name, to, url }, { confirmed: true }).catch(() => {})) // logged by sendMail
 }
 
-export const inviteOrganizer = action({ schema: z.object({ hackathonId: id, email }), permission: 'user' }, async ({ hackathonId, email }, user) => {
+export const inviteOrganizer = action({ schema: z.object({ hackathonId: id, email, emailsConfirmed }), permission: 'user' }, async ({ hackathonId, email, emailsConfirmed }, user) => {
   const h = await assertManage(hackathonId, user)
   const exists = await prisma.hackathonOrganizer.findUnique({ where: { hackathonId_email: { hackathonId, email } } })
   if (exists) throw new ActionError('Already an organiser')
+  const emailed = await willEmail('organiser-invite', [email], emailsConfirmed)
   await prisma.hackathonOrganizer.create({ data: { hackathonId, email, userId: await verifiedUserIdByEmail(email), invitedById: user.id } })
-  sendRoleInvite(email, 'organiser', h, user.name)
+  if (emailed) sendRoleInvite(email, 'organiser', h, user.name)
   await recordAudit({ actorId: user.id, action: 'hackathon.organizer.add', entityType: 'Hackathon', entityId: hackathonId, after: { email } })
   revalidate(h)
-  return null
+  return { emailed }
 })
 
 export const removeOrganizer = action({ schema: z.object({ hackathonId: id, organizerId: id }), permission: 'user' }, async ({ hackathonId, organizerId }, user) => {
@@ -533,8 +514,9 @@ export const removeOrganizer = action({ schema: z.object({ hackathonId: id, orga
 })
 
 export const saveJudge = action(
-  { schema: z.object({ hackathonId: id, judgeId: id.optional(), email: email.optional(), trackIds: z.array(z.string()).max(50) }), permission: 'user' },
-  async ({ hackathonId, judgeId, email, trackIds }, user) => {
+  { schema: z.object({ hackathonId: id, judgeId: id.optional(), email: email.optional(), trackIds: z.array(z.string()).max(50), emailsConfirmed }), permission: 'user' },
+  async ({ hackathonId, judgeId, email, trackIds, emailsConfirmed }, user) => {
+    let emailed = false
     const h = await assertManage(hackathonId, user)
     const valid = await prisma.hackathonTrack.findMany({ where: { hackathonId, id: { in: trackIds } }, select: { id: true } })
     if (valid.length !== new Set(trackIds).size) throw new ActionError('Unknown track')
@@ -551,12 +533,13 @@ export const saveJudge = action(
     } else {
       if (!email) throw new ActionError('Enter the judge’s email')
       if (await prisma.hackathonJudge.findUnique({ where: { hackathonId_email: { hackathonId, email } } })) throw new ActionError('Already a judge')
+      emailed = await willEmail('judge-invite', [email], emailsConfirmed)
       await prisma.hackathonJudge.create({ data: { hackathonId, email, trackIds, userId: await verifiedUserIdByEmail(email), invitedById: user.id } })
-      sendRoleInvite(email, 'judge', h, user.name)
+      if (emailed) sendRoleInvite(email, 'judge', h, user.name)
       await recordAudit({ actorId: user.id, action: 'hackathon.judge.add', entityType: 'Hackathon', entityId: hackathonId, after: { email, trackIds } })
     }
     revalidate(h)
-    return null
+    return { emailed }
   },
 )
 

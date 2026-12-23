@@ -103,6 +103,7 @@ Read the area's `AGENTS.md` first, also when you touch the area from elsewhere (
 
 Across areas:
 - Hiding or launching a feature, or adding an action, link or sitemap entry to a flagged one (grants, tooling): `docs/feature-flags.md`
+- Sending an email (every one is registered and can be switched off at `/admin/emails`): `docs/emails.md`
 - Image uploads, or saving an image URL: `docs/uploads.md`
 - Calling the member portal, Cascade or Luma: `docs/integrations.md`. The hub only ever reads from them.
 

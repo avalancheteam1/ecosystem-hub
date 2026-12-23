@@ -5,6 +5,7 @@ import { headers } from 'next/headers'
 import Script from 'next/script'
 import { StaleDeployReload } from '@/components/layout/stale-deploy-reload'
 import { ThemeProvider } from '@/components/layout/theme-provider'
+import { EmailConfirmDialog } from '@/components/email-confirm-dialog'
 import { Toaster } from '@/components/ui/sonner'
 import { OPEN_GRAPH } from '@/lib/metadata'
 import './globals.css'
@@ -37,6 +38,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <ThemeProvider nonce={nonce}>
           {children}
           <Toaster position="bottom-right" />
+          <EmailConfirmDialog />
           <StaleDeployReload />
         </ThemeProvider>
         {plausibleDomain && (
