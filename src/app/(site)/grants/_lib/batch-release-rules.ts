@@ -1,12 +1,15 @@
-export function canReleaseGrantBatch({ intakeClosed, ready, previewRevision, blockedRevision }: {
-  intakeClosed: boolean
-  ready: number
-  previewRevision: string
-  blockedRevision: string | null
-}) {
-  return intakeClosed && ready > 0 && previewRevision !== blockedRevision
+/** `endsAt` is the exclusive UTC cutoff. */
+export const grantIntakeClosed = (endsAt: Date, now: Date) => endsAt <= now
+
+/** The confirmed decisions are exactly the held ones, in any order. */
+export function sameGrantDecisions(confirmed: string[], held: string[]) {
+  const ids = new Set(confirmed)
+  return ids.size === held.length && held.every((id) => ids.has(id))
 }
 
-export function canRetryGrantEmail(caseId: string, busy: string | null, unconfirmedRetries: readonly string[]) {
-  return busy === null && !unconfirmedRetries.includes(caseId)
+const count = (n: number, noun: string) => `${n} ${n === 1 ? noun : `${noun}s`}`
+export const grantResultCount = (n: number) => count(n, 'result')
+
+export function grantReleaseMessage({ released, emailed }: { released: number; emailed: number }) {
+  return `Released ${grantResultCount(released)} - ${emailed ? `sending ${count(emailed, 'email')}` : 'no emails sent'}`
 }
