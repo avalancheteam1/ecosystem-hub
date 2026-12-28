@@ -139,8 +139,11 @@ async function seedHackathons(users: SeedUser[]) {
         judges: { create: hJudges.map((j) => ({ email: j.email, userId: j.id, termsAcceptedAt: at(h.start - 20) })) },
         stages: {
           create: {
+            ...(h.phase === 'judging' && { id: 'seed-review-stage' }),
             order: 1, name: 'Submission', opensAt: at(h.start, 9), closesAt: at(h.end, 18), judgingClosedAt: h.phase === 'done' ? at(h.end + 4) : null,
-            criteria: { create: [['Technical execution', 2], ['Innovation', 1], ['Use of Avalanche', 1]].map(([name, weight], order) => ({ name: name as string, weight: weight as number, order })) },
+            criteria: { create: (h.phase === 'judging'
+              ? [['Demo evidence', 1], ['Built during the event', 1]]
+              : [['Technical execution', 2], ['Innovation', 1], ['Use of Avalanche', 1]]).map(([name, weight], order) => ({ name: name as string, weight: weight as number, order })) },
           },
         },
       },
@@ -204,8 +207,8 @@ async function main() {
       },
     })
     const writers = [owner, ...team.filter((_, k) => k !== 2)]
-    const newVersion = (number: number, sealed: Date | null, note: string | null) =>
-      prisma.projectVersion.create({ data: { projectId: project.id, createdById: owner.id, createdAt: created, sealedAt: sealed, note, ...versionData(name, number, tooling) } })
+    const newVersion = (number: number, sealed: Date | null, note: string | null, omitDemo = false) =>
+      prisma.projectVersion.create({ data: { projectId: project.id, createdById: owner.id, createdAt: created, sealedAt: sealed, note, ...versionData(name, number, tooling), ...(omitDemo && { demoLinks: [] }) } })
     const activity = (data: Omit<Prisma.ProjectActivityCreateManyInput, 'projectId'>[]) =>
       prisma.projectActivity.createMany({ data: data.map((d) => ({ ...d, projectId: project.id })) })
     let current
@@ -240,7 +243,7 @@ async function main() {
       const stage = h.hackathon.stages[0]
       const submittedAt = new Date(Math.min(stage.opensAt.getTime() + int(1, 4) * DAY, now.getTime() - 3600e3))
       const target = hackathonTargetName(h.event.name, stage.name, 1)
-      const v1 = await newVersion(1, submittedAt, submissionNote(target))
+      const v1 = await newVersion(1, submittedAt, submissionNote(target), h.phase === 'judging' && p % 2 === 0)
       current = p % 4 === 0 ? await newVersion(2, null, null) : v1 // some kept editing after submitting
       await join(h.hackathon.id, writers.map((w) => w.id), new Date(submittedAt.getTime() - DAY))
       const sponsor = p % 2 === 0

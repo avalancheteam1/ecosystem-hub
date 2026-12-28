@@ -1,5 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound, redirect } from 'next/navigation'
+import { SampleReview } from '@/app/(site)/events/_components/hackathon/sample-review'
+import { sampleReviewStage } from '@/app/(site)/events/_lib/hackathons/sample-review'
 import { BackLink } from '@/components/back-link'
 import { AnswerList } from '@/components/answer-fields'
 import { BuiltDuringEvent } from '@/components/built-during-event'
@@ -52,6 +54,9 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
             <div className="mt-10 border-t border-line pt-8">
               <AnswerList fields={stage.fields} answers={a.entry.answers as Record<string, unknown>} />
             </div>
+          )}
+          {!a.review?.conflictDeclared && sampleReviewStage(stage, new Date()) && (
+            <SampleReview judge stage={stage.name} version={a.entry.projectVersion.number} demo={a.entry.projectVersion.demoLinks.length > 0} />
           )}
         </section>
         <section className="self-start rounded-xl border border-line bg-surface-2 p-6 sm:p-8 xl:sticky xl:top-24">

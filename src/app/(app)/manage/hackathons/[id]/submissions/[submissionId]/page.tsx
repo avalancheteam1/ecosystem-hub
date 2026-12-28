@@ -1,4 +1,6 @@
 import { notFound } from 'next/navigation'
+import { SampleReview } from '@/app/(site)/events/_components/hackathon/sample-review'
+import { sampleReviewStage } from '@/app/(site)/events/_lib/hackathons/sample-review'
 import { BackLink } from '@/components/back-link'
 import { getManagedHackathon, getRegistrations, listTeamCorrections } from '@/app/(site)/events/_lib/hackathons/queries'
 import { stageState } from '@/app/(site)/events/_lib/hackathons/rules'
@@ -59,6 +61,9 @@ export default async function SubmissionPage({ params, searchParams }: { params:
                 <ProjectVersionView version={e.projectVersion} />
                 <div className="mt-8"><BuiltDuringEvent preexisting={e.preexistingIdea} text={e.builtDuringEvent} /></div>
                 <AnswerList fields={st.fields} answers={e.answers as Record<string, unknown>} />
+                {s.status === 'active' && sampleReviewStage(st, now) && (
+                  <SampleReview key={e.projectVersionId} stage={st.name} version={e.projectVersion.number} demo={e.projectVersion.demoLinks.length > 0} />
+                )}
               </div>
               <aside>
                 <h3 className="mb-3 text-sm text-fg-muted">Reviews</h3>
