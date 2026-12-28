@@ -1,5 +1,9 @@
 import type { Metadata } from 'next'
 import { notFound, redirect } from 'next/navigation'
+import { EvidenceNotes } from '@/app/(site)/events/_components/hackathon/ai-review'
+import { readReviews } from '@/app/(site)/events/_lib/hackathons/ai-review'
+import { entryTracks, judgeEligibility } from '@/app/(site)/events/_lib/hackathons/judging'
+import type { SubmittedMember } from '@/app/(site)/events/_lib/hackathons/submission-team'
 import { BackLink } from '@/components/back-link'
 import { AnswerList } from '@/components/answer-fields'
 import { BuiltDuringEvent } from '@/components/built-during-event'
@@ -37,6 +41,15 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
     prisma.hackathonTrack.findMany({ where: { id: { in: a.entry.submission.trackIds } }, select: { name: true } }),
   ])
   const stage = a.entry.stage
+  const eligible = !a.review?.conflictDeclared && judgeEligibility(a.judge, {
+    id: a.entryId, trackIds: entryTracks(a.entry.submission.trackIds, stage.sameTrackOnly),
+    teamUserIds: (a.entry.teamSnapshot as SubmittedMember[]).map((m) => m.userId),
+  }, []).ok
+  const reviews = eligible ? await readReviews(hackathonId, {
+    id: a.entryId, projectVersionId: a.entry.projectVersionId,
+    submission: { project: { members: { none: { userId: user.id } } } },
+  }) : null
+  const entry = reviews?.entries.get(a.entry.submissionId)
   return (
     <>
       <BackLink href={queueHref}>Queue</BackLink>
@@ -52,6 +65,13 @@ export default async function ReviewPage({ params, searchParams }: { params: Pro
             <div className="mt-10 border-t border-line pt-8">
               <AnswerList fields={stage.fields} answers={a.entry.answers as Record<string, unknown>} />
             </div>
+          )}
+          {!!entry?.notes.length && (
+            <details open className="mt-8 rounded-xl border border-line bg-surface-1 px-4 pb-4">
+              <summary className="min-h-11 cursor-pointer py-3">AI evidence notes · Version {entry.version}</summary>
+              <p className="mb-4 text-sm text-fg-muted">AI checks for evidence presence only. Verify the work and score it independently.</p>
+              <EvidenceNotes entry={entry} />
+            </details>
           )}
         </section>
         <section className="self-start rounded-xl border border-line bg-surface-2 p-6 sm:p-8 xl:sticky xl:top-24">

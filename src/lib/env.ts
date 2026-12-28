@@ -33,6 +33,10 @@ const schema = z.object({
   DB_POOL_MAX: opt(int),
   DB_POOL_IDLE_MS: opt(int),
   DB_POOL_CONNECT_MS: opt(int),
+  HACKATHON_AI_STAGE_ID: opt(z.string().trim().min(1)),
+  HACKATHON_AI_APPROVAL: opt(z.string().regex(/^[a-f0-9]{64}$/)),
+  HACKATHON_AI_SCREEN_LIMIT: opt(int),
+  HACKATHON_AI_DEEP_LIMIT: opt(int),
   GRANTS_X_BEARER_TOKEN: opt(z.string().trim().min(1)),
 })
 

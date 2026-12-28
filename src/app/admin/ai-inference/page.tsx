@@ -2,6 +2,8 @@ import type { Metadata } from 'next'
 import { PageHeader } from '@/components/layout/page-header'
 import { SectionCard } from '@/components/section-card'
 import { StatusPill } from '@/components/status-pill'
+import { approvalKey } from '@/app/(site)/events/_lib/hackathons/ai-assessment'
+import { reviewContext, rubricOrder } from '@/app/(site)/events/_lib/hackathons/ai-review'
 import { grantAiDailyLimit, grantAiRetryLimit, grantAiSettingsId, grantAiUsageDay } from '@/app/(site)/grants/_lib/ai-review-policy'
 import { formatUtc } from '@/lib/dates'
 import { prisma } from '@/lib/db'
@@ -22,6 +24,11 @@ export default async function AiInferencePage() {
     prisma.grantAiReviewSettings.findUnique({ where: { id: grantAiSettingsId } }),
     isFlagOn('grants'),
   ])
+  const stageId = process.env.HACKATHON_AI_STAGE_ID
+  const stage = stageId ? await prisma.hackathonStage.findUnique({
+    where: { id: stageId }, include: { criteria: { orderBy: [...rubricOrder] }, hackathon: { select: { event: { select: { name: true } } } } },
+  }) : null
+  const active = stage && await reviewContext(prisma)
   const now = new Date()
   const worker = workerInferenceCheckState(check, now)
   const enabled = settings?.enabled ?? false
@@ -99,6 +106,19 @@ export default async function AiInferencePage() {
             <div><ReviewToggle enabled={enabled} canResume={grantsOn && worker.state === 'passed'} /></div>
           </div>
         </SectionCard>
+        {stageId && (
+          <SectionCard title="Hackathon evidence checks" actions={<StatusPill tone={active ? 'success' : 'warning'}>{active ? 'Enabled' : 'Paused'}</StatusPill>}>
+            {stage ? (
+              <div className="space-y-2 text-sm">
+                <p>{stage.hackathon.event.name} · {stage.name}</p>
+                <p>{stage.aiScreensUsed} quick screens and {stage.aiAssessmentsUsed} deeper assessments used</p>
+                <p>Review the rubric and evidence indicators with the privacy owner before setting HACKATHON_AI_APPROVAL.</p>
+                <code className="block break-all">{approvalKey(stage)}</code>
+                <p>Requires judging to be open, both attempt limits, a verified zero retention route and the hackathon AI feature flag.</p>
+              </div>
+            ) : <p>Check HACKATHON_AI_STAGE_ID in deployment settings.</p>}
+          </SectionCard>
+        )}
       </div>
     </>
   )
