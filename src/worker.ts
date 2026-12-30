@@ -67,6 +67,10 @@ async function main() {
     await boss.updateQueue(job.name, { expireInSeconds: 3600 })
     await boss.schedule(job.name, job.cron, null, { tz: 'UTC' })
     await boss.work(job.name, async (jobs) => {
+      if (job.isDue && !await job.isDue()) {
+        heartbeat()
+        return
+      }
       logger.info(`[worker] running ${job.name}`)
       await executeJob(job, (jobs[0]?.data ?? undefined) as Record<string, unknown> | undefined)
       heartbeat()
