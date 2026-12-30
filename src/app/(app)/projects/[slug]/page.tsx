@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation'
 import { Flag, Pencil } from 'lucide-react'
 import { Markdown } from '@/components/markdown'
 import { ProjectVersionView } from '@/components/project-version-view'
+import { SectionCard } from '@/components/section-card'
 import { StatusPill } from '@/components/status-pill'
 import { Button } from '@/components/ui/button'
 import { formatShortDate } from '@/lib/dates'
@@ -14,13 +15,14 @@ import { SealVersionButton } from '../_components/seal-version-button'
 import { TeamPanel } from '../_components/team-panel'
 import { getProjectForMember, listProjectActivityForTeam } from '../_lib/queries'
 import { canEditProject, versionLabel, wasReplaced, type MilestoneStatus } from '../_lib/rules'
+import { CreateOrganizationButton } from '../organizations/_components/create-organization-button'
 
 const VISIBLE_VERSIONS = 3
 
 type Activity = Awaited<ReturnType<typeof listProjectActivityForTeam>>[number]
 // An open Mini Grant application pins the version it was submitted with. Only the applicant can open it.
 type Grant = { id: string; status: string; projectVersionId: string | null; applicantId: string }
-type Ctx = { slug: string; listed: string | null; pending: string | null; grants: Grant[]; viewerId: string }
+type Ctx = { slug: string; listed: string | null; pending: string | null; grants: Grant[]; viewerId: string; canEdit: boolean }
 const GRANT_BADGE: Record<string, { label: string; tone: 'info' | 'success' | 'warning' }> = {
   SUBMITTED: { label: 'In Mini Grant review', tone: 'info' },
   CHANGES_REQUESTED: { label: 'Mini Grant: clarification requested', tone: 'warning' },
@@ -42,7 +44,7 @@ function VersionItem({ v, activities, c }: { v: { id: string; number: number; no
       <p className="flex flex-wrap items-center gap-2">
         <Link href={`/projects/${c.slug}/versions/${v.number}`} className="text-sm text-fg-heading hover:underline">{versionLabel(v)}</Link>
         {live && <Link href={`/tooling/${c.slug}`} className="hover:opacity-80"><StatusPill tone="success">Live on Developer Tooling</StatusPill></Link>}
-        {inReview && <Link href="/tooling/submit" className="hover:opacity-80"><StatusPill tone="info">In Developer Tooling review</StatusPill></Link>}
+        {inReview && (c.canEdit ? <Link href="/tooling/submit" className="hover:opacity-80"><StatusPill tone="info">In Developer Tooling review</StatusPill></Link> : <StatusPill tone="info">In Developer Tooling review</StatusPill>)}
         {c.grants.filter((g) => g.projectVersionId === v.id && GRANT_BADGE[g.status]).map((g) => {
           const pill = <StatusPill tone={GRANT_BADGE[g.status]!.tone}>{GRANT_BADGE[g.status]!.label}</StatusPill>
           return g.applicantId === c.viewerId ? <Link key={g.id} href={`/grants/applications/${g.id}`} className="hover:opacity-80">{pill}</Link> : <span key={g.id}>{pill}</span>
@@ -83,7 +85,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
   if (!project?.currentVersion) notFound()
   const myRole = project.members.find((m) => m.userId === user.id)!.role
   const canEdit = canEditProject(myRole)
-  const ctx: Ctx = { slug, listed: project.toolingListing?.approvedVersionId ?? null, pending: project.toolingListing?.pendingVersionId ?? null, grants: project.grantApplications, viewerId: user.id }
+  const ctx: Ctx = { slug, listed: project.toolingListing?.approvedVersionId ?? null, pending: project.toolingListing?.pendingVersionId ?? null, grants: project.grantApplications, viewerId: user.id, canEdit }
   const byVersion = Map.groupBy(await listProjectActivityForTeam(project, user.id), (a) => a.versionId ?? '')
   return (
     <div className="grid gap-10 lg:grid-cols-[1fr_340px]">
@@ -95,9 +97,20 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
         <ProjectVersionView version={project.currentVersion} />
       </section>
       <aside className="space-y-6">
+        {project.organization?.members.length ? (
+          <SectionCard title="Organization">
+            <Button asChild variant="outline" className="min-h-11 w-full justify-start">
+              <Link href={`/projects/organizations/${project.organization.id}`}><span className="truncate">{project.organization.organization.name}</span></Link>
+            </Button>
+          </SectionCard>
+        ) : !project.organization && myRole === 'owner' && (
+          <SectionCard title="Organization">
+            <CreateOrganizationButton projectId={project.id} projectName={project.currentVersion.name} />
+          </SectionCard>
+        )}
         <section className="rounded-xl border border-line bg-surface-2 p-6">
           <h2 className="mb-4 text-lg">Team</h2>
-          <TeamPanel projectId={project.id} meId={user.id} members={project.members} invites={myRole === 'owner' ? project.invites : []} />
+          <TeamPanel projectId={project.id} meId={user.id} members={project.members} invites={myRole === 'owner' ? project.invites : []} organization={myRole === 'owner' && project.organization ? { invitesPaused: project.organization.invitesPaused, canTransfer: project.organization.members[0]?.role === 'admin' } : undefined} />
         </section>
         <section id="milestones" className="scroll-mt-24 rounded-xl border border-line bg-surface-2 p-6">
           <h2 className="mb-1 text-lg">Milestones</h2>

@@ -7,6 +7,7 @@ import { StatusPill } from '@/components/status-pill'
 import { PendingInvites } from '@/app/(app)/projects/_components/pending-invites'
 import { ProjectGrid } from '@/app/(app)/projects/_components/project-card'
 import { listMyInvites } from '@/app/(app)/projects/_lib/queries'
+import { listMyOrganizationInvites } from '@/app/(app)/projects/organizations/_lib/queries'
 import { getHackathonRoles, listJudgeHackathons, listManagedHackathons } from '@/app/(site)/events/_lib/hackathons/queries'
 import { advancedStageIds } from '@/app/(site)/events/_lib/hackathons/rules'
 import { eventVisibility } from '@/app/(site)/events/_lib/status'
@@ -34,7 +35,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const user = await requireUser()
   const welcome = (await searchParams).welcome === '1'
   const rolesP = getHackathonRoles(user.id)
-  const [u, allProjects, myHackathons, onboardings, { groups }, invites, judging, organising, certificates] = await Promise.all([
+  const [u, allProjects, myHackathons, onboardings, { groups }, invites, organizationInvites, judging, organising, certificates] = await Promise.all([
     prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { name: true, country: true, builderRoles: true, image: true } }),
     prisma.project.findMany({
       where: { archivedAt: null, members: { some: { userId: user.id } } },
@@ -71,6 +72,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     prisma.referral.count({ where: { referrerId: user.id } }),
     getUserGroups(user.id),
     listMyInvites(user.id),
+    listMyOrganizationInvites(user.id),
     rolesP.then((r) => (r.judge ? listJudgeHackathons(user.id) : [])),
     rolesP.then((r) => (r.organizer ? listManagedHackathons(user, false) : [])),
     listMyCertificates(user.id),
@@ -80,7 +82,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   // ponytail: sorts all of the user's projects in memory - fine for a handful, paginate if builders get dozens
   const projects = allProjects.filter((p) => p.currentVersion).sort((a, b) => byActivity(a.currentVersion!, b.currentVersion!)).slice(0, 6)
   // Nothing joined or created yet: lead with next steps instead of empty lists.
-  const fresh = projects.length === 0 && hackathons.length === 0 && invites.length === 0 && judging.length === 0 && organising.length === 0
+  const fresh = projects.length === 0 && hackathons.length === 0 && invites.length === 0 && organizationInvites.length === 0 && judging.length === 0 && organising.length === 0
   // Judge and organiser work, same counts as /judge and /manage.
   const work = [
     ...judging.map((j) => {
@@ -122,7 +124,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </p>
       )}
 
-      <PendingInvites invites={invites} />
+      <PendingInvites invites={invites} organizationInvites={organizationInvites} />
 
       {fresh && (
         <section aria-labelledby="start-here">

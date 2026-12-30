@@ -49,6 +49,8 @@ model User {
   grantImpactReviews  GrantImpactReview[]
   projectMembers     ProjectMember[]
   projectInvites     ProjectInvite[]      @relation("ProjectInvitesSent")
+  projectOrganizationMemberships ProjectOrganizationMember[]
+  projectOrganizationInvitesSent ProjectOrganizationInvite[]
   organizerOf        HackathonOrganizer[] @relation("OrganizerOf")
   judgeOf            HackathonJudge[]     @relation("JudgeOf")
   participations     Participant[]

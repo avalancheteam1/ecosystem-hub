@@ -8,7 +8,11 @@ import { GET } from '@/app/(app)/manage/hackathons/[id]/export.csv/route'
 
 it('exports the filtered rows and neutralises formula-like sponsor and project names', async () => {
   getManagedHackathon.mockResolvedValue({ id: 'hackathon', event: { slug: 'test' }, stages: [], tracks: [], prizes: [{ id: 'p', kind: 'sponsor', title: 'Prize', sponsor: '=Formula', awards: [] }] })
-  listSubmissions.mockResolvedValue([{ status: 'active', trackIds: [], sponsorPrizeIds: ['p'], project: { currentVersion: { name: '=Project' }, members: [] } }])
+  listSubmissions.mockResolvedValue([{
+    status: 'active', trackIds: [], sponsorPrizeIds: ['p'],
+    project: { currentVersion: { name: '=Project' }, members: [{ user: { name: 'Reader', email: 'reader@example.test' } }] },
+    roster: [{ userId: 'corrected', name: 'Corrected builder', email: 'builder@example.test' }],
+  }])
   const res = await GET(new Request('https://example.test/export.csv?track=none&sponsor=p&q=%20demo%20'), { params: Promise.resolve({ id: 'hackathon' }) })
   expect(getManagedHackathon).toHaveBeenCalledWith('hackathon', { id: 'organiser' })
   expect(listSubmissions).toHaveBeenCalledWith('hackathon', 'demo', { track: 'none', sponsor: 'p' })
@@ -17,4 +21,6 @@ it('exports the filtered rows and neutralises formula-like sponsor and project n
   expect(body).toContain('"Sponsor prizes"')
   expect(body).toContain(`"'=Formula: Prize"`)
   expect(body).toContain(`"'=Project"`)
+  expect(body).toContain('"Corrected builder","builder@example.test"')
+  expect(body).not.toContain('reader@example.test')
 })

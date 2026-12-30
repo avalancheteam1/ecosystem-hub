@@ -16,6 +16,8 @@ import { assertManage } from './manage'
 import { judgingOpen, prizePlaces } from './rules'
 import { enteredPrize } from './sponsor-prizes'
 import { lockStageScores } from './score-scale-store'
+import { submittedRosterEmails } from './queries'
+import type { SubmittedMember } from './submission-team'
 
 const id = z.string().min(1)
 const siteUrl = () => process.env.NEXT_PUBLIC_SITE_URL || 'https://hub.team1.network'
@@ -167,32 +169,42 @@ export const setAdvanced = action({ schema: z.object({ hackathonId: id, stageId:
   }
   // Only entries of THIS stage with an active submission; newly advanced ones only (no repeat mails).
   const scope = { id: { in: entryIds }, stageId, submission: { status: 'active' } }
-  const toMail = advanced ? (await prisma.stageEntry.findMany({
+  const candidates = advanced ? await prisma.stageEntry.findMany({
     where: { ...scope, advancedAt: null },
-    select: { submission: { select: { project: { select: { members: { select: { user: { select: { email: true } } } }, currentVersion: { select: { name: true } } } } } } },
-  })).flatMap(({ submission: { project } }) => project.members.map((m) => ({ to: m.user.email, project: project.currentVersion?.name ?? 'Your project' }))) : []
-  const emailed = await willEmail('stage-advanced', toMail.map((m) => m.to), emailsConfirmed)
+    select: { id: true, teamSnapshot: true, projectVersion: { select: { name: true } } },
+  }) : []
+  const emails = await submittedRosterEmails(candidates.map((entry) => entry.teamSnapshot as SubmittedMember[]))
+  const toMail = candidates.flatMap((entry) => {
+    const recipients = new Set((entry.teamSnapshot as SubmittedMember[]).map(({ userId }) => emails.get(userId)).filter((email) => email !== undefined))
+    return [...recipients].map((to) => ({ entryId: entry.id, to, project: entry.projectVersion.name }))
+  })
+  const shouldEmail = await willEmail('stage-advanced', toMail.map((m) => m.to), emailsConfirmed)
   // Only entries whose state changes get an activity row: newly advanced, or an advance taken back.
   const changes = advanced ? { ...scope, advancedAt: null } : { ...scope, advancedAt: { not: null } }
   const r = await prisma.$transaction(async (tx) => {
-    const changing = await tx.stageEntry.findMany({ where: changes, select: { projectVersionId: true, submission: { select: { projectId: true } } } })
-    const res = await tx.stageEntry.updateMany({ where: changes, data: advanced ? { advancedAt: new Date(), advancedById: user.id } : { advancedAt: null, advancedById: null } })
+    const changed = await tx.stageEntry.updateManyAndReturn({
+      where: changes,
+      data: advanced ? { advancedAt: new Date(), advancedById: user.id } : { advancedAt: null, advancedById: null },
+      select: { id: true, projectVersionId: true, submission: { select: { projectId: true } } },
+    })
     const targetName = hackathonTargetName(h.event.name, stage.name, stage.hackathon.stages.length)
-    await recordProjectActivity(tx, changing.map((e) => ({
+    await recordProjectActivity(tx, changed.map((e) => ({
       projectId: e.submission.projectId, versionId: e.projectVersionId, program: 'hackathon' as const, targetId: hackathonId, targetName, event: advanced ? 'advanced' as const : 'unadvanced' as const, actorId: user.id,
     })))
-    return res
+    return changed
   })
   await recordAudit({ actorId: user.id, action: advanced ? 'hackathon.entry.advance' : 'hackathon.entry.unadvance', entityType: 'HackathonStage', entityId: stageId, after: { entryIds } })
-  if (emailed) {
+  const changedIds = new Set(r.map((entry) => entry.id))
+  const recipients = shouldEmail ? toMail.filter(({ entryId }) => changedIds.has(entryId)) : []
+  if (recipients.length) {
     // After the response: the organiser doesn't wait on SMTP, errors are only logged.
-    after(() => Promise.allSettled(toMail.map(({ to, project }) =>
+    after(() => Promise.allSettled(recipients.map(({ to, project }) =>
       sendMail('stage-advanced', to, { project, stage: next.name, event: h.event.name, url: `${siteUrl()}/events/${h.event.slug}` }, { confirmed: true }).catch(() => {}), // logged by sendMail
     )))
   }
   revalidatePath(`/manage/hackathons/${hackathonId}`, 'layout')
   revalidatePath(`/events/${h.event.slug}`, 'layout')
-  return { count: r.count, emailed }
+  return { count: r.length, emailed: recipients.length > 0 }
 })
 
 export const setSubmissionStatus = action({ schema: z.object({ hackathonId: id, submissionId: id, status: z.enum(['active', 'disqualified']) }), permission: 'user' }, async ({ hackathonId, submissionId, status }, user) => {

@@ -2,6 +2,7 @@
 // (profile form, its zod schema, admin pages). DB side: src/lib/organizations.ts.
 
 /** Organization.type - persisted, only add. Same ids as the member-portal CRM (for a later join). */
+// Only these shared organization types belong in Campus.
 export const ORG_TYPES = ['university', 'blockchain_club'] as const
 export type OrgType = (typeof ORG_TYPES)[number]
 

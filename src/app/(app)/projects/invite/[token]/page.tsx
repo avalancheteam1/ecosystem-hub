@@ -1,4 +1,3 @@
-import crypto from 'node:crypto'
 import type { Metadata } from 'next'
 import { prisma } from '@/lib/db'
 import { requireUser } from '@/lib/guards'
@@ -8,6 +7,7 @@ import { countryName, flagEmoji } from '@/lib/countries'
 import { PROJECT_MATURITY, type ProjectMaturity } from '@/lib/project-maturity'
 import { initials } from '@/lib/utils'
 import { AcceptInvite } from '../../_components/accept-invite'
+import { hashInviteToken } from '../../_lib/invites'
 
 export const metadata: Metadata = { title: 'Team invite', robots: { index: false } }
 
@@ -17,7 +17,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   const user = await requireUser()
   const { token } = await params
   const inviteP = prisma.projectInvite.findUnique({
-    where: { tokenHash: crypto.createHash('sha256').update(token).digest('hex') },
+    where: { tokenHash: hashInviteToken(token) },
     include: {
       project: {
         include: {

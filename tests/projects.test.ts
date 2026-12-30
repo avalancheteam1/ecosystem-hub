@@ -2,6 +2,7 @@ import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { ASSIGNABLE_ROLES, byActivity, canEditProject, canManageTeam, fieldsOf, hackathonSlugFromReturn, milestoneDeliveryError, milestoneDoneAt, missingForSubmission, projectNudge, versionChanged } from '@/app/(app)/projects/_lib/rules'
 import { milestoneSchema, projectFieldsSchema, type ProjectFieldsInput } from '@/app/(app)/projects/_lib/schemas'
+import { createOrganizationSchema, inviteTeammateSchema, organizationInviteToken } from '@/app/(app)/projects/organizations/_lib/schemas'
 
 const base: ProjectFieldsInput = {
   name: 'Snowpay', shortDescription: 'Pay with AVAX in one tap', fullDescription: 'A wallet-less checkout.', techDescription: 'Next.js + Solidity',
@@ -9,6 +10,17 @@ const base: ProjectFieldsInput = {
   videoUrl: '', logoUrl: null, coverUrl: null, screenshots: [], deployedAddresses: [], websiteUrl: null, websites: [], socials: [],
 }
 const parse = (o: Partial<ProjectFieldsInput>) => projectFieldsSchema.safeParse({ ...base, ...o })
+
+test('project organization input trims the name and normalizes invitations to the verified email', () => {
+  const projectId = 'cproject0123456789abcdef'
+  assert.equal(createOrganizationSchema.parse({ projectId, name: '  TraceKit Labs ' }).name, 'TraceKit Labs')
+  for (const name of ['', ' ', 'TraceKit\nLabs', 'X'.repeat(101)]) {
+    assert.equal(createOrganizationSchema.safeParse({ projectId, name }).success, false)
+  }
+  assert.equal(inviteTeammateSchema.parse({ organizationId: projectId, email: '  Mika@Example.com ' }).email, 'mika@example.com')
+  assert.equal(organizationInviteToken.safeParse('A'.repeat(43)).success, true)
+  assert.equal(organizationInviteToken.safeParse('A'.repeat(42) + '/').success, false)
+})
 
 test('trims, normalises links like builders-hub, dedupes tech stack', () => {
   const p = projectFieldsSchema.parse({ ...base, name: '  Snowpay ', githubRepos: ['github.com/x/snowpay'], techStack: ['Solidity', ' solidity', ''] })

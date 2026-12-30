@@ -1,6 +1,7 @@
 'use server'
 
 import crypto from 'node:crypto'
+import type { Prisma } from '@prisma/client'
 import { revalidatePath } from 'next/cache'
 import { after } from 'next/server'
 import { z } from 'zod'
@@ -13,18 +14,15 @@ import { rateLimit } from '@/lib/rate-limit'
 import { shortId, slugify, withSuffix } from '@/lib/slug'
 import { isOwnUpload } from '@/lib/storage'
 import { IMAGE_KINDS } from '@/lib/image-kinds'
+import { hashInviteToken, INVITE_DAYS, INVITES_PER_HOUR, MAX_OPEN_INVITES, openInvite } from './invites'
+import { closeOrganizationInvites, lockProject } from './organization-access'
 import { ASSIGNABLE_ROLES, canEditProject, canManageTeam, fieldsOf, MAX_MILESTONES, milestoneDeliveryError, milestoneDoneAt, planSave, TEAM_ROLES, versionChanged } from './rules'
 import { milestoneSchema, milestoneUpdateSchema, projectFieldsSchema, type ProjectFields } from './schemas'
 
 const siteUrl = () => process.env.NEXT_PUBLIC_SITE_URL || 'https://hub.team1.network'
-const INVITE_DAYS = 14
-// Invites mail any address from our domain - caps keep that from becoming a spam/phishing relay.
-const MAX_OPEN_INVITES = 20
-const INVITES_PER_HOUR = 20
-const hashToken = (t: string) => crypto.createHash('sha256').update(t).digest('hex')
 
-async function membership(projectId: string, userId: string) {
-  const m = await prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId } }, select: { role: true } })
+async function membership(projectId: string, userId: string, db: Prisma.TransactionClient = prisma) {
+  const m = await db.projectMember.findUnique({ where: { projectId_userId: { projectId, userId } }, select: { role: true } })
   if (!m) throw new ForbiddenError('You are not on this project')
   return m
 }
@@ -35,22 +33,22 @@ async function requireWriter(projectId: string, userId: string) {
   return m
 }
 
-async function requireOwner(projectId: string, userId: string) {
-  const m = await membership(projectId, userId)
+async function requireOwner(projectId: string, userId: string, db: Prisma.TransactionClient = prisma) {
+  const m = await membership(projectId, userId, db)
   if (!canManageTeam(m.role)) throw new ForbiddenError('Only the owner can manage the team')
   return m
 }
 
 /** A submitted team can't grow past its hackathon's limit, and (unless allowed) nobody may end up on two submissions of one hackathon. */
-async function assertCanJoinTeam(projectId: string, userId: string) {
-  const running = await prisma.submission.findMany({
+async function assertCanJoinTeam(projectId: string, userId: string, db: Prisma.TransactionClient = prisma) {
+  const running = await db.submission.findMany({
     where: { projectId, status: 'active', hackathon: { stages: { some: { judgingClosedAt: null } } } },
     include: { hackathon: { select: { id: true, teamSizeMax: true, allowMultipleSubmissions: true, event: { select: { name: true } } } }, project: { select: { _count: { select: { members: { where: { role: { in: TEAM_ROLES } } } } } } } },
   })
   for (const s of running) {
     if (s.hackathon.teamSizeMax != null && s.project._count.members + 1 > s.hackathon.teamSizeMax) throw new ActionError(`This team is at the ${s.hackathon.event.name} size limit (${s.hackathon.teamSizeMax})`)
     if (s.hackathon.allowMultipleSubmissions) continue
-    const other = await prisma.submission.findFirst({ where: { hackathonId: s.hackathon.id, status: 'active', projectId: { not: projectId }, project: { members: { some: { userId, role: { in: TEAM_ROLES } } } } } })
+    const other = await db.submission.findFirst({ where: { hackathonId: s.hackathon.id, status: 'active', projectId: { not: projectId }, project: { members: { some: { userId, role: { in: TEAM_ROLES } } } } } })
     if (other) throw new ActionError(`Already on another team in ${s.hackathon.event.name}`)
   }
 }
@@ -200,8 +198,8 @@ export const inviteMember = action(
     await requireOwner(projectId, user.id)
     const project = await prisma.project.findUnique({ where: { id: projectId }, include: { currentVersion: { select: { name: true } } } })
     if (!project || project.archivedAt) throw new ActionError('Project not found')
-    const already = await prisma.projectMember.findFirst({ where: { projectId, user: { email } } })
-    if (already) throw new ActionError('That person is already on the team') // never re-invite (no downgrades)
+    const already = await prisma.projectMember.findFirst({ where: { projectId, user: { email } }, select: { role: true, organizationReader: true } })
+    if (already && !(already.role === 'reader' && already.organizationReader)) throw new ActionError('That person is already on the team')
     const open = await prisma.projectInvite.count({ where: { projectId, email: { not: email }, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } } })
     if (open >= MAX_OPEN_INVITES) throw new ActionError(`A project can have at most ${MAX_OPEN_INVITES} open invites - revoke some first`)
     const emailed = await willEmail('project-invite', [email], emailsConfirmed)
@@ -209,7 +207,7 @@ export const inviteMember = action(
     const token = crypto.randomBytes(32).toString('base64url')
     const [, invite] = await prisma.$transaction([
       prisma.projectInvite.updateMany({ where: { projectId, email, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() } }),
-      prisma.projectInvite.create({ data: { projectId, email, role, tokenHash: hashToken(token), invitedById: user.id, expiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000) } }),
+      prisma.projectInvite.create({ data: { projectId, email, role, tokenHash: hashInviteToken(token), invitedById: user.id, expiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000) } }),
     ])
     const name = project.currentVersion?.name ?? 'a project'
     // After the response: errors are only logged, the owner doesn't wait on SMTP.
@@ -231,7 +229,7 @@ export const revokeInvite = action({ schema: z.object({ inviteId: z.string().min
 })
 
 export const acceptInvite = action({ schema: z.object({ token: z.string().min(20).max(100) }), permission: 'user' }, async ({ token }, user) =>
-  joinViaInvite(await prisma.projectInvite.findUnique({ where: { tokenHash: hashToken(token) }, include: { project: { select: { slug: true, archivedAt: true } } } }), user),
+  joinViaInvite(await prisma.projectInvite.findUnique({ where: { tokenHash: hashInviteToken(token) }, include: { project: { select: { slug: true, archivedAt: true } } } }), user),
 )
 
 /** In-app accept (dashboard, projects list): the verified-email check below is what the emailed token proves too. */
@@ -248,69 +246,124 @@ async function joinViaInvite(invite: InviteRow | null, user: { id: string }) {
   if (invite.expiresAt < new Date()) throw new ActionError('This invite has expired - ask the team for a new one')
   const me = await prisma.user.findUnique({ where: { id: user.id }, select: { email: true, emailVerified: true } })
   if (!me?.emailVerified || me.email.toLowerCase() !== invite.email) {
-    throw new ActionError(`This invite is for ${invite.email}. Sign in with that email to accept it.`)
+    throw new ForbiddenError('Sign in with the verified email that received the project invitation')
   }
-  if (canEditProject(invite.role)) await assertCanJoinTeam(invite.projectId, user.id) // readers aren't on the hackathon team
-  await prisma.$transaction([
-    prisma.projectMember.upsert({
-      where: { projectId_userId: { projectId: invite.projectId, userId: user.id } },
-      create: { projectId: invite.projectId, userId: user.id, role: invite.role },
-      update: {}, // already a member: keep their role
-    }),
-    prisma.projectInvite.update({ where: { id: invite.id }, data: { acceptedAt: new Date() } }),
-  ])
-  await recordAudit({ actorId: user.id, action: 'project.member.join', entityType: 'Project', entityId: invite.projectId, after: { role: invite.role } })
+  const projectId = invite.projectId
+  const result = await prisma.$transaction(async (tx) => {
+    const project = await lockProject(tx, projectId)
+    if (!project || project.archivedAt) throw new ActionError('This invite is no longer valid')
+    const now = new Date()
+    const claimed = await tx.projectInvite.updateMany({ where: { id: invite.id, ...openInvite(now) }, data: { acceptedAt: now } })
+    if (!claimed.count) throw new ActionError('This invite is no longer valid')
+    const member = await tx.projectMember.findUnique({ where: { projectId_userId: { projectId, userId: user.id } }, select: { id: true, role: true, organizationReader: true } })
+    const replaceOrganizationAccess = member?.role === 'reader' && member.organizationReader
+    if ((!member || replaceOrganizationAccess) && canEditProject(invite.role)) await assertCanJoinTeam(projectId, user.id, tx)
+    if (replaceOrganizationAccess) {
+      await tx.projectMember.update({ where: { id: member.id }, data: { role: invite.role, organizationReader: false } })
+    }
+    if (!member) await tx.projectMember.create({ data: { projectId, userId: user.id, role: invite.role } })
+    return { slug: project.slug, role: !member || replaceOrganizationAccess ? invite.role : member.role, added: !member, replacedOrganizationAccess: replaceOrganizationAccess }
+  })
+  if (result.added || result.replacedOrganizationAccess) {
+    await recordAudit({
+      actorId: user.id, action: result.added ? 'project.member.join' : 'project.member.role', entityType: 'Project', entityId: projectId,
+      before: result.replacedOrganizationAccess ? { userId: user.id, role: 'reader', organizationReader: true } : undefined,
+      after: { userId: user.id, role: result.role, organizationReader: false },
+    })
+  }
   revalidatePath('/projects', 'layout')
   revalidatePath('/dashboard')
-  return { slug: invite.project.slug }
+  return { slug: result.slug, role: result.role }
 }
 
 export const removeMember = action(
   { schema: z.object({ projectId: z.string().min(1), userId: z.string().min(1) }), permission: 'user' },
   async ({ projectId, userId }, user) => {
-    const me = await membership(projectId, user.id)
     const leaving = userId === user.id
-    if (!leaving && !canManageTeam(me.role)) throw new ForbiddenError('Only the owner can remove team members')
-    const target = await prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId } } })
-    if (!target) throw new ActionError('Not on this team')
-    if (target.role === 'owner') throw new ActionError(leaving ? 'Transfer ownership before you leave' : 'The owner cannot be removed')
-    await prisma.projectMember.delete({ where: { id: target.id } })
+    await prisma.$transaction(async (tx) => {
+      await lockProject(tx, projectId)
+      const me = await membership(projectId, user.id, tx)
+      if (!leaving && !canManageTeam(me.role)) throw new ForbiddenError('Only the owner can remove team members')
+      const target = await tx.projectMember.findUnique({ where: { projectId_userId: { projectId, userId } } })
+      if (!target) throw new ActionError('Not on this team')
+      if (target.role === 'owner') throw new ActionError(leaving ? 'Transfer ownership before you leave' : 'The owner cannot be removed')
+      await tx.projectMember.delete({ where: { id: target.id } })
+      const organization = await tx.projectOrganization.findUnique({ where: { projectId }, select: { id: true } })
+      if (organization) await closeOrganizationInvites(tx, organization.id, userId)
+    })
     await recordAudit({ actorId: user.id, action: leaving ? 'project.member.leave' : 'project.member.remove', entityType: 'Project', entityId: projectId, before: { userId } })
     revalidatePath('/projects', 'layout')
+    revalidatePath('/dashboard')
     return null
   },
 )
 
 export const transferOwnership = action(
-  { schema: z.object({ projectId: z.string().min(1), userId: z.string().min(1) }), permission: 'user' },
-  async ({ projectId, userId }, user) => {
-    await requireOwner(projectId, user.id)
-    const target = await membership(projectId, userId).catch(() => {
-      throw new ActionError('The new owner must be on the team')
+  { schema: z.object({ projectId: z.string().min(1), userId: z.string().min(1), transferOrganization: z.boolean().default(false) }), permission: 'user' },
+  async ({ projectId, userId, transferOrganization }, user) => {
+    if (userId === user.id) throw new ActionError('Choose another teammate')
+    const organization = await prisma.$transaction(async (tx) => {
+      const project = await lockProject(tx, projectId)
+      if (!project || project.archivedAt || project.ownerId !== user.id) throw new ForbiddenError('Only the owner of an active project can transfer it')
+      const target = await membership(projectId, userId, tx).catch(() => { throw new ActionError('The new owner must be on the team') })
+      if (target.role === 'reader') await assertCanJoinTeam(projectId, userId, tx)
+      const linked = await tx.projectOrganization.findUnique({
+        where: { projectId }, select: { id: true, members: { where: { userId: user.id, role: 'admin' }, select: { userId: true } } },
+      })
+      if (transferOrganization && !linked?.members.length) throw new ForbiddenError('Only the organization admin can transfer organization administration')
+      if (linked) {
+        await closeOrganizationInvites(tx, linked.id)
+        await tx.projectOrganization.update({ where: { id: linked.id }, data: { invitesPaused: !transferOrganization } })
+        if (transferOrganization) {
+          await tx.projectOrganizationMember.update({ where: { organizationId_userId: { organizationId: linked.id, userId: user.id } }, data: { role: 'member' } })
+          await tx.projectOrganizationMember.upsert({
+            where: { organizationId_userId: { organizationId: linked.id, userId } },
+            create: { organizationId: linked.id, userId, role: 'admin' }, update: { role: 'admin' },
+          })
+        }
+      }
+      await tx.projectMember.update({ where: { projectId_userId: { projectId, userId: user.id } }, data: { role: 'writer' } })
+      await tx.projectMember.update({ where: { projectId_userId: { projectId, userId } }, data: { role: 'owner', organizationReader: false } })
+      await tx.project.update({ where: { id: projectId }, data: { ownerId: userId } })
+      return linked
     })
-    if (target.role === 'reader') await assertCanJoinTeam(projectId, userId)
-    await prisma.$transaction([
-      prisma.projectMember.update({ where: { projectId_userId: { projectId, userId: user.id } }, data: { role: 'writer' } }),
-      prisma.projectMember.update({ where: { projectId_userId: { projectId, userId } }, data: { role: 'owner' } }),
-      prisma.project.update({ where: { id: projectId }, data: { ownerId: userId } }),
-    ])
     await recordAudit({ actorId: user.id, action: 'project.owner.transfer', entityType: 'Project', entityId: projectId, before: { ownerId: user.id }, after: { ownerId: userId } })
+    if (organization) await recordAudit({ actorId: user.id, action: transferOrganization ? 'project_organization.admin.transfer' : 'project_organization.invites.pause', entityType: 'ProjectOrganization', entityId: organization.id, after: { invitesPaused: !transferOrganization, ...(transferOrganization ? { adminId: userId } : {}) } })
     revalidatePath('/projects', 'layout')
+    revalidatePath('/dashboard')
     return null
   },
 )
 
+export const enableOrganizationInvites = action({ schema: z.object({ projectId: z.string().min(1) }), permission: 'user' }, async ({ projectId }, user) => {
+  const organizationId = await prisma.$transaction(async (tx) => {
+    const project = await lockProject(tx, projectId)
+    if (!project || project.archivedAt || project.ownerId !== user.id) throw new ForbiddenError('Only the project owner can enable linked organization invitations')
+    const organization = await tx.projectOrganization.findUnique({ where: { projectId }, select: { id: true, invitesPaused: true } })
+    if (!organization?.invitesPaused) return null
+    await tx.projectOrganization.update({ where: { id: organization.id }, data: { invitesPaused: false } })
+    return organization.id
+  })
+  if (organizationId) await recordAudit({ actorId: user.id, action: 'project_organization.invites.enable', entityType: 'ProjectOrganization', entityId: organizationId, before: { invitesPaused: true }, after: { invitesPaused: false } })
+  revalidatePath('/projects', 'layout')
+})
+
 export const setMemberRole = action(
   { schema: z.object({ projectId: z.string().min(1), userId: z.string().min(1), role: z.enum(ASSIGNABLE_ROLES) }), permission: 'user' },
   async ({ projectId, userId, role }, user) => {
-    await requireOwner(projectId, user.id)
-    const target = await prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId } } })
-    if (!target) throw new ActionError('Not on this team')
-    if (target.role === 'owner') throw new ActionError('Transfer ownership to change the owner')
-    if (target.role === role) return null
-    if (target.role === 'reader') await assertCanJoinTeam(projectId, userId) // joins the hackathon team
-    await prisma.projectMember.update({ where: { id: target.id }, data: { role } })
-    await recordAudit({ actorId: user.id, action: 'project.member.role', entityType: 'Project', entityId: projectId, before: { userId, role: target.role }, after: { userId, role } })
+    const target = await prisma.$transaction(async (tx) => {
+      await lockProject(tx, projectId)
+      await requireOwner(projectId, user.id, tx)
+      const member = await tx.projectMember.findUnique({ where: { projectId_userId: { projectId, userId } } })
+      if (!member) throw new ActionError('Not on this team')
+      if (member.role === 'owner') throw new ActionError('Transfer ownership to change the owner')
+      if (member.role === role && !member.organizationReader) return null
+      if (member.role === 'reader' && canEditProject(role)) await assertCanJoinTeam(projectId, userId, tx)
+      await tx.projectMember.update({ where: { id: member.id }, data: { role, organizationReader: false } })
+      return member
+    })
+    if (!target) return null
+    await recordAudit({ actorId: user.id, action: 'project.member.role', entityType: 'Project', entityId: projectId, before: { userId, role: target.role, organizationReader: target.organizationReader }, after: { userId, role, organizationReader: false } })
     revalidatePath('/projects', 'layout')
     return null
   },
@@ -318,15 +371,21 @@ export const setMemberRole = action(
 
 /** Owner-only soft delete: sets archivedAt, which hides the project everywhere. Sealed versions and past submissions stay intact. */
 export const deleteProject = action({ schema: z.object({ projectId: z.string().min(1) }), permission: 'user' }, async ({ projectId }, user) => {
-  const m = await membership(projectId, user.id)
-  if (!canManageTeam(m.role)) throw new ForbiddenError('Only the owner can delete the project')
-  const running = await prisma.submission.count({ where: { projectId, status: 'active', hackathon: { resultsPublishedAt: null, prizes: { none: { publishedAt: { not: null } } } } } })
-  if (running) throw new ActionError('This project is in a running hackathon - withdraw the submission first')
-  if (await hasOpenGrant(prisma, projectId)) throw new ActionError('This project has an open Mini Grant application - it can’t be deleted while the grant is in review or approved')
-  const r = await prisma.project.updateMany({ where: { id: projectId, archivedAt: null }, data: { archivedAt: new Date() } })
-  if (!r.count) throw new ActionError('Project not found')
-  await prisma.projectInvite.updateMany({ where: { projectId, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() } })
+  const organization = await prisma.$transaction(async (tx) => {
+    const project = await lockProject(tx, projectId)
+    if (!project || project.ownerId !== user.id) throw new ForbiddenError('Only the owner can delete the project')
+    if (project.archivedAt) throw new ActionError('Project not found')
+    const running = await tx.submission.count({ where: { projectId, status: 'active', hackathon: { resultsPublishedAt: null, prizes: { none: { publishedAt: { not: null } } } } } })
+    if (running) throw new ActionError('This project is in a running hackathon - withdraw the submission first')
+    if (await hasOpenGrant(tx, projectId)) throw new ActionError('This project has an open Mini Grant application - it can’t be deleted while the grant is in review or approved')
+    await tx.project.update({ where: { id: projectId }, data: { archivedAt: new Date() } })
+    await tx.projectInvite.updateMany({ where: { projectId, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() } })
+    const linked = await tx.projectOrganization.findUnique({ where: { projectId }, select: { id: true } })
+    if (linked) await closeOrganizationInvites(tx, linked.id)
+    return linked
+  })
   await recordAudit({ actorId: user.id, action: 'project.delete', entityType: 'Project', entityId: projectId, before: { archivedAt: null }, after: { archivedAt: true } })
+  if (organization) await recordAudit({ actorId: user.id, action: 'project_organization.project.archive', entityType: 'ProjectOrganization', entityId: organization.id, after: { projectId } })
   revalidatePath('/projects', 'layout')
   revalidatePath('/dashboard')
   return null

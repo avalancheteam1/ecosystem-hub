@@ -15,6 +15,7 @@ model Project {
   versions    ProjectVersion[] @relation("ProjectVersions")
   members     ProjectMember[]
   invites     ProjectInvite[]
+  organization ProjectOrganization?
   submissions Submission[]
   hackathonDrafts HackathonSharedDraft[]
   milestones  ProjectMilestone[]
@@ -89,6 +90,8 @@ model ProjectMember {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// PROJECT_ROLES in projects/_lib/rules.ts: owner | writer | reader
   role      String   @default("writer")
+  /// True while the Reader role comes solely from the linked organization's invitation.
+  organizationReader Boolean @default(false)
   createdAt DateTime @default(now())
 
   @@unique([projectId, userId])
@@ -115,6 +118,53 @@ model ProjectInvite {
   @@index([projectId])
   @@index([email])
   @@map("project_invites")
+}
+
+/// Project-specific settings for a private builder organization. Its ID is the Organization ID.
+model ProjectOrganization {
+  id           String       @id
+  organization Organization @relation(fields: [id], references: [id], onDelete: Restrict)
+  projectId String   @unique
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// A project-only handover pauses invitations until the incoming owner enables them.
+  invitesPaused Boolean @default(false)
+
+  members ProjectOrganizationMember[]
+  invites ProjectOrganizationInvite[]
+
+  @@map("project_organizations")
+}
+
+model ProjectOrganizationMember {
+  organizationId String
+  organization   ProjectOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// admin | member
+  role           String              @default("member")
+  createdAt      DateTime            @default(now())
+
+  @@id([organizationId, userId])
+  @@index([userId])
+  @@map("project_organization_members")
+}
+
+model ProjectOrganizationInvite {
+  id             String              @id @default(cuid())
+  organizationId String
+  organization   ProjectOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// lowercased
+  email          String
+  tokenHash      String              @unique
+  invitedById    String?
+  invitedBy      User?               @relation(fields: [invitedById], references: [id], onDelete: SetNull)
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime            @default(now())
+
+  @@index([organizationId])
+  @@map("project_organization_invites")
 }
 
 /// The project's roadmap - a live list edited in place by the team (not versioned).
