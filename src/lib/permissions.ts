@@ -25,6 +25,7 @@ import { referralPermissions } from '@/app/(app)/referrals/_lib/permissions'
 import { campusPermissions } from '@/app/(app)/campus/_lib/permissions'
 import { grantPermissions } from '@/app/(site)/grants/_lib/permissions'
 import { toolingPermissions } from '@/app/(site)/tooling/_lib/permissions'
+import { projectPermissions } from '@/app/(app)/projects/_lib/permissions'
 
 const corePermissions = {
   'users.view': { group: 'users', label: 'View the user list', sensitive: "Sees every user's email address" },
@@ -37,6 +38,7 @@ export const PERMISSIONS = {
   ...campusPermissions,
   ...toolingPermissions,
   ...grantPermissions,
+  ...projectPermissions,
 } as const satisfies Record<string, PermissionDef>
 
 export type Permission = keyof typeof PERMISSIONS

@@ -167,7 +167,7 @@ export function DataTable({ id, columns, rows, empty = 'Nothing here yet.', sort
       {selection && selected.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm">
           <span className="text-fg-heading tabular-nums">{selected.length} selected</span>
-          <button type="button" onClick={clear} className="min-h-8 rounded px-1 text-fg-muted hover:text-fg-heading">Clear</button>
+          <button type="button" onClick={clear} className="min-h-11 min-w-11 rounded px-1 text-fg-muted hover:text-fg-heading">Clear</button>
           <div className="flex flex-wrap gap-2 sm:ml-auto">{selection.actions(selected, clear)}</div>
         </div>
       )}
@@ -194,7 +194,7 @@ export function DataTable({ id, columns, rows, empty = 'Nothing here yet.', sort
                     {active ? <SortIcon className="size-3.5 text-brand" aria-hidden /> : c.sortable && <ChevronDown className="size-3.5 opacity-0 transition-opacity group-hover/sort:opacity-60" aria-hidden />}
                   </>
                 )
-                const sortClass = 'group/sort -mx-1 inline-flex min-h-8 items-center gap-1 rounded px-1 hover:text-fg-heading'
+                const sortClass = 'group/sort -mx-1 inline-flex min-h-11 min-w-11 items-center gap-1 rounded px-1 hover:text-fg-heading'
                 return (
                   <th
                     key={c.key}
@@ -215,16 +215,17 @@ export function DataTable({ id, columns, rows, empty = 'Nothing here yet.', sort
                   </th>
                 )
               })}
-              <th className="sticky right-0 w-11 px-1 text-right">
+              <th className="sticky right-0 w-11 text-right">
                 {hideable.length > 0 && (
                   <DropdownMenu>
-                    <DropdownMenuTrigger aria-label="Table columns" title="Show, hide or reset columns" className="inline-grid size-8 place-items-center rounded-lg text-fg-faint transition-colors hover:bg-surface-hover hover:text-fg-heading">
+                    <DropdownMenuTrigger aria-label="Table columns" title="Show, hide or reset columns" className="inline-grid size-11 place-items-center rounded-lg text-fg-faint transition-colors hover:bg-surface-hover hover:text-fg-heading">
                       <Columns3 className="size-4" aria-hidden />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="min-w-48">
                       {hideable.map((c) => (
                         <DropdownMenuCheckboxItem
                           key={c.key}
+                          className="min-h-11"
                           checked={isShown(c)}
                           // Keep at least one hideable column.
                           disabled={isShown(c) && hideable.filter(isShown).length <= 1}
@@ -235,7 +236,7 @@ export function DataTable({ id, columns, rows, empty = 'Nothing here yet.', sort
                         </DropdownMenuCheckboxItem>
                       ))}
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem disabled={!layout.widths && !layout.visible} onSelect={() => write(storageKey, {})}>Reset columns</DropdownMenuItem>
+                      <DropdownMenuItem className="min-h-11" disabled={!layout.widths && !layout.visible} onSelect={() => write(storageKey, {})}>Reset columns</DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
                 )}
