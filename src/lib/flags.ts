@@ -16,6 +16,12 @@ export type FlagDef = {
 }
 
 export const FLAGS = {
+  hackathonAi: {
+    label: 'Hackathon AI review',
+    description: 'Screen the privacy-approved stage during judging. Turning this off pauses processing and hides evidence notes.',
+    default: false,
+    paths: [],
+  },
   grants: {
     label: 'Mini Grants',
     description: 'Native Mini Grants applications on /grants. When off, public navigation links to Avalanche Builder Hub.',

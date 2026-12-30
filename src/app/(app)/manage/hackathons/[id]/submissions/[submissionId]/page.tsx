@@ -1,4 +1,6 @@
 import { notFound } from 'next/navigation'
+import { AiReview } from '@/app/(site)/events/_components/hackathon/ai-review'
+import { readReviews } from '@/app/(site)/events/_lib/hackathons/ai-review'
 import { BackLink } from '@/components/back-link'
 import { getManagedHackathon, getRegistrations, listTeamCorrections } from '@/app/(site)/events/_lib/hackathons/queries'
 import { stageState } from '@/app/(site)/events/_lib/hackathons/rules'
@@ -30,6 +32,8 @@ export default async function SubmissionPage({ params, searchParams }: { params:
   const registrations = await getRegistrations(h.id, s.entries.flatMap((entry) => (entry.teamSnapshot as SubmittedMember[]).map((m) => m.userId)))
   const corrections = await listTeamCorrections(h.id, s.projectId)
   const canCorrectTeam = s.status === 'active'
+  const reviews = await readReviews(h.id, { submissionId })
+  const entry = reviews?.entries.get(submissionId)
   const now = new Date()
   return (
     <div className="space-y-8">
@@ -59,6 +63,8 @@ export default async function SubmissionPage({ params, searchParams }: { params:
                 <ProjectVersionView version={e.projectVersion} />
                 <div className="mt-8"><BuiltDuringEvent preexisting={e.preexistingIdea} text={e.builtDuringEvent} /></div>
                 <AnswerList fields={st.fields} answers={e.answers as Record<string, unknown>} />
+                {reviews && entry?.entryId === e.id && entry.version === e.projectVersion.number &&
+                  <AiReview hackathonId={h.id} reviews={reviews} entry={entry} />}
               </div>
               <aside>
                 <h3 className="mb-3 text-sm text-fg-muted">Reviews</h3>
