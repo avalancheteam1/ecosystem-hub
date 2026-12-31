@@ -14,7 +14,6 @@ import { fromParam, pageParam, withFrom } from '@/lib/params'
 import { can } from '@/lib/permissions'
 import { requirePermission } from '@/lib/guards'
 import { isFlagOn } from '@/lib/flag-store'
-import { approvedNoticeCopy } from '@/app/(site)/earn/_lib/result-notices'
 import { earnIntakeStatus } from '@/app/(site)/earn/_lib/intake-rules'
 import { EARN_PAGE_SIZE } from '@/app/(site)/earn/_lib/rules'
 import { getResultsForPublishing, listPrivateSelections } from '@/app/(site)/earn/_lib/workflow-queries'
@@ -49,7 +48,6 @@ export default async function ManageBountyPage({ params, searchParams }: { param
   const final = bounty.stages.at(-1)
   const canReview = can(user, 'earn.review')
   const selections = published && editable && final && canReview && can(user, 'earn.finalize') ? await listPrivateSelections(id, page) : null
-  const noticeCopyAvailable = published && editable && final ? approvedNoticeCopy() !== null : false
   return (
     <>
       <BackLink href={`/admin/earn${from}`}>Earn publishing</BackLink>
@@ -82,7 +80,7 @@ export default async function ManageBountyPage({ params, searchParams }: { param
             <div className="mb-4 space-y-1 text-sm text-fg-body">
               <p>{selections && `${selections.total} privately selected · `}{result.submitted} total entries</p>
               <p>{final?.approvalLimit == null ? 'Final-stage approval limit is unset.' : `Final-stage approval limit: ${final.approvalLimit}`}</p>
-              <p>{noticeCopyAvailable ? 'Approved result notices are configured.' : 'Result notices are unavailable until approved copy is available.'}</p>
+              <p>Result notices are unavailable until approved copy is available.</p>
             </div>
           )}
           <div className="flex flex-wrap gap-2">

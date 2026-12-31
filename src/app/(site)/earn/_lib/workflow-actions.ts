@@ -13,7 +13,6 @@ import { approvedDefaultBountyTerms, hasBountyTerms } from './bounty-terms'
 import { earnIntakeStatus } from './intake-rules'
 import { bountyIdSchema, bountyRevisionSchema, requiredNote, reviewSchema, revisionEvidenceSchema, submissionRefSchema } from './schemas'
 import { activeContinuationStatuses, newSubmissionError, ownerSubmissionStatus, revisionAllowed, reviewError, stageEvidenceError } from './stage-rules'
-import { approvedNoticeCopy, snapshotResultNotices, sendResultNotices } from './result-notices'
 import { lockBounty } from './write-lock'
 
 async function workflow(tx: Prisma.TransactionClient, bountyId: string) {
@@ -280,8 +279,7 @@ export const announceAwards = action({
   permission: 'superAdmin',
   schema: bountyRevisionSchema.extend({ note: z.string().trim().max(6000), closeNow: z.boolean().default(false) }),
 }, async ({ id, revision, note, closeNow }, user) => {
-  const copy = approvedNoticeCopy()
-  const notices = await prisma.$transaction(async (tx) => {
+  await prisma.$transaction(async (tx) => {
     const bounty = await workflow(tx, id)
     const final = bounty.stages.at(-1)
     if (!final || bounty.resultsAnnouncedAt || bounty.revision !== revision) throw new ActionError('The bounty changed or already has results. Reload before announcing.')
@@ -299,9 +297,7 @@ export const announceAwards = action({
       before: { resultsAnnouncedAt: null, revision: bounty.revision, awards: 0 },
       after: { resultsAnnouncedAt: now.toISOString(), revision: bounty.revision + 1, awards: winners.length },
     }, tx)
-    return copy ? snapshotResultNotices(tx, final.id) : []
   })
-  if (copy) await sendResultNotices(id, notices, copy)
   refreshWorkflow(id)
   revalidatePath('/earn')
   return { id }

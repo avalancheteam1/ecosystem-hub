@@ -43,4 +43,4 @@ Send to the email address on the contributor’s Hub account. For payouts that n
 ## Activation checklist
 
 - Put the approved Markdown and submit notice in `approvedDefaultBountyTerms()` with a stable version. Verify a native bounty with no additional terms can be published and accepts new submissions and eligible revisions. Older acceptances are not rewritten.
-- Put the approved email templates in `approvedNoticeCopy()`. Test both outcomes with a staging mail sink before enabling real delivery. Verify exactly one notice per eligible final-stage account and that a transport failure does not undo the announcement.
+- Register the approved templates in `EMAILS` and follow [the email confirmation flow](emails.md) before announcing results. Test both outcomes with a staging mail sink before enabling real delivery. Verify exactly one notice per eligible final-stage account and that a transport failure does not undo the announcement.
