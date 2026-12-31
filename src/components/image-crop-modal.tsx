@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import Cropper, { type Area } from 'react-easy-crop'
 import { toast } from 'sonner'
 import 'react-easy-crop/react-easy-crop.css'
@@ -56,8 +56,18 @@ type Props = {
 
 export function ImageCropModal(props: Props) {
   const { file, title, onClose } = props
-  const src = useMemo(() => (file ? URL.createObjectURL(file) : null), [file])
-  useEffect(() => () => { if (src) URL.revokeObjectURL(src) }, [src])
+  const [preview, setPreview] = useState<{ file: File; src: string } | null>(null)
+  useEffect(() => {
+    if (!file) return
+    const src = URL.createObjectURL(file)
+    // Let the effect own the URL so Strict Mode's cleanup cannot revoke a render-cached URL.
+    const frame = requestAnimationFrame(() => setPreview({ file, src }))
+    return () => {
+      cancelAnimationFrame(frame)
+      URL.revokeObjectURL(src)
+    }
+  }, [file])
+  const src = preview?.file === file ? preview.src : null
   return (
     <Dialog open={!!file} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-lg">
