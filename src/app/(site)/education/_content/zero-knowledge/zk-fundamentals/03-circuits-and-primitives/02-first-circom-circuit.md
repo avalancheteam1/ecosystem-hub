@@ -1,0 +1,391 @@
+**By the end of this lesson you will be able to:**
+
+- Compile a Circom circuit, generate a proof, and verify it with snarkjs
+- Write a range check with Num2Bits and explain why a comparator alone is insufficient
+- Recognise an under-constrained signal and a field-overflow bug in circuit code
+
+Now let's stop reading about circuits and compile one.
+
+In this lesson we'll run every stage of the Groth16 pipeline: writing a circuit, compiling it to R1CS, generating a trusted setup, producing a proof, and verifying it. The circuit proves that you know a secret whose Poseidon hash matches a public value, which is the primitive underneath commitments, nullifiers, and password-style authentication.
+
+Everything here runs locally and takes a few minutes.
+
+## Setup
+
+You need Node.js 20 or newer (22 LTS is the safe choice; 18 reached end of life in April 2025), and the Circom compiler, which is a Rust binary rather than an npm package.
+
+### 1. Install the Circom compiler
+
+The commands below are the whole installation on macOS and Linux - install Rust, then clone and build the compiler:
+
+```bash
+# 1. Rust, if you don't have it
+curl --proto '=https' --tlsv1.2 https://sh.rustup.rs -sSf | sh
+
+# 2. The circom compiler
+git clone https://github.com/iden3/circom.git
+cd circom
+cargo build --release
+cargo install --path circom
+```
+
+> **Note:** Circom's documentation site (`docs.circom.io`) is offline, and the old `iden3.github.io/circom` address still redirects to it, so both dead-end. Until it returns, the canonical reference is the markdown in the repository itself: [installation guide](https://github.com/iden3/circom/blob/master/mkdocs/docs/getting-started/installation.md) and [the `mkdocs/docs` folder](https://github.com/iden3/circom/tree/master/mkdocs/docs) for the rest of the language reference.
+
+Confirm it worked:
+
+```bash
+circom --version
+```
+
+### 2. Create the project
+
+```bash
+mkdir zk-hello && cd zk-hello
+npm init -y
+npm install circomlib snarkjs circomlibjs
+npm install --save-dev circom_tester mocha
+```
+
+`circomlib` provides the circuit templates, `snarkjs` runs the setup and proving, and `circomlibjs` computes Poseidon hashes in JavaScript so your inputs match what the circuit expects. `circom_tester` and `mocha` are only needed for the test suite in Module 4, but installing them now saves a trip back.
+
+## Circom Basics
+
+### Templates
+
+A **template** is Circom's unit of reuse, somewhere between a function and a class:
+
+```text
+template Multiplier() {
+    signal input a;
+    signal input b;
+    signal output c;
+
+    c <== a * b;
+}
+```
+
+### The three operators
+
+Memorize this table. Two of these three look interchangeable, and they aren't:
+
+| Operator | Assigns a value | Creates a constraint |
+|---|---|---|
+| `<==` | yes | yes |
+| `===` | no | yes |
+| `<--` | yes | **no** |
+
+`<==` is almost always what you want. `===` is for asserting a relationship between signals that already have values. `<--` assigns without constraining, and exists for the rare case where the value is computed one way and constrained another way.
+
+> **Warning:** `<--` without a matching `===` is the single most common serious bug in Circom, and it is silent. The circuit compiles, your tests pass, and a malicious prover substitutes any value they like for that signal and still produces a proof that verifies. Module 4 covers how to hunt for these.
+
+::quiz[5032]
+
+---
+
+## Writing the Circuit
+
+Create `circuit.circom`:
+
+```text
+pragma circom 2.2.0;
+
+include "circomlib/circuits/poseidon.circom";
+
+template HashPreimage() {
+    signal input secret;   // private: the preimage
+    signal input hash;     // public: the expected digest
+
+    component hasher = Poseidon(1);
+    hasher.inputs[0] <== secret;
+
+    hash === hasher.out;
+}
+
+component main {public [hash]} = HashPreimage();
+```
+
+Every line here is doing something:
+
+- `pragma` pins the compiler version, the same way a Solidity pragma does.
+- `include` pulls in the Poseidon template. Note the path is relative to a library directory, which you will pass with `-l` at compile time, instead of being hardcoded to `node_modules`.
+- `secret` is not listed in the `public` declaration, so it is witness.
+- `hash` is listed, so both prover and verifier know it.
+- `Poseidon(1)` instantiates a hasher for one input, and instantiating it generates every constraint of the Poseidon permutation behind the scenes.
+- `hasher.inputs[0] <== secret` feeds the secret in, assigning and constraining together.
+- `hash === hasher.out` is the actual claim: the public digest equals the hash of the private secret. We use `===` here instead of `<==` because both signals already have values and we only need the assertion.
+
+## Running the Pipeline
+
+### 1. Compile
+
+```bash
+circom circuit.circom --r1cs --wasm --sym -l node_modules -o build
+```
+
+You will see a summary like:
+
+```
+template instances: 71
+non-linear constraints: 213
+linear constraints: 1
+public inputs: 1
+private inputs: 1
+```
+
+> **Note:** Your exact counts depend on the circomlib and circom versions you installed, so treat these as approximate. The two numbers to sanity-check are the non-linear count, which should be a little over 200 for a single-input Poseidon, and the linear count, which should be 1 - that one is the `hash === hasher.out` assertion.
+
+Three artifacts land in `build/`:
+
+- `circuit.r1cs`, the constraint system, consumed by the setup and the prover
+- `circuit_js/circuit.wasm`, the witness generator
+- `circuit.sym`, a signal-name to wire-index map, used for debugging
+
+You can inspect the circuit at any time:
+
+```bash
+npx snarkjs r1cs info build/circuit.r1cs
+```
+
+### 2. Powers of Tau
+
+Phase 1 of the setup is circuit-independent. Public files exist for it, but you can also just run the three commands yourself, which is what we'll do - at this size it takes about twenty seconds and it makes the ceremony concrete instead of a download you take on faith:
+
+```bash
+# Start a fresh Powers of Tau for BN254, sized for 2^12 constraints
+npx snarkjs powersoftau new bn128 12 pot12_0000.ptau -v
+
+# Contribute entropy. In a real ceremony this is one participant of many.
+npx snarkjs powersoftau contribute pot12_0000.ptau pot12_0001.ptau \
+  --name="first contribution" -e="type some random text here"
+
+# Convert to the phase-2-ready form snarkjs needs
+npx snarkjs powersoftau prepare phase2 pot12_0001.ptau pot12_final.ptau -v
+```
+
+You'll end up with `pot12_final.ptau`, about 4.5 MB. The `12` means it supports circuits up to 2¹² = 4,096 constraints, ample for our ~213. Larger circuits need a higher power and the files grow fast - a 2²⁸ file is tens of gigabytes, which is the point at which downloading a published one stops being optional.
+
+> **Warning:** A single-contributor Powers of Tau is fine for learning and unacceptable for production. You just generated the toxic waste yourself and it's sitting in your shell history, so you could forge any proof against a key derived from it. Anything going to mainnet needs a ceremony with participants you can account for, as covered in the Groth16 lesson.
+
+> **Note:** Tutorials commonly tell you to `curl -O` a Hermez file from `storage.googleapis.com/zkevm/ptau/...`. Those URLs now return **403**, and because `curl -O` writes the response body whatever it is and exits 0, you get a 395-byte XML error document named `powersOfTau28_hez_final_12.ptau` and a baffling failure one step later. If you do download a ptau from anywhere, verify it before using it:
+>
+> ```bash
+> npx snarkjs powersoftau verify pot12_final.ptau
+> ```
+>
+> For files you didn't generate, that check is the difference between a trusted setup and a trusted guess. The current maintained source is the [Perpetual Powers of Tau](https://github.com/privacy-scaling-explorations/perpetualpowersoftau) repository.
+
+### 3. Circuit-specific setup
+
+Phase 2 binds the setup to this particular circuit:
+
+```bash
+npx snarkjs groth16 setup build/circuit.r1cs pot12_final.ptau circuit_0000.zkey
+
+npx snarkjs zkey contribute circuit_0000.zkey circuit_final.zkey \
+  --name="first contribution" -e="some random text"
+
+npx snarkjs zkey export verificationkey circuit_final.zkey verification_key.json
+```
+
+`circuit_final.zkey` holds the proving key. `verification_key.json` holds what a verifier needs.
+
+### 4. Generate the input
+
+The order of operations matters here. The circuit will only accept a `hash` that genuinely is the Poseidon hash of `secret`, so compute it first instead of guessing.
+
+Create `make-input.js`:
+
+```javascript
+const { buildPoseidon } = require("circomlibjs");
+const fs = require("fs");
+
+async function main() {
+    const poseidon = await buildPoseidon();
+    const secret = 12345n;
+    const hash = poseidon.F.toString(poseidon([secret]));
+
+    fs.writeFileSync(
+        "input.json",
+        JSON.stringify({ secret: secret.toString(), hash }, null, 2)
+    );
+    console.log("wrote input.json with hash", hash);
+}
+
+main();
+```
+
+```bash
+node make-input.js
+```
+
+That writes an `input.json` whose two fields are consistent by construction:
+
+```json
+{
+  "secret": "12345",
+  "hash": "..."
+}
+```
+
+### 5. Generate the witness and the proof
+
+```bash
+node build/circuit_js/generate_witness.js \
+  build/circuit_js/circuit.wasm input.json witness.wtns
+
+npx snarkjs groth16 prove circuit_final.zkey witness.wtns proof.json public.json
+```
+
+The witness generator runs the circuit on your inputs and records every wire value. If the inputs don't satisfy the constraints, it fails here instead of producing a bad proof.
+
+You now have `proof.json` (the three curve points) and `public.json` (the public signals, in this case just the hash).
+
+### 6. Verify
+
+```bash
+npx snarkjs groth16 verify verification_key.json public.json proof.json
+```
+
+```
+[INFO]  snarkJS: OK!
+```
+
+That line means the pairing equation held. The verifier checked that someone knew a preimage for that hash, and learned nothing about what it was.
+
+::quiz[5033]
+
+---
+
+## Confirming the Circuit Rejects Bad Input
+
+Verification passing is only half the test. Let's confirm the circuit actually rejects a false claim.
+
+Edit `input.json` by hand, change `secret` to `99999`, leave `hash` alone, and try again:
+
+```bash
+node build/circuit_js/generate_witness.js \
+  build/circuit_js/circuit.wasm input.json witness.wtns
+```
+
+```
+Error: Assert Failed.
+Error in template HashPreimage_67 line: 12
+```
+
+Witness generation refuses, because `hash === hasher.out` doesn't hold, so there's no proof to submit at all. That's what soundness looks like from the prover's side: you can't even build the proof, let alone have it rejected.
+
+## Exporting a Solidity Verifier
+
+The same `.zkey` produces a contract:
+
+```bash
+npx snarkjs zkey export solidityverifier circuit_final.zkey Verifier.sol
+```
+
+The generated contract is self-contained. It embeds the verification key as constants and implements the pairing check by calling the BN254 precompiles at `0x06`, `0x07`, and `0x08`. It deploys to Fuji or C-Chain like any other contract, which is exactly what the next module does with it.
+
+---
+
+## Common Mistakes
+
+### Under-constrained signals
+
+```text
+signal output result;
+result <-- a * b + c;  // no constraint
+```
+
+The prover can set `result` to anything. Use `<==`, or add the `===` yourself.
+
+### Non-quadratic expressions
+
+R1CS allows one multiplication per constraint, so this does not compile:
+
+```text
+result <== a * b * c;  // two multiplications
+```
+
+Split it:
+
+```text
+signal ab;
+ab <== a * b;
+result <== ab * c;
+```
+
+### Unconstrained signals
+
+A declared signal that appears in no constraint can take any value. Circom warns about this, so take the warning seriously instead of filtering it out of your build log.
+
+### Field overflow
+
+Circuit arithmetic wraps at the field modulus. If your logic assumes ordinary integers ("this value is under 1000"), nothing enforces that unless you add a range check. Without one, a signal you expect to be 5 could be `p - 5`, an enormous number, and every constraint you wrote would still be satisfied.
+
+> **Warning:** This is the mechanism behind the balance underflow described in Module 1. In a field, subtracting past zero does not go negative, it wraps to something astronomically large. Range checks are what make "non-negative" mean anything.
+
+### Writing the range check
+
+We have named range checks repeatedly without showing one. Here is the whole idea, and it is smaller than its reputation.
+
+Start with a circuit that looks correct and is not:
+
+```text
+pragma circom 2.2.0;
+
+template BadTransfer() {
+    signal input balance;
+    signal input amount;
+    signal output newBalance;
+
+    // Looks like it enforces "you can afford it". It does not.
+    newBalance <== balance - amount;
+}
+```
+
+With `balance = 5` and `amount = 10`, `newBalance` becomes `p - 5`: a number near the field modulus, roughly 2²⁵⁴. Every constraint is satisfied. The prover generates a valid proof. The contract accepts it and writes an enormous balance to storage.
+
+The fix is to bound the *inputs* first, so the subtraction can never wrap in the first place. `Num2Bits` from circomlib decomposes a signal into bits and constrains each one to be 0 or 1; if the value needs more than `n` bits, no valid assignment exists and proving fails. Once both operands are known to be genuine `n`-bit numbers, an ordinary comparison is enough to rule out the underflow:
+
+```text
+pragma circom 2.2.0;
+
+include "circomlib/circuits/bitify.circom";
+include "circomlib/circuits/comparators.circom";
+
+template GoodTransfer(n) {
+    signal input balance;
+    signal input amount;
+    signal output newBalance;
+
+    // 1. Both inputs must be small numbers, not wrapped-around giants.
+    component balanceBits = Num2Bits(n);
+    balanceBits.in <== balance;
+
+    component amountBits = Num2Bits(n);
+    amountBits.in <== amount;
+
+    // 2. amount <= balance, checked as an ordinary comparison because
+    //    step 1 established both are genuinely n-bit values.
+    component canAfford = LessEqThan(n);
+    canAfford.in[0] <== amount;
+    canAfford.in[1] <== balance;
+    canAfford.out === 1;
+
+    // 3. Now the subtraction cannot wrap.
+    newBalance <== balance - amount;
+}
+
+component main = GoodTransfer(64);
+```
+
+Three things worth noticing:
+
+- **`LessEqThan` alone is not enough.** Comparators in circomlib assume their inputs are already known to fit in `n` bits. Feed one a wrapped value and its answer is meaningless - which is why the `Num2Bits` calls come first, and why "add a comparison" is the most common incomplete fix.
+- **`n` is a real choice.** 64 bits comfortably covers token balances and keeps the check cheap. Every bit costs constraints, so bounding to what you actually need matters.
+- **The cost is small.** Each `Num2Bits(64)` is about 64 constraints. Compared to the tens of thousands an ElGamal operation costs, this is the cheapest security in the circuit.
+
+::quiz[5034]
+
+---
+
+You now have a working pipeline and a circuit small enough to reason about completely. In the **next three sections**, we'll add the primitives that turn it into something useful: Merkle trees for proving membership, commitments and encryption for hiding values, and hash functions chosen so all of the above stays affordable.

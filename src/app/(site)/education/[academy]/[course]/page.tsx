@@ -13,7 +13,7 @@ import { ClaimCertificate } from '../../_components/claim-certificate'
 import { KIND_LABEL, LessonIcon } from '../../_components/lesson-icon'
 import { getAcademy, lessonCounts, progressLessons, sumCounts } from '../../_lib/content'
 import { getBasicProfile, getCertificateIds, getProgress } from '../../_lib/queries'
-import { academyHref, courseHref, lessonDone, lessonKind, printableName, progressOf } from '../../_lib/rules'
+import { academyHref, countLine, courseHref, lessonDone, lessonKind, noun, printableName, progressOf } from '../../_lib/rules'
 
 type Props = { params: Promise<{ academy: string; course: string }> }
 
@@ -66,7 +66,7 @@ export default async function CoursePage({ params }: Props) {
             </div>
             <aside className="animate-fade-in-up self-start rounded-xl border border-line bg-surface-2/80 p-6 backdrop-blur-sm [animation-delay:280ms] sm:p-8 lg:col-span-5">
               <dl className="grid grid-cols-3 gap-4">
-                {([[course.modules.length, 'modules'], [total.lessons, 'lessons'], [total.videos, 'videos']] as const).map(([n, label]) => (
+                {([[course.modules.length, 'module'], [total.lessons, 'lesson'], total.videos ? [total.videos, 'video'] : [total.quizzes, 'quiz question']] satisfies [number, string][]).map(([n, w]) => [n, noun(n, w)] as const).map(([n, label]) => (
                   <div key={label} className="flex flex-col-reverse">
                     <dt className="meta mt-1">{label}</dt>
                     <dd className="font-heading text-4xl font-medium tracking-[-0.03em] text-fg-heading tabular-nums">{n}</dd>
@@ -127,7 +127,7 @@ export default async function CoursePage({ params }: Props) {
                     <h2 className="mt-1 text-2xl sm:text-3xl">{m.title}</h2>
                   </div>
                 </div>
-                <p className="meta">{t.lessons} lessons · {t.videos} videos · {t.quizzes} quiz questions</p>
+                <p className="meta">{countLine([[t.lessons, 'lesson'], [t.videos, 'video'], [t.quizzes, 'quiz question']])}</p>
               </header>
               <ol className="grid sm:grid-cols-2">
                 {mLessons.map((l, li) => {

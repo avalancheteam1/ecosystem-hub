@@ -5,6 +5,9 @@ import path from 'node:path'
 import entrepreneur from '../_content/entrepreneur/academy.json'
 import entrepreneurFlashcards from '../_content/entrepreneur/flashcards.json'
 import entrepreneurQuizzes from '../_content/entrepreneur/quizzes.json'
+import zeroKnowledge from '../_content/zero-knowledge/academy.json'
+import zeroKnowledgeFlashcards from '../_content/zero-knowledge/flashcards.json'
+import zeroKnowledgeQuizzes from '../_content/zero-knowledge/quizzes.json'
 import { allLessons, countDirectives, lessonKey, type Academy, type Flashcard, type LessonCounts, type Quiz } from './rules'
 
 // Content lives in git (`_content/<academy>/`), edited by PR. Structure + quizzes are bundled JSON;
@@ -14,6 +17,7 @@ type AcademyContent = Academy & { quizzes: Record<string, Quiz>; flashcards: Rec
 
 export const ACADEMIES: AcademyContent[] = [
   { ...entrepreneur, quizzes: entrepreneurQuizzes, flashcards: entrepreneurFlashcards },
+  { ...zeroKnowledge, quizzes: zeroKnowledgeQuizzes, flashcards: zeroKnowledgeFlashcards },
 ]
 
 export const getAcademy = (slug: string) => ACADEMIES.find((a) => a.slug === slug) ?? null

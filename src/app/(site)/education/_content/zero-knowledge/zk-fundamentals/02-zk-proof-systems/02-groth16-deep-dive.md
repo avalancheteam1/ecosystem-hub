@@ -1,0 +1,194 @@
+**By the end of this lesson you will be able to:**
+
+- Describe what the three proof elements are and what the pairing equation checks
+- Predict on-chain verification gas from the number of public inputs
+- Explain why minimising public inputs matters more than minimising constraints
+
+Jens Groth published this construction in 2016, and nothing has beaten it since on the two numbers that matter for on-chain verification: proof size and verification cost. Zcash, Tornado Cash, Filecoin, and eERC all use it. When a system needs a proof checked by a smart contract on every user action, Groth16 is usually where the decision ends up.
+
+This lesson covers how it achieves that, and what it costs you in exchange.
+
+## Elliptic Curves in Ten Minutes
+
+Groth16 lives entirely on elliptic curves, so before taking the proof apart, here is the minimum you need about them.
+
+An **elliptic curve**, for our purposes, is the set of points `(x, y)` satisfying an equation like `y² = x³ + ax + b`, with both coordinates drawn from a finite field - the same kind of "numbers modulo a large prime" arithmetic that circuits use. There are finitely many such points, and they form a **group**: there is a rule for "adding" two points that always lands on another point of the curve.
+
+That addition rule is geometric in origin - draw a line through two points, take the third intersection with the curve, mirror it - but you don't need the picture. What you need are its consequences:
+
+- **Point addition works like addition.** It is associative and commutative, and there's an identity element. `P + Q` is a point.
+- **Scalar multiplication is repeated addition.** `k·P` means `P + P + … + P`, k times, computable quickly even for 254-bit k via double-and-add.
+- **Reversing it is believed to be hard.** Given `P` and `k·P`, recovering `k` is the **elliptic curve discrete logarithm problem**. No known classical algorithm solves it in less than astronomical time at these sizes.
+
+That last property is the entire foundation. A scalar `k` can be a secret; `k·P` publishes a commitment to that secret that nobody can invert. Every signature scheme, every Pedersen commitment in Module 3, and every piece of Groth16 is some arrangement of "multiply a hidden scalar into a public point."
+
+One more piece of vocabulary. Pairing-friendly curves like the one the EVM supports come with **two related groups of points**, conventionally called **G1** and **G2**. G2 points are built over an extension of the base field, so they're larger and more expensive to work with, but the two groups are connected by the pairing operation this lesson introduces below - and that connection is what lets a verifier check equations between scalars it never sees. Each group has a standard published **generator** (a fixed starting point `G`, so that keys and commitments are all expressed as `k·G`).
+
+That's everything the rest of the course assumes: points form a group, scalars multiply into points, division back out is infeasible, and G1/G2 name the two point groups of a pairing-friendly curve.
+
+## The Structure of a Groth16 Proof
+
+A Groth16 proof is exactly three elliptic curve points:
+
+- **A** on G1 of BN254
+- **B** on G2 of BN254
+- **C** on G1
+
+Compressed, that's 128 bytes. Passed to a Solidity verifier as ABI-encoded arguments it becomes eight 32-byte words, so 256 bytes of calldata.
+
+The useful part is that the size is fixed, not merely small. A circuit with a thousand constraints and a circuit with ten million constraints produce proofs of identical size. The prover does proportionally more work, but the artifact it hands over stays the same.
+
+The three points satisfy a pairing equation. Don't try to read it yet - the next section defines every symbol in it, and it's here so you can see what the whole verification amounts to:
+
+`e(A, B) = e(α, β) · e(Σ publicᵢ · Lᵢ, γ) · e(C, δ)`
+
+Reading it left to right: `e` is the **bilinear pairing** defined below; `α`, `β`, `γ`, `δ` are fixed points produced by the trusted setup and baked into the verifier contract; `Lᵢ` are setup points, one per public input, and `Σ publicᵢ · Lᵢ` folds your public inputs into a single point (this is the `ecMul`/`ecAdd` work you'll pay gas for in Module 4). Checking whether that equation holds is the entire verification algorithm.
+
+## How Pairings Make This Work
+
+A **bilinear pairing** is a map `e: G1 × G2 → GT` with one key property:
+
+`e(a·P, b·Q) = e(P, Q)^(ab)`
+
+Scalars multiplying points on either side come out as exponents on the other side. That lets a verifier check a multiplicative relationship between values it can't see, because the pairing moves the hidden scalars into a place where they combine.
+
+Groth16's efficiency comes from having one such equation to check instead of many.
+
+### On C-Chain
+
+The EVM provides BN254 operations natively:
+
+| Precompile | Address | Gas |
+|---|---|---|
+| `ecAdd` | `0x06` | 150 |
+| `ecMul` | `0x07` | 6,000 |
+| `ecPairing` | `0x08` | 45,000 + 34,000 per pair |
+
+A verification totals roughly:
+
+- Pairing with four pairs: 45,000 + 4 × 34,000 = **181,000 gas**
+- Public input processing: one `ecMul` (6,000) and one `ecAdd` (150) per public input, so about 6,150 gas each
+- Calldata and Solidity overhead: around 9,000 gas
+
+The pairing term is **fixed**. It does not care how large your circuit is, how many constraints it has, or how long proving took. Only the per-input term moves, which makes the total easy to predict:
+
+| Public inputs | Approximate total |
+|---|---|
+| 1 | ~196,000 gas |
+| 8 | ~239,000 gas |
+| 16 | ~288,000 gas |
+
+Whenever this course quotes **~230,000 gas** as the cost of Groth16 verification, that is the middle of this range - a typical application circuit with a handful of public inputs. The verifier you deploy in Module 4 has a single public signal, so you will see a figure closer to 196,000 on the real transaction.
+
+This is also why the practical advice is to minimise *public inputs* rather than constraints. Constraints cost the prover time; public inputs cost every user gas, forever.
+
+A plain ERC-20 transfer is about 65,000 gas, so the *verification step alone* costs roughly three to four times a transparent transfer. That is the cheapest pairing-based verification currently gets on an EVM chain, but it is only the proof check - a production private transfer also pays for the state updates around it, which is why eERC's real `transfer` lands nearer fourteen times an ERC-20. Module 4 breaks that figure down line by line.
+
+::quiz[5020]
+
+---
+
+## The Trusted Setup
+
+Everything above is what Groth16 gives you. Here's what it asks for in return.
+
+Groth16 requires a **circuit-specific trusted setup**. Every distinct circuit needs its own ceremony, and the ceremony's byproduct is dangerous.
+
+### What the setup produces
+
+- A **proving key**, a large collection of curve points whose size scales with the circuit.
+- A **verification key**, small and constant-size regardless of circuit complexity. This is what gets baked into the deployed verifier contract.
+
+### Toxic waste
+
+Generating those keys uses random field elements, embedded into the keys through curve operations. Once the keys exist, the raw random values have no further purpose and must be destroyed.
+
+If they survive, whoever holds them can produce proofs for statements that are false. In eERC terms: transferring tokens they never had, minting supply from nothing, passing compliance checks for transactions that violate the rules.
+
+> **Warning:** A forged Groth16 proof is not detectable. It satisfies the same pairing equation as an honest proof and leaves the same trace on-chain. There is no forensic analysis that separates them after the fact, which is why the ceremony has to be right the first time.
+
+### Multi-party ceremonies
+
+The mitigation is to never let one party hold the whole secret. In a multi-party computation (MPC) ceremony, participants go in sequence: each takes the previous output, mixes in fresh randomness, and passes it on. The effective toxic waste is the combination of every contribution, so recovering it requires every single participant's secret.
+
+One honest participant is enough, which is a useful property in practice: you don't need to trust any *particular* person, only that the whole set didn't collude.
+
+### What a production ceremony looks like
+
+A production ceremony should put each participant on a separate ephemeral machine, destroyed afterward, and finalize against a public randomness beacon such as [drand](https://drand.love/) so that no participant could have predicted the final randomness. Deployment scripts should check that the production verification key matches the published ceremony transcript and refuse to broadcast otherwise, which closes the most mundane failure mode: shipping with the development keys still in place.
+
+::quiz[5021]
+
+---
+
+## The Cost of a Circuit-Specific Setup
+
+Because the setup is tied to one circuit, changing the circuit invalidates it, even for a small change.
+
+In practice this means:
+
+- **The circuit has to be final before the ceremony.** A bug found afterward means doing it again.
+- **New features cost a ceremony.** Adding a compliance rule or a new transfer type becomes a coordination exercise, not just a code change.
+- **Every ceremony needs participants.** Recruiting independent parties, running the protocol, publishing and verifying the transcript.
+
+PLONK-style universal setups exist precisely to avoid this, at the cost of larger proofs and more expensive verification. The next lesson covers them.
+
+For eERC the tradeoff is acceptable because the circuits are stable. Transfer, balance, and compliance circuits are audited and change only with major protocol upgrades, which are rare enough that a per-circuit ceremony is a reasonable price for permanently cheaper verification.
+
+## The BN254 Curve
+
+Groth16 on the EVM runs on **BN254**, also written alt_bn128 or bn256.
+
+It was chosen for the EVM precompiles because its parameters make pairing computation unusually efficient. It's a Barreto-Naehrig curve over a ~254-bit prime field with embedding degree 12.
+
+### A note on its security level
+
+BN254 was originally designed for a 128-bit security level. Advances in the Tower Number Field Sieve since then have reduced the practical estimate to roughly **100 bits**. That remains comfortably out of reach of any realistic attacker, but it's why newer systems that aren't constrained by EVM precompiles tend to prefer BLS12-381.
+
+> **Note:** If you see BN254 described as "128-bit security", that figure predates the TNFS results. Around 100 bits is the current estimate. It has not prompted anyone to migrate, because the gap between 100 bits and a feasible attack is still enormous.
+
+### Portability
+
+The precompiles at `0x06`, `0x07`, and `0x08` execute native client code instead of EVM bytecode, which is why they're cheap. Avalanche C-Chain implements them identically to Ethereum mainnet, so a Groth16 verifier built for Ethereum deploys to Avalanche unchanged. The same holds for Fuji and for any Subnet-EVM L1.
+
+## Using Groth16 in Practice
+
+### Proving
+
+The prover needs three inputs: the compiled circuit (R1CS plus a WASM witness generator), the witness, and the proving key from the setup.
+
+Internally it runs multi-scalar multiplications and FFTs over the BN254 field. The MSM dominates, and it scales linearly with constraint count. For eERC's transfer circuit, which stays under 32,768 constraints because that is what its Powers of Tau file allows, that means 2 to 5 seconds in a browser, under a second natively, and in the low hundreds of milliseconds with GPU acceleration.
+
+### Verifying
+
+The generated Solidity verifier exposes one function:
+
+```solidity
+function verifyProof(
+    uint[2] calldata _pA,
+    uint[2][2] calldata _pB,
+    uint[2] calldata _pC,
+    uint[1] calldata _pubSignals
+) external view returns (bool);
+```
+
+The public signals array is fixed-size, set at export time to the circuit's public signal count - one here. It calls the pairing precompile and returns a boolean. The application contract calls it and proceeds only on `true`. Module 4 builds exactly this.
+
+### A real-world example
+
+In 2026 a quantum research team published new resource estimates for breaking 256-bit elliptic curves, but chose not to publish the attack circuits themselves, since they would hand attackers a head start. Instead they released a Groth16 proof, generated through a zkVM, showing that they hold a circuit meeting the stated qubit and gate counts. Anyone can check the claim; nobody learns the circuit. It is the statement/witness split from Module 1, applied to a result too sensitive to publish.
+
+::quiz[5022]
+
+---
+
+## Limitations
+
+Groth16 has four significant limitations, all consequences of the same design choices:
+
+- **Setup per circuit.** Flexibility is what you gave up for the cheap verification.
+- **Not post-quantum.** Discrete log on BN254 is the security assumption, and BN254 is a roughly 254-bit curve: the same size class that current quantum resource estimates and the late-2026 government guidance target.
+- **Recursion is expensive.** Verifying a Groth16 proof inside another Groth16 circuit means expressing a pairing check as R1CS constraints, and pairings don't map to R1CS cheaply. Module 5 covers this properly.
+- **No reuse across circuits.** One setup, one circuit, always.
+
+None of these are fatal for eERC, but they're decisive for other applications. In the **next section**, we'll look at PLONK and the systems built to address exactly these limitations.

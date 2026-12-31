@@ -2,7 +2,9 @@ import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import entrepreneur from '@/app/(site)/education/_content/entrepreneur/academy.json'
-import { allLessons, countDirectives, findLesson, formatWait, isCorrect, linkedInAddUrl, lessonKey, lessonKind, optionOrder, publicVariants, QUIZ_LOCK_MS, QUIZ_TRIES, quizLock, printableName, progressOf, quizVariant, splitLesson, visitsToSync, type Academy, type Quiz } from '@/app/(site)/education/_lib/rules'
+import zeroKnowledge from '@/app/(site)/education/_content/zero-knowledge/academy.json'
+import zeroKnowledgeQuizzes from '@/app/(site)/education/_content/zero-knowledge/quizzes.json'
+import { allLessons, countDirectives, countLine, findLesson, noun, formatWait, isCorrect, linkedInAddUrl, lessonKey, lessonKind, optionOrder, publicVariants, QUIZ_LOCK_MS, QUIZ_TRIES, quizLock, printableName, progressOf, quizVariant, splitLesson, visitsToSync, type Academy, type Quiz } from '@/app/(site)/education/_lib/rules'
 import { parseLocalProgress } from '@/app/(site)/education/_lib/local-progress'
 import { lessonRefSchema, localProgressSchema, quizAnswerSchema } from '@/app/(site)/education/_lib/schemas'
 
@@ -66,6 +68,21 @@ test('lessonKind: quiz > flashcards > video > reading', () => {
 test('entrepreneur academy: all 4 builders-hub courses and 113 lessons', () => {
   assert.deepEqual(entrepreneur.courses.map((c) => c.slug), ['foundations-web3-venture', 'go-to-market', 'web3-community-architect', 'fundraising-finance'])
   assert.equal(allLessons(entrepreneur).length, 113)
+})
+
+test('zero-knowledge academy: ZK Fundamentals with 6 modules, 23 lessons and 69 quiz questions', () => {
+  assert.deepEqual(zeroKnowledge.courses.map((c) => c.slug), ['zk-fundamentals'])
+  assert.equal(zeroKnowledge.courses[0].modules.length, 6)
+  assert.equal(allLessons(zeroKnowledge).length, 23)
+  assert.equal(Object.keys(zeroKnowledgeQuizzes).length, 69)
+})
+
+test('noun / countLine: singular for one, zero counts left out', () => {
+  assert.equal(noun(1, 'course'), 'course')
+  assert.equal(noun(2, 'course'), 'courses')
+  assert.equal(noun(0, 'video'), 'videos')
+  assert.equal(countLine([[22, 'lesson'], [0, 'video'], [1, 'quiz question']]), '22 lessons · 1 quiz question')
+  assert.equal(countLine([[0, 'video']]), '')
 })
 
 // Content integrity. builders-hub shipped quizzes detached from their lessons, deleted quizzes still referenced,

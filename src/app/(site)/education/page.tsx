@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { ArrowUpRight } from 'lucide-react'
 import { canonical } from '@/lib/metadata'
 import { ACADEMIES, lessonCounts, sumCounts } from './_lib/content'
-import { academyHref } from './_lib/rules'
+import { academyHref, countLine, noun } from './_lib/rules'
 import { AVAX_COURSES, WORKSHOPS } from './_lib/external'
 import { AvaxAcademySection, WorkshopsSection } from './_components/external-sections'
 
@@ -52,7 +52,7 @@ export default function EducationPage() {
               <li key={a.slug} className="animate-fade-in-up" style={{ animationDelay: `${240 + i * 80}ms` }}>
                 <Link href={academyHref(a)} className="group relative grid overflow-hidden rounded-xl border border-line bg-surface-2 transition duration-200 hover:-translate-y-0.5 hover:border-brand hover:shadow-glow lg:grid-cols-[1.1fr_1fr]">
                   <div className="p-6 sm:p-10">
-                    <p className="meta">Academy · {a.courses.length} courses</p>
+                    <p className="meta">Academy · {countLine([[a.courses.length, 'course']])}</p>
                     <h2 className="mt-3 flex items-start justify-between gap-4 text-3xl sm:text-4xl">
                       {a.title}
                       <ArrowUpRight className="arrow-nudge mt-1 size-7 shrink-0 text-brand" aria-hidden />
@@ -60,7 +60,7 @@ export default function EducationPage() {
                     <p className="mt-2 text-xl text-fg-heading">{a.tagline}</p>
                     <p className="mt-4 max-w-[52ch] text-fg-muted">{a.description}</p>
                     <dl className="mt-8 flex flex-wrap gap-x-8 gap-y-3">
-                      {([[t.lessons, 'lessons'], [t.videos, 'videos'], [t.quizzes, 'quiz questions']] as const).map(([n, l]) => (
+                      {([[t.lessons, 'lesson'], [t.videos, 'video'], [t.quizzes, 'quiz question']] as const).filter(([n]) => n > 0).map(([n, w]) => [n, noun(n, w)] as const).map(([n, l]) => (
                         <div key={l} className="flex items-baseline gap-2">
                           <dt className="sr-only">{l}</dt>
                           <dd className="font-heading text-3xl font-medium tracking-[-0.03em] text-fg-heading tabular-nums">{n}</dd>

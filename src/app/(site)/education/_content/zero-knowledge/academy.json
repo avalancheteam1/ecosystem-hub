@@ -1,0 +1,173 @@
+{
+  "slug": "zero-knowledge",
+  "title": "Zero-Knowledge Foundations",
+  "tagline": "Build on Avalanche, down to the cryptography.",
+  "description": "Technical courses for builders who want to understand what they ship. First up: the zero-knowledge proofs behind Encrypted ERC, from proof systems and Circom circuits to a verifier deployed on Fuji.",
+  "courses": [
+    {
+      "slug": "zk-fundamentals",
+      "title": "ZK Fundamentals",
+      "description": "Learn the zero-knowledge proof fundamentals that power the Encrypted ERC standard on Avalanche.",
+      "intro": "This course covers how private tokens work underneath, using Encrypted ERC (eERC), Avalanche's open-source encrypted token standard, as the running example.\n\nWe'll start with why privacy is hard on a public ledger, work through the proof systems that solve it, write circuits in Circom, deploy a verifier on Fuji that checks a real proof on-chain, and finish with what quantum computing means for private tokens.\n\nBy Abhishek Tripathi (0xxavierr)",
+      "modules": [
+        {
+          "slug": "01-why-zk-matters",
+          "label": "Module 1",
+          "title": "Why ZK Matters for Privacy on Avalanche",
+          "lessons": [
+            {
+              "slug": "00-welcome",
+              "title": "Welcome to the Course",
+              "description": "Learn the zero-knowledge proof fundamentals that power the Encrypted ERC standard on Avalanche."
+            },
+            {
+              "slug": "01-the-privacy-problem",
+              "title": "The Privacy Problem",
+              "description": "What a transparent ledger leaks, and why the usual privacy workarounds don't hold up on a general-purpose chain."
+            },
+            {
+              "slug": "02-zk-as-the-answer",
+              "title": "ZK as the Answer",
+              "description": "Statement, witness, prover, verifier, and the three properties that make a proof system trustworthy."
+            },
+            {
+              "slug": "03-zk-in-eerc-context",
+              "title": "ZK in eERC Context",
+              "description": "Where zero-knowledge proofs appear in the eERC architecture, traced step by step through a private transfer."
+            }
+          ]
+        },
+        {
+          "slug": "02-zk-proof-systems",
+          "label": "Module 2",
+          "title": "ZK Proof Systems",
+          "lessons": [
+            {
+              "slug": "01-snarks-vs-starks",
+              "title": "SNARKs vs STARKs",
+              "description": "The two major families of proof systems, and the tradeoffs that decide which one your application can afford."
+            },
+            {
+              "slug": "02-groth16-deep-dive",
+              "title": "Groth16 Deep Dive",
+              "description": "Three group elements, one pairing check, and the trusted setup that the whole thing depends on."
+            },
+            {
+              "slug": "03-plonk-and-beyond",
+              "title": "PLONK and Beyond",
+              "description": "Universal setups, polynomial commitments, and the new generation of proof systems built to fix what Groth16 cannot."
+            },
+            {
+              "slug": "04-choosing-your-proof-system",
+              "title": "Choosing Your Proof System",
+              "description": "A decision framework grounded in what your application actually pays for, rather than which system is theoretically best."
+            }
+          ]
+        },
+        {
+          "slug": "03-circuits-and-primitives",
+          "label": "Module 3",
+          "title": "Circuits and Cryptographic Primitives",
+          "lessons": [
+            {
+              "slug": "01-what-is-a-circuit",
+              "title": "What Is a Circuit?",
+              "description": "How computations become arithmetic constraints, and why multiplication costs something while addition is free."
+            },
+            {
+              "slug": "02-first-circom-circuit",
+              "title": "Writing Your First Circom Circuit",
+              "description": "A complete Circom pipeline you can actually run, from source file to a verified Groth16 proof."
+            },
+            {
+              "slug": "03-merkle-trees-in-zk",
+              "title": "Merkle Trees in ZK",
+              "description": "Proving membership in a set without revealing which member you are, and the boolean constraint that makes it sound."
+            },
+            {
+              "slug": "04-pedersen-commitments",
+              "title": "Pedersen Commitments and Homomorphic Encryption",
+              "description": "How a contract updates a balance it cannot read, using commitments and ElGamal on BabyJubJub."
+            },
+            {
+              "slug": "05-hash-functions-in-zk",
+              "title": "Hash Functions in ZK",
+              "description": "Why SHA-256 costs roughly a hundred times what Poseidon does inside a circuit, and how to choose between them."
+            }
+          ]
+        },
+        {
+          "slug": "04-building-zk-on-avalanche",
+          "label": "Module 4",
+          "title": "Building ZK on Avalanche",
+          "lessons": [
+            {
+              "slug": "01-zk-verifier-contracts",
+              "title": "ZK Verifier Contracts on C-Chain",
+              "description": "Take the circuit from Module 3 all the way to a deployed verifier on Fuji that checks a real proof."
+            },
+            {
+              "slug": "02-integrating-zk-with-eerc",
+              "title": "Integrating ZK with eERC Tokens",
+              "description": "Build a private token contract that verifies transfer proofs and updates encrypted balances homomorphically."
+            },
+            {
+              "slug": "03-gas-optimization",
+              "title": "Gas Optimization for ZK on Avalanche",
+              "description": "Where the gas actually goes in a ZK transaction, and which optimizations move the number that matters."
+            },
+            {
+              "slug": "04-testing-and-auditing",
+              "title": "Testing and Auditing ZK Contracts",
+              "description": "The failure modes unique to ZK systems, and how to test for the ones that leave no trace."
+            }
+          ]
+        },
+        {
+          "slug": "05-advanced-patterns",
+          "label": "Module 5",
+          "title": "Advanced Patterns and What's Next",
+          "lessons": [
+            {
+              "slug": "01-zk-and-icm",
+              "title": "ZK and Interchain Messaging",
+              "description": "Moving private state between Avalanche chains without the bridge leaking what a private token was protecting."
+            },
+            {
+              "slug": "02-zk-on-custom-l1s",
+              "title": "ZK on Custom L1s",
+              "description": "Building a chain where the operations your circuits depend on are native, not simulated in Solidity."
+            },
+            {
+              "slug": "03-recursive-proofs",
+              "title": "Recursive Proofs and Proof Aggregation",
+              "description": "Collapsing many verifications into one, and the field arithmetic problem that makes it hard."
+            },
+            {
+              "slug": "03b-quantum-risk-for-private-tokens",
+              "title": "Quantum Risk for Private Tokens",
+              "description": "What a quantum computer breaks in a private token, why encrypted history is the real exposure, and how to plan for it today."
+            },
+            {
+              "slug": "04-the-road-ahead",
+              "title": "The Road Ahead",
+              "description": "FHE, MPC, hardware provers, post-quantum privacy, and where each one meets zero-knowledge proofs."
+            }
+          ]
+        },
+        {
+          "slug": "06-course-completion",
+          "label": "Module 6",
+          "title": "Course Completion",
+          "lessons": [
+            {
+              "slug": "01-final-assessment",
+              "title": "Final Assessment",
+              "description": "Six questions that connect ideas across the whole course."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

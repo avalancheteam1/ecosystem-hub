@@ -42,6 +42,11 @@ export function lessonKind(c: LessonCounts): LessonKind {
   return c.quizzes ? 'quiz' : c.flashcards ? 'flashcards' : c.videos ? 'video' : 'reading'
 }
 
+/** "1 course", "2 courses". */
+export const noun = (n: number, word: string) => (n === 1 ? word : `${word}s`)
+/** "22 lessons · 66 quiz questions" - zero counts are left out (an academy without videos). */
+export const countLine = (parts: [number, string][]) => parts.filter(([n]) => n > 0).map(([n, word]) => `${n} ${noun(n, word)}`).join(' · ')
+
 export const academyHref = (a: Academy) => `/education/${a.slug}`
 export const courseHref = (a: Academy, c: Course) => `${academyHref(a)}/${c.slug}`
 

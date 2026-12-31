@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { ArrowRight, ArrowUpRight, Award, Layers, ListChecks, PlayCircle } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Award, BookOpen, Layers, ListChecks, PlayCircle } from 'lucide-react'
 import { BackLink } from '@/components/back-link'
 import { StatusPill } from '@/components/status-pill'
 import { Button } from '@/components/ui/button'
@@ -10,7 +10,7 @@ import { getCurrentUser } from '@/lib/session'
 import { SyncLocalProgress } from '../_components/sync-local-progress'
 import { getAcademy, lessonCounts, progressLessons, sumCounts } from '../_lib/content'
 import { getCertificateIds, getProgress } from '../_lib/queries'
-import { academyHref, courseHref, progressOf } from '../_lib/rules'
+import { academyHref, countLine, courseHref, noun, progressOf } from '../_lib/rules'
 
 type Props = { params: Promise<{ academy: string }> }
 
@@ -20,10 +20,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: academy.title, description: academy.description, ...canonical(academyHref(academy)) }
 }
 
+// Each step shows only when the academy has that kind of content.
+type Has = { videos: number; flashcards: number }
 const HOW = [
-  { icon: PlayCircle, title: 'Watch', body: 'Short videos from founders, investors and operators - between the reading, where they fit.' },
-  { icon: Layers, title: 'Review', body: 'Flashcards with the key terms of each module, each with a real-world example.' },
-  { icon: ListChecks, title: 'Test', body: 'A quiz closes every module. Wrong answer? You get a hint and a fresh question.' },
+  { icon: BookOpen, title: 'Read', body: 'Written lessons with the code and commands to build along.', show: (h: Has) => h.videos === 0 },
+  { icon: PlayCircle, title: 'Watch', body: 'Short videos from founders, investors and operators - between the reading, where they fit.', show: (h: Has) => h.videos > 0 },
+  { icon: Layers, title: 'Review', body: 'Flashcards with the key terms of each module, each with a real-world example.', show: (h: Has) => h.flashcards > 0 },
+  { icon: ListChecks, title: 'Test', body: 'Quiz questions check every module. Wrong answer? You get a hint and another try.', show: () => true },
 ]
 
 export default async function AcademyPage({ params }: Props) {
@@ -59,7 +62,7 @@ export default async function AcademyPage({ params }: Props) {
               </div>
             </div>
             <dl className="animate-fade-in-up grid grid-cols-2 overflow-hidden rounded-xl border border-line bg-surface-2/80 backdrop-blur-sm [animation-delay:320ms] lg:col-span-5 [&>div]:border-line [&>div:nth-child(even)]:border-l [&>div:nth-child(n+3)]:border-t">
-              {([[academy.courses.length, 'courses'], [modules, 'modules'], [total.videos, 'videos'], [total.quizzes, 'quiz questions']] as const).map(([n, label]) => (
+              {([[academy.courses.length, 'course'], [modules, 'module'], total.videos ? [total.videos, 'video'] : [total.lessons, 'lesson'], [total.quizzes, 'quiz question']] satisfies [number, string][]).map(([n, w]) => [n, noun(n, w)] as const).map(([n, label]) => (
                 <div key={label} className="flex flex-col-reverse p-5 sm:p-6">
                   <dt className="meta mt-1">{label}</dt>
                   <dd className="font-heading text-4xl font-medium tracking-[-0.03em] text-fg-heading tabular-nums sm:text-5xl">{n}</dd>
@@ -73,7 +76,7 @@ export default async function AcademyPage({ params }: Props) {
       <section id="curriculum" className="container-page scroll-mt-20 py-16 sm:py-24">
         <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
           <h2 className="text-[clamp(2rem,4vw,3rem)] leading-[1.05] tracking-[-0.012em]">The curriculum<span className="text-brand">.</span></h2>
-          <p className="meta">{academy.courses.length} courses · in order, or pick the one you need</p>
+          <p className="meta">{academy.courses.length > 1 ? `${academy.courses.length} courses · in order, or pick the one you need` : countLine([[academy.courses.length, 'course']])}</p>
         </div>
         <ol className="relative space-y-5">
           <span aria-hidden className="absolute top-14 bottom-14 left-[27px] hidden w-px bg-brand/40 sm:block" />
@@ -89,7 +92,7 @@ export default async function AcademyPage({ params }: Props) {
                 <Link href={courseHref(academy, c)} className="group grid gap-6 rounded-xl border border-line bg-surface-2 p-6 transition duration-200 hover:-translate-y-0.5 hover:border-brand hover:shadow-glow sm:p-8 lg:grid-cols-[1fr_minmax(0,22rem)] lg:gap-10">
                   <div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                      <p className="meta"><span className="sm:hidden">Course {i + 1} · </span>{c.modules.length} modules · {t.lessons} lessons · {t.videos} videos</p>
+                      <p className="meta"><span className="sm:hidden">Course {i + 1} · </span>{countLine([[c.modules.length, 'module'], [t.lessons, 'lesson'], [t.videos, 'video']])}</p>
                       {certIds?.has(c.slug) ? <StatusPill tone="success"><Award aria-hidden /> Certificate earned</StatusPill> : p?.started && <StatusPill tone="brand">{p.done} / {p.total} done</StatusPill>}
                     </div>
                     <h3 className="mt-3 flex items-start justify-between gap-4 text-2xl sm:text-3xl">
@@ -117,7 +120,7 @@ export default async function AcademyPage({ params }: Props) {
         <div className="container-page py-16 sm:py-20">
           <h2 className="text-2xl">How each module works</h2>
           <ol className="mt-8 grid gap-8 sm:grid-cols-3">
-            {HOW.map(({ icon: Icon, title, body }, i) => (
+            {HOW.filter((h) => h.show({ videos: total.videos, flashcards: Object.keys(academy.flashcards).length })).map(({ icon: Icon, title, body }, i) => (
               <li key={title} className="flex gap-4">
                 <span className="grid size-11 shrink-0 place-items-center rounded-lg border border-line bg-surface-2"><Icon className="size-5 text-brand" aria-hidden /></span>
                 <div>

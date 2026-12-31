@@ -1,0 +1,145 @@
+**By the end of this lesson you will be able to:**
+
+- Compare SNARKs and STARKs on setup, proof size, verification cost, and quantum resistance
+- Explain what a trusted setup is and what a multi-party ceremony actually protects against
+- Decide which family fits a given application's constraints
+
+Proof systems divide into two families that solve the same problem with almost nothing in common under the hood. SNARKs are built on elliptic curves and pairings. STARKs are built on hash functions and coding theory. That single difference drives everything else: proof size, verification cost, whether you need a trusted setup, and whether a quantum computer eventually breaks your system.
+
+> **Note:** Three terms appear throughout this lesson and get their full treatment in the next one. Working definitions until then:
+>
+> - **Elliptic curve** - a set of points you can "add" together under a special rule. Adding a point to itself `k` times is called *scalar multiplication*.
+> - **Discrete log problem** - given a point and the result of multiplying it by some secret `k`, recovering `k` is believed to be infeasible. This one-way property is what makes the curve useful for cryptography.
+> - **Pairing** - an extra operation available on certain curves that takes two points and produces a value in a third group, in a way that lets a verifier check a multiplicative relationship between hidden numbers. Groth16's entire verification is one pairing check.
+
+For anyone deploying to C-Chain, one factor ends up deciding it, and we'll get to that at the end.
+
+## What the Acronyms Mean
+
+**SNARK**: Succinct Non-interactive Argument of Knowledge.
+
+- *Succinct* means the proof is far smaller than the computation it attests to. A Groth16 proof is three curve points whether the circuit has a thousand constraints or ten million.
+- *Non-interactive* means one message from prover to verifier, with no conversation.
+- *Argument* is a deliberate weakening of "proof". The system holds against adversaries with bounded computing power, not unbounded ones.
+- *Knowledge* means the prover must actually possess a valid witness, not merely establish that one exists somewhere.
+
+**STARK**: Scalable Transparent Argument of Knowledge.
+
+- *Scalable* refers to how the system behaves as computations grow: prover time is quasi-linear, verification is poly-logarithmic.
+- *Transparent* means no trusted setup. Parameters come from public randomness, usually hash outputs, and anyone can check them.
+- The rest matches SNARKs.
+
+The mechanism behind STARKs is the **FRI protocol** (Fast Reed-Solomon Interactive Oracle Proof of Proximity), which checks that a committed function is close to a low-degree polynomial using hash queries alone. There are no curves, pairings, or discrete logarithms anywhere in the construction.
+
+::quiz[5017]
+
+---
+
+## Trusted Setup Requirements
+
+This is where the two families differ most, and it's the tradeoff people debate most often.
+
+### SNARKs require a ceremony
+
+Groth16 and most other SNARKs require a one-time setup that produces a proving key and a verification key. Generating those keys involves random field elements, usually called **toxic waste**, which must be destroyed afterward.
+
+If anyone keeps the toxic waste, they can forge proofs that are mathematically indistinguishable from honest ones. In a token system that means minting from nothing, or spending balances you never held, with no on-chain artifact to point at afterward.
+
+The standard defense is a **multi-party ceremony**: several independent participants each contribute randomness, and the result is secure provided at least one of them destroyed their share. You don't have to trust everyone, only that they didn't all collude.
+
+Any Groth16 deployment needs one, eERC included, because the setup is per-circuit. Well-known ceremonies publish their transcripts so anyone can verify a given participant contributed; the [Perpetual Powers of Tau](https://github.com/privacy-scaling-explorations/perpetualpowersoftau) ceremony is the usual starting point, since its output can be reused as the first phase for any circuit.
+
+### STARKs require no setup
+
+STARK parameters come from public randomness. There's no ceremony, no toxic waste, and no trust assumption to reason about, and anyone can verify the parameters independently at any time.
+
+That's a real advantage, especially where a trusted setup is a regulatory or political problem rather than a technical one. The cost shows up in proof size.
+
+## Proof Size
+
+The gap here is large:
+
+| Proof system | Proof size |
+|---|---|
+| Groth16 (SNARK) | 128 bytes compressed |
+| PLONK (SNARK) | ~400–600 bytes |
+| STARK | 50–200 KB |
+
+A Groth16 proof is three curve points on BN254, the pairing-friendly elliptic curve the EVM has precompiles for (the next lesson introduces it properly): two on G1 and one on G2. Compressed, that's 128 bytes. When it reaches a Solidity verifier it arrives as eight 32-byte words, so 256 bytes of calldata.
+
+A STARK proof is a different order of magnitude. FRI needs several rounds of polynomial commitment openings, each carrying hash-based authentication paths, and those add up to tens or hundreds of kilobytes.
+
+C-Chain charges 16 gas per non-zero calldata byte, so:
+
+- 256-byte Groth16 proof: about **4,100 gas** in calldata
+- 100 KB STARK proof: about **1,600,000 gas** in calldata, before any verification work happens at all
+
+For a system that attaches a proof to every transfer, that gap decides the architecture rather than being something you optimize away later.
+
+::quiz[5018]
+
+---
+
+## Verification Cost
+
+The proof structure dictates the verification cost almost entirely.
+
+### Verifying a SNARK
+
+Groth16 verification is a single pairing check on BN254, and the EVM has a precompile for exactly that operation. The result is around **230,000 gas** on C-Chain, and the next lesson breaks down where every part of that number comes from.
+
+Two things about it matter as much as the figure itself. It runs as native code instead of interpreted bytecode, which is where the efficiency comes from. And it doesn't move with circuit size: a ten-thousand-constraint circuit and a ten-million-constraint circuit verify identically.
+
+### Verifying a STARK
+
+STARK verification means recomputing hash chains and checking FRI openings. The EVM has no precompiles for any of it, so all of it runs as interpreted Solidity. Published on-chain STARK verifiers land in the millions of gas, varying with proof configuration and security parameters.
+
+That's too expensive for per-transaction verification on a shared chain, though it's perfectly workable where one proof covers ten thousand transactions, which is why rollups use them.
+
+## Prover Performance
+
+Verification cost is what the chain pays. Prover time is what the user waits for, and users run out of patience faster than the gas market does.
+
+- **Groth16** is fast on small and medium circuits and scales linearly with constraint count. For eERC's transfer circuit, which its 2¹⁵ Powers of Tau file caps at under 32,768 constraints, expect 2 to 5 seconds in a browser using WebAssembly (WASM), and well under a second with native code.
+- **PLONK** is somewhat slower than Groth16 at equivalent circuit sizes because of additional Fast Fourier Transform (FFT) work.
+- **STARKs** win at very large computations thanks to quasi-linear scaling, and lose at small ones because FRI carries fixed overhead that a small circuit can't amortize.
+
+eERC sits in the range where Groth16 is strongest: medium circuits, proven on consumer hardware, verified individually on-chain.
+
+## Quantum Resistance
+
+STARKs are quantum-resistant. Their security reduces to collision resistance of hash functions, which survives quantum attack with doubled output lengths.
+
+SNARKs are not. Their security reduces to the hardness of the discrete logarithm problem on elliptic curves, and Shor's algorithm solves that in polynomial time on a sufficiently large quantum computer.
+
+How far away is that computer? The estimates have moved fast. Published resource estimates from 2026 put an attack on a 256-bit elliptic curve at roughly 1,200 *logical* qubits, which translates to somewhere between tens of thousands and half a million *physical* qubits depending on the hardware and its error correction, running for minutes to weeks per key. That is around twenty times less than the estimates of a few years earlier. BN254, the curve under Groth16 on the EVM, sits in the same size class.
+
+> **Note:** No quantum computer has broken a 256-bit elliptic curve, and today's machines are far smaller than any of those estimates. But the planning horizon has shortened. In late 2026 US agencies told operators to accelerate their move to post-quantum cryptography, citing AI-assisted cryptanalysis results disclosed privately, and singled out elliptic curves below the P-384 size for replacement. The details of those results are not public, and nothing published shows a break. NIST's transition plan deprecates all quantum-vulnerable public-key algorithms after 2030 and disallows them after 2035, at every key size.
+
+For a proof system, the consequence is forward-looking: once discrete log falls, an attacker can forge new proofs. That is serious, but it is fixable. The proof system sits behind a verifier interface, so swapping it doesn't require redesigning the token. Encrypted data is a different story, and Module 5 returns to it.
+
+::quiz[5019]
+
+---
+
+## Comparison
+
+| Property | SNARKs (Groth16) | STARKs |
+|---|---|---|
+| Proof size | 128 bytes compressed | 50–200 KB |
+| On-chain verification | ~230,000 gas | ~1M to millions of gas |
+| Trusted setup | Required, circuit-specific | None |
+| Quantum resistant | No | Yes |
+| Prover, small circuit | Fast | Moderate |
+| Prover, large circuit | Moderate | Fast |
+| Depends on | BN254 curve and EVM precompiles | Hash functions only |
+| Production use | Zcash, Tornado Cash, eERC | StarkNet, StarkEx |
+| Natural fit | Per-transaction on-chain checks | Rollups, batched computation |
+
+## What This Means on Avalanche
+
+On C-Chain, the BN254 precompiles settle it. They give SNARKs a structural cost advantage that no amount of STARK engineering closes, because the comparison is native code against interpreted bytecode.
+
+Custom L1s change the terms. An Avalanche L1 controls its own precompile set, and a STARK verification precompile would bring hash-based verification into competitive range. If your validators agree to run it, the tradeoff is genuinely open.
+
+For eERC on C-Chain, and for most builders deploying to the shared network, Groth16 wins on the number that gets paid every transaction. In the **next section**, we'll look at how it achieves that, and what the trusted setup costs in exchange.

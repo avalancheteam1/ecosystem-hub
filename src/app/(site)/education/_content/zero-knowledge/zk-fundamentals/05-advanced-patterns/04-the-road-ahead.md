@@ -1,0 +1,178 @@
+**By the end of this lesson you will be able to:**
+
+- Place FHE, MPC, hardware proving, and post-quantum privacy relative to ZK
+- Identify which current limitations are likely to lift
+
+ZK proofs are the practical foundation of privacy on Avalanche today, and eERC shows the approach works in production rather than just on paper.
+
+They're also one tool among several. Fully homomorphic encryption, multi-party computation, and specialized proving hardware are each maturing, and most of the interesting developments are happening where they meet ZK rather than inside any one of them.
+
+This lesson covers those intersections, and tries to be clear about what's deployed today versus what's still promising.
+
+## Fully Homomorphic Encryption
+
+**FHE** allows arbitrary computation on encrypted data. Where ZK proves a computation was correct, FHE performs the computation on ciphertext.
+
+| | ZK proofs | FHE |
+|---|---|---|
+| What it does | Proves a computation was correct | Computes on encrypted data |
+| Who computes | The prover, who holds the plaintext | Anyone, on ciphertext alone |
+| Who sees the data | The prover | Nobody, during computation |
+| Output | A compact proof | An encrypted result |
+| Trust | Trustless verification | Trust whoever holds the decryption key |
+
+### They need each other
+
+FHE alone has a gap: it doesn't prove that the computation you claim to have run is the one you actually ran. A malicious server can return a garbage ciphertext and FHE provides no way to tell.
+
+Combining them closes it:
+
+1. A server receives FHE ciphertexts.
+2. It computes on them.
+3. It generates a ZK proof that the FHE computation was performed correctly.
+4. The client verifies the proof, then decrypts.
+
+This is **verifiable FHE**: the client trusts neither the server's honesty nor its competence, and the server learns nothing.
+
+### Where it stands
+
+FHE isn't practical for general on-chain computation yet. Current schemes (TFHE, BGV, CKKS) are orders of magnitude slower than plaintext work. Addition on encrypted integers is measured in milliseconds and multiplication in seconds, and bootstrapping, the operation that resets accumulated noise so computation can continue, is slower still.
+
+Narrow use cases are the ones to watch, because they tolerate the cost:
+
+- **Encrypted order books**, where a matching engine runs on encrypted limit orders and traders never reveal prices
+- **Sealed-bid auctions**, where the auctioneer computes a winner without seeing bids
+- **Encrypted contract state**, where storage is ciphertext and transitions carry proofs of correctness
+
+FHE has one property worth noting after the previous lesson: its schemes are built on lattice problems, so the encryption itself is believed to resist quantum attack. The keys around it often aren't. If users authorize FHE operations with ordinary elliptic-curve wallet signatures, those signatures are the weak point, and switching wallets later only protects what happens next.
+
+> **Note:** Reading about FHE, you'll see benchmarks that sound close to usable. Check whether they include bootstrapping. Many don't, and bootstrapping frequently dominates the total cost of any computation deep enough to be interesting.
+
+::quiz[5065]
+
+---
+
+## Multi-Party Computation
+
+**MPC** lets several parties jointly compute a function over their combined inputs, with no party revealing its input to the others.
+
+Structurally it differs from ZK in the number of participants. ZK is two-party, a prover and a verifier, while MPC is N-party: everyone contributes, and everyone learns only the output.
+
+### MPC plus ZK
+
+Combined, they give you threshold decryption with verifiable behavior:
+
+1. Several parties each hold a share of a decryption key. No party holds the whole key.
+2. Decrypting requires a threshold of them to cooperate.
+3. Each party proves in zero knowledge that its decryption share was computed correctly.
+4. The proofs prevent any party from contributing a bad share undetected.
+
+### On Avalanche
+
+**Distributed auditor keys.** Rather than one auditor holding a decryption key for an eERC deployment, split it across several parties with a threshold. No single auditor can unilaterally read a user's data, which is a considerably easier story to tell a privacy regulator than "we trust the auditor."
+
+**Trusted setup ceremonies.** The Groth16 ceremonies from Module 2 are MPC. Multiple parties contribute randomness, and security holds if any one of them was honest, so you've been relying on MPC since the second module.
+
+**Cross-institution statistics.** Several banks on a shared L1 computing aggregate figures like total volume and average transaction size, without any of them seeing another's individual transactions.
+
+## Hardware Acceleration
+
+Proof generation is compute-bound, and the dominant operations, multi-scalar multiplications and number-theoretic transforms, parallelize extremely well. That makes it a natural fit for specialized hardware.
+
+| Platform | Groth16 proving, ~100K constraints |
+|---|---|
+| Browser WASM | 2–5s |
+| Native CPU (Rust) | under 1s |
+| Consumer GPU | 100–400ms |
+| Datacenter GPU | 50–200ms |
+
+GPUs are the accessible tier, with ICICLE, Rapidsnark, and cuZK implementing MSM and NTT on CUDA. FPGAs push further for specific parameter sets, and several companies are building ZK-specific ASICs, which would follow roughly the trajectory mining hardware did.
+
+What faster proving unlocks:
+
+- **Interactive privacy.** Proof generation fast enough to be imperceptible, instead of a progress bar.
+- **Larger circuits.** Multi-hop transfers and cross-protocol composition that are impractical at browser speeds.
+- **Affordable aggregation.** The recursion costs from the recursive proofs lesson drop from minutes to seconds, which is what makes batching operationally sane.
+
+> **Warning:** Hardware acceleration helps the party generating the proof. It does nothing for on-chain verification cost, which is fixed by the pairing precompile, and it introduces a centralization question worth thinking about: if practical proving requires a GPU, users without one need a proving service, and a proving service sees the witness. That is the private data the whole system exists to protect.
+
+## Proving on Devices People Own
+
+That's why client-side proving matters, and why making proving viable on ordinary hardware is as important as making it fast on exceptional hardware.
+
+**WebAssembly** is the current browser answer, compiling Rust or C++ proving libraries to a sandboxed bytecode that runs anywhere. It costs a factor of three to five against native. Three things are improving it: **SIMD** (single instruction, multiple data) extensions, which apply one operation across several values at once for parallel field arithmetic, now supported across major browsers; **threads**, distributing MSM work across cores; and **streaming witness generation**, which computes the witness incrementally instead of materializing it all at once, cutting peak memory.
+
+**Mobile** is the harder target. Modern ARM chips can generate Groth16 proofs for moderate circuits in seconds. Memory is the real constraint, since proving keys for large circuits can approach or exceed what a phone will allocate, which is exactly what streaming provers address. Battery cost per proof is small but not zero.
+
+All three trends point the same way: circuits are getting cheaper, provers are getting faster, and devices are getting more capable.
+
+::quiz[5066]
+
+---
+
+## Post-Quantum Privacy
+
+The previous lesson ended on an open problem: eERC-style encrypted balances rest on elliptic curves, and nothing ships today that replaces them. Here is where the replacements stand.
+
+**The standards exist for the basics.** NIST has finalized ML-KEM for key exchange, ML-DSA for signatures, and SLH-DSA as a hash-based signature backup, with a compact lattice signature (FN-DSA) and a second key-exchange scheme (HQC) still in progress. These cover authentication and key exchange. They don't give you an encryption scheme a contract can add ciphertexts under, which is what a private token needs.
+
+**Encrypted balances on lattices are a research topic.** Several 2026 research designs rebuild account-based private payments on lattice assumptions: encrypted balances, homomorphic updates, and zero-knowledge proofs of correctness, all intended to survive a quantum computer. The closest to eERC's model adapts the encrypted-balance design eERC descends from and adds a periodic refresh step, because lattice ciphertexts accumulate noise with every homomorphic addition. Others target confidential assets in the UTXO model, or bank-style ledgers with zero-knowledge auditing of account history.
+
+**The costs are the obstacle.** Lattice ciphertexts and proofs are far larger than their elliptic-curve equivalents, often kilobytes to tens of kilobytes per transaction, and verification is heavy enough that some designs no longer fit in a single transaction. None is a deployed standard yet.
+
+**Proofs have a clearer path than encryption.** Hash-based proof systems, covered in Module 2, already work, at the price of 100-200 KB proofs. Swapping the proof system of a private token is a contained engineering change. Swapping its encryption scheme means migrating every balance, which is why encryption is the harder half of the problem and the one to watch.
+
+> **Note:** Treat every number in this section as a snapshot. Post-quantum privacy is moving quickly, and the gap between research prototype and production is wider here than anywhere else in the course.
+
+## Standardization
+
+The ecosystem is fragmented in ways that cost every project time. Three efforts are worth tracking:
+
+**Circuit libraries.** Audited implementations of the primitives everyone needs, so nobody reimplements Poseidon or a Merkle path. Circomlib is the most established; equivalents exist for Halo 2, Noir, and other circuit languages. Using one is almost always safer than writing your own, as the Merkle lesson demonstrated.
+
+**Shared setups.** Large public BN254 setups already exist and work on C-Chain today, since an SRS belongs to the curve rather than the chain - a `snarkjs plonk setup` needs no ceremony of its own. What's still missing is coordination at the top end: setups large enough for very big circuits, published with transcripts anyone can verify, so teams stop re-deriving trust decisions individually.
+
+**Verification key standards.** A common format for publishing and discovering verification keys, so two protocols using the same standard can verify each other's proofs without bespoke integration. This is what cross-chain ZK over ICM ultimately needs.
+
+## Programmable Privacy
+
+Put the pieces together and they point toward privacy as a configurable property of infrastructure instead of a feature bolted onto an application:
+
+- **At the application layer**, each protocol picks its model. A DEX uses ZK for trade privacy. A lender uses FHE to evaluate collateral. A payroll system uses MPC to aggregate.
+- **At the chain layer**, custom L1s with encrypted state, ZK-verified transitions, and the precompiles to make both affordable.
+- **Across chains**, ZK plus ICM for private asset movement between any Avalanche chains.
+- **For compliance**, a designated auditor - in eERC's model, one who sees every amount - with MPC threshold decryption so that visibility is split across parties rather than held by one. Neither weakens privacy against the public.
+
+eERC is the first production piece of that. It demonstrates that private tokens work on Avalanche using technology that exists today, not technology that's coming.
+
+## Where to Go From Here
+
+You've got the foundation now. Here's what to do with it:
+
+**Build.** Start with a circuit. The Module 3 pipeline gets you from an idea to a verified proof in an afternoon, and the Module 4 pipeline gets that proof checked on Fuji. Then replace the toy circuit with one that does something you care about. The distance from a hash preimage to a real application is mostly circuit design, and you now know what that involves.
+
+**Read the source.** eERC is open source at [github.com/ava-labs/EncryptedERC](https://github.com/ava-labs/EncryptedERC), so the circuits and contracts are all there to study - start with [`circom/transfer.circom`](https://github.com/ava-labs/EncryptedERC/blob/main/circom/transfer.circom) and [`contracts/EncryptedERC.sol`](https://github.com/ava-labs/EncryptedERC/blob/main/contracts/EncryptedERC.sol). Reading production circuits after this course will teach you more than any amount of additional explanation, so go look at how the constraints you learned about here are actually written.
+
+**Audit something.** The under-constrained patterns from Module 4 are common in public repositories. Finding one in a real circuit is the fastest way to make the concept stick, and responsible disclosure is a genuine contribution.
+
+**Follow the field.** Nova, Halo 2, FHE, and post-quantum privacy are all moving quickly. The precompiles that would make them practical on Avalanche don't exist yet, and someone has to build them.
+
+The gap between understanding ZK and shipping with it is smaller than it looks from the outside, especially on a chain that gives you cheap verification, fast finality, and the option to change the execution environment when it doesn't fit.
+
+::quiz[5067]
+
+---
+
+## Where You Started, and Where You Are
+
+A little over twenty lessons ago the problem was that a public ledger exposes everything, and encryption alone makes the data unusable because nobody can check it any more. Everything since has been one answer to that, built up in layers:
+
+- **Module 1** established what leaks and why a proof is the only thing that hides data *and* keeps it verifiable.
+- **Module 2** turned "a proof" into a specific engineering choice, and taught you to price it: three group elements, one pairing check, gas that scales with public inputs rather than circuit size.
+- **Module 3** got you underneath the abstraction, into fields, constraints, and the primitives - commitments, homomorphism, Merkle proofs, hash selection - that circuits are actually assembled from.
+- **Module 4** put it on-chain: a deployed verifier, a contract that binds every value it acts on, and the failure modes that produce a silent `false`.
+- **Module 5** widened it back out to where the field is heading, including the quantum risk that makes encrypted history the long-term problem.
+
+The through-line worth keeping is narrower than the syllabus. **A proof is a statement about its public inputs and nothing else.** Almost every serious bug in this course - the unconstrained selector, the missing range check, the unbound stored balance - is a version of assuming a proof promised something it was never asked to promise.
+
+One last thing: complete the Final Assessment in the next lesson. Those six questions deliberately span modules, because connecting Module 3's field arithmetic to Module 4's contract logic is the part that makes this usable rather than merely familiar.
